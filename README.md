@@ -1,45 +1,42 @@
 # AOE Android
 
-An Android-native project exploring a standalone mobile implementation of classic Age of Empires (1997) and The Rise of Rome.
+A native Android project exploring a mobile implementation of classic Age of Empires (1997) and The Rise of Rome, without a Windows emulator.
 
 ## Current status
 
-**Milestone 1 complete: Android bootstrap builds successfully.** The repository contains an Android Gradle application, a landscape startup screen, an ARM64 C++17 JNI library, and a GitHub Actions workflow. The first debug APK was built and uploaded successfully. This is a technical bootstrap, not a playable game yet.
+**Milestone 2: SDL2 Android integration is being tested.** The project now pins the official SDL2 2.30.10 source, uses SDL's Android activity, builds SDL2 with the Android NDK through CMake, and includes a temporary touch-enabled tile-map renderer. The GitHub Actions build is the next verification gate. This is not yet a playable AOE port.
 
-## Goals
+## Current Android architecture
 
-- Run natively on Android without a Windows emulator.
-- Preserve the original game's visual style while supporting higher display resolutions.
-- Support touch controls, with optional mouse, keyboard, and gamepad input.
-- Work offline once the required game data is supplied.
-- Build incrementally toward classic skirmish and campaign gameplay.
-
-## Technical direction
-
-The candidate engine reference is [FolkertVanVerseveld/aoe](https://github.com/FolkertVanVerseveld/aoe), an Apache-2.0 C++17 reimplementation. Its current build uses SDL2, SDL2_mixer, desktop OpenGL, Dear ImGui SDL2/OpenGL backends, and git submodules. The source contains a conditional OpenGL ES 2.0 path, but the full project still has desktop OpenGL, window-system, filesystem, and platform integration requirements. See [Android port plan](docs/ANDROID_PORT_PLAN.md).
+- Android Gradle application, landscape orientation, ARM64.
+- Official SDL2 Java activity and native library, sourced from `third_party/SDL`.
+- Native entry point: `SDL_main` in `libmain.so`.
+- Temporary tile-map scene to validate rendering and touch selection.
+- Candidate AOE source pinned in `upstream/aoe`.
 
 ## Build
 
-The GitHub Actions workflow named Android APK builds a debug APK on pushes to main or android-bootstrap, pull requests to main, and manual dispatches.
+The **Android APK** GitHub Actions workflow checks out the pinned submodules, builds the debug APK, and uploads the `aoe-android-debug-apk` artifact.
 
-After a successful run, download the artifact named aoe-android-debug-apk from the workflow run's Artifacts section.
+## Engine port status
+
+The upstream AOE project still requires Android-specific CMake, OpenGL ES, audio, lifecycle, filesystem, and input work. See [Android port plan](docs/ANDROID_PORT_PLAN.md).
 
 ## Game data and legal notice
 
-This repository does not include Microsoft's proprietary game files, executable, artwork, audio, campaigns, or other copyrighted assets. A user must supply game data obtained from a lawful copy of the game. Do not upload or commit copyrighted game data to this repository.
+This repository does not include Microsoft's proprietary game files, executable, artwork, audio, campaigns, or other copyrighted assets. Users must supply game data obtained from a lawful copy. Do not upload or commit copyrighted game data to this repository.
 
 ## Roadmap
 
-1. [x] Create Android Gradle and NDK bootstrap.
-2. [x] Add automated debug APK workflow.
-3. [x] Verify the first CI debug APK build.
-4. [x] Audit upstream Android compatibility.
-5. [ ] Integrate SDL2 and SDL2_mixer for Android.
-6. [ ] Port rendering to OpenGL ES and validate input/audio.
-7. [ ] Add a lawful game-data picker and data validation.
-8. [ ] Implement touch-friendly selection, camera, menus, and gameplay controls.
-9. [ ] Integrate and test gameplay systems incrementally.
+1. [x] Android Gradle / NDK bootstrap and CI APK.
+2. [x] Pin upstream AOE engine and SDL2 source.
+3. [x] Integrate SDL's Android activity and a native SDL test scene.
+4. [ ] Verify SDL2 build and install on a physical phone.
+5. [ ] Integrate Android audio.
+6. [ ] Port AOE engine sources and OpenGL ES rendering.
+7. [ ] Add lawful game-data picker.
+8. [ ] Implement touch-friendly RTS controls and gameplay.
 
-## Contributions
+## License notes
 
-Keep source code and build scripts in this repository. Do not commit secrets, signing keys, proprietary game data, or copyrighted assets.
+This repository combines independent open-source components. See the license files in each upstream submodule. Do not remove third-party notices.
