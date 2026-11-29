@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
-        setContentView(new BootstrapView(nativeEngineStatus()));
+        setContentView(new BootstrapView(this, nativeEngineStatus()));
     }
 
     private static final class BootstrapView extends View {
@@ -51,7 +51,6 @@ public final class MainActivity extends Activity {
 
             paint.setColor(0xFFB99A5B);
             paint.setTextSize(13 * density);
-            paint.setLetterSpacingCompat(0);
             canvas.drawText("CLASSIC REAL-TIME STRATEGY • ANDROID PROJECT", w * .09f, h * .23f, paint);
 
             paint.setColor(0xFFF1E7CF);
@@ -63,7 +62,7 @@ public final class MainActivity extends Activity {
             canvas.drawText("Android native edition", w * .09f, h * .43f, paint);
 
             paint.setColor(0xFF3A493B);
-            canvas.drawRoundRect(new RectF(w * .09f, h * .51f, w * .91f, h * .72f),
+            canvas.drawRoundRect(new RectF(w * .09f, h * .51f, w * .91f, h * .75f),
                     12 * density, 12 * density, paint);
             paint.setColor(0xFFB9D0A8);
             paint.setTextSize(15 * density);
@@ -74,10 +73,13 @@ public final class MainActivity extends Activity {
             paint.setTextSize(12 * density);
             canvas.drawText("Android app + native C++ bridge initialized.", w * .12f, h * .63f, paint);
             canvas.drawText("The original game engine is not integrated yet.", w * .12f, h * .68f, paint);
+            paint.setColor(0xFFB9D0A8);
+            paint.setTextSize(10 * density);
+            canvas.drawText(engineStatus, w * .12f, h * .72f, paint);
 
             paint.setColor(0xFFB99A5B);
             paint.setTextSize(10 * density);
-            canvas.drawText("NEXT: SDL2 / OpenGL ES PORT AND GAME DATA LOADER", w * .09f, h * .81f, paint);
+            canvas.drawText("NEXT: SDL2 / OPENGL ES PORT AND GAME DATA LOADER", w * .09f, h * .81f, paint);
         }
     }
 }
