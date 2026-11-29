@@ -1,0 +1,23 @@
+# Gradle / Android
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Native build outputs
+.cxx/
+.externalNativeBuild/
+obj/
+*.so
+*.o
+
+# Local game data (never commit proprietary assets)
+game-data/
+assets/proprietary/
+*.drs
+*.slp
+*.wav
+*.mp3
+*.dat
