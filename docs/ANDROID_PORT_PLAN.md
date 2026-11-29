@@ -1,50 +1,60 @@
 # Android port plan
 
-## Verified upstream constraints
+## Current direction
 
-The candidate upstream project is [FolkertVanVerseveld/aoe](https://github.com/FolkertVanVerseveld/aoe), licensed under Apache-2.0. Its current CMake project is C++17 and depends on SDL2, SDL2_mixer, desktop OpenGL, and Dear ImGui SDL2/OpenGL backends. It also uses git submodules.
+The project is using the Apache-2.0 [FolkertVanVerseveld/aoe](https://github.com/FolkertVanVerseveld/aoe) reimplementation as a candidate gameplay engine, and the official [SDL2](https://github.com/libsdl-org/SDL) source as the Android platform layer.
 
-The upstream README currently describes support for Windows, macOS, and selected Linux distributions. It explicitly characterizes gameplay as basic and multiplayer-focused; computer players primarily gather resources and do not provide a complete single-player AI. Therefore this is a candidate codebase, not a ready-made Android game.
+## SDL2 Android milestone
 
-## Source audit findings
+- SDL2 is pinned as a Git submodule at the official 2.30.10 release.
+- The Android app uses SDL's official `SDLActivity` Java implementation from that pinned source.
+- SDL2 is built from source with the Android NDK through CMake.
+- The native app entry point is `SDL_main` in `libmain.so`.
+- A temporary touch-enabled tile-map renderer is included to validate the SDL Android surface, renderer and input path.
+- GitHub Actions checks out the pinned submodules before building.
 
-- The engine has an existing conditional OpenGL ES 2.0 path in its SDL context setup and ImGui renderer selection. This is useful, but does not make the whole project Android-ready.
-- The top-level CMake file still calls desktop OpenGL discovery and links desktop OpenGL libraries.
-- The SDL platform layer includes SDL system-window-manager APIs and has desktop window/display/fullscreen assumptions.
-- The Linux URL-opening implementation inspects /proc, launches desktop browsers, and uses POSIX process APIs; Android needs a Java/Android intent bridge or a no-op fallback.
-- The current build uses Dear ImGui SDL2/OpenGL backend files and vendored git submodules; the Android build must select an ES2-compatible backend and ensure all submodules are fetched correctly.
-- Audio depends on SDL2_mixer and must be validated against Android-supported codecs and the Android audio backend.
-- Game data loading currently assumes desktop filesystem paths. Android needs a Storage Access Framework picker and a persistent URI or app-private copied directory.
+This is a platform integration test, not Age of Empires gameplay. The tile map is temporary test rendering and contains no proprietary game art.
 
-## Porting work required
+## Upstream engine compatibility findings
 
-1. Keep the Android app shell and native build isolated from upstream until dependencies are audited.
-2. Build SDL2 for Android through its supported Android project/NDK integration.
-3. Build or configure SDL2_mixer for Android with a tested decoder set.
-4. Replace desktop OpenGL assumptions with an OpenGL ES 2.0 renderer path and validate shader compatibility.
-5. Adapt SDL platform code, system-window-manager calls, URL opening, lifecycle pause/resume, and filesystem access.
-6. Select the correct Dear ImGui SDL2/OpenGL ES backend and remove desktop-only dependencies from the Android target.
-7. Add Android Storage Access Framework support so players can select game data from a lawful copy.
-8. Keep proprietary game data outside Git and outside distributed APK artifacts.
-9. Add touch input: tap selection, drag selection, two-finger camera movement/zoom, context actions, and a compact command interface.
-10. Test on physical ARM64 devices before declaring the port playable.
+The candidate AOE engine is C++17 and uses SDL2, SDL2_mixer, desktop OpenGL, Dear ImGui SDL2/OpenGL backends, and git submodules.
 
-## Current milestone
+- It has a conditional OpenGL ES 2.0 path in parts of the SDL context and ImGui renderer setup.
+- Its top-level CMake still performs desktop OpenGL package discovery and links desktop OpenGL libraries.
+- Its SDL platform layer contains desktop window-system, fullscreen, URL-opening and filesystem assumptions.
+- Its audio path depends on SDL2_mixer and needs Android codec/backend validation.
+- Its data loader assumes desktop filesystem paths; Android needs a Storage Access Framework picker and persistent app-readable data.
+- The upstream README describes desktop platforms and basic multiplayer-focused gameplay; it does not provide a complete single-player AI/campaign implementation.
 
-- [x] Android Gradle project
-- [x] Java activity and landscape bootstrap screen
-- [x] C++17 JNI library
-- [x] GitHub Actions debug APK workflow
-- [x] First CI debug APK build passed
-- [x] Inspect upstream CMake, SDL, renderer, and OS dependencies
-- [ ] SDL2 Android integration
-- [ ] SDL2_mixer Android integration
-- [ ] OpenGL ES renderer build and validation
-- [ ] Android lifecycle and file access adaptation
-- [ ] Game data selection and validation
-- [ ] Touch controls
-- [ ] Gameplay integration
+## Next engine port tasks
 
-## Important limitation
+1. Build SDL2 on Android and verify the SDLActivity / JNI / CMake integration.
+2. Add SDL2_mixer for Android and test audio codecs.
+3. Create an Android-specific CMake target for the AOE engine sources rather than using the desktop top-level target.
+4. Remove desktop OpenGL package discovery and link the Android OpenGL ES libraries.
+5. Select the Dear ImGui OpenGL ES backend and compile only required backend sources.
+6. Guard or replace desktop system-window-manager and URL-opening calls.
+7. Adapt app pause/resume, filesystem and game-data loading.
+8. Add a Storage Access Framework picker for legally supplied game data.
+9. Implement touch controls: tap/drag selection, two-finger camera movement/zoom, context actions and compact command buttons.
+10. Test on physical ARM64 devices before claiming the engine is playable.
 
-The current APK is only a technical bootstrap: it confirms that the Android shell, ARM64 native library, and CI toolchain compile. It does not contain the Age of Empires game engine or proprietary game assets and is not playable yet.
+## Milestones
+
+- [x] Android Gradle project and ARM64 JNI bridge
+- [x] GitHub Actions debug APK build
+- [x] Pin AOE source as a submodule
+- [x] Pin official SDL2 2.30.10 source
+- [x] Add SDLActivity Java source integration
+- [x] Add SDL2 CMake target and SDL_main entry point
+- [x] Add temporary touch-enabled SDL renderer test
+- [ ] Verify SDL2 Android CI build
+- [ ] Install and test on a physical Android device
+- [ ] Integrate SDL2_mixer
+- [ ] Port AOE engine and OpenGL ES renderer
+- [ ] Game-data picker and validation
+- [ ] Gameplay and AI integration
+
+## Legal and packaging constraints
+
+Do not commit Microsoft's proprietary executable, graphics, audio, campaign files, or other copyrighted game assets. Users must provide game data from a lawful copy. SDL2 and the candidate engine are separate open-source components; retain their license notices when distributing builds.
