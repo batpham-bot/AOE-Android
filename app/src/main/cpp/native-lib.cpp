@@ -121,8 +121,10 @@ extern "C" int SDL_main(int, char**) {
     }
 
     SDL_RenderSetLogicalSize(renderer, kWidth, kHeight);
+    SDL_RendererInfo rendererInfo{};
+    SDL_GetRendererInfo(renderer, &rendererInfo);
     SDL_Log("AOE Android SDL2 prototype started. Renderer: %s",
-            SDL_GetRendererInfo(renderer, nullptr) == 0 ? "ready" : "unknown");
+            rendererInfo.name ? rendererInfo.name : "unknown");
 
     bool running = true;
     int selectedX = -1;
