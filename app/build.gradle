@@ -11,14 +11,11 @@ android {
         applicationId 'com.batpham.aoe'
         minSdk 23
         targetSdk 35
-        versionCode 2
-        versionName '0.2.0'
-
-        // ARM64 is for the user's Android phone; x86_64 is for hosted Android Emulator CI.
+        versionCode 3
+        versionName '0.3.0'
         ndk {
-            abiFilters 'arm64-v8a', 'x86_64'
+            abiFilters 'arm64-v8a'
         }
-
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17'
@@ -28,7 +25,6 @@ android {
 
     sourceSets {
         main {
-            // Use SDL's official Android activity and Java support classes from the pinned submodule.
             java.srcDirs += "$rootDir/third_party/SDL/android-project/app/src/main/java"
         }
     }

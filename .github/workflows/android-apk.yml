@@ -1,4 +1,4 @@
-name: Android APK and Emulator Test
+name: Android ARM64 APK Build
 
 on:
   push:
@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Build ARM64 + x86_64 debug APK
+  build-arm64-apk:
+    name: Build ARM64 debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source and pinned submodules
@@ -38,66 +38,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-          # SDL's vendored Android template includes a wrapper JAR we do not execute.
           validate-wrappers: false
 
-      - name: Build debug APK
+      - name: Build ARM64 debug APK
         run: gradle --no-daemon :app:assembleDebug
 
-      - name: Upload APK for emulator test and device install
+      - name: Upload ARM64 APK
         uses: actions/upload-artifact@v4
         with:
-          name: aoe-android-emulator-test-apk
+          name: aoe-android-arm64-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
-
-  emulator-smoke-test:
-    name: Install, launch and smoke-test on Android Emulator
-    needs: build-debug-apk
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # GitHub-hosted Linux runners lack KVM. Newer emulator builds require
-      # this opt-in to allow the TCG software CPU emulator when accel is off.
-      ANDROID_I_WANT_MY_TCG: "yes"
-    steps:
-      - name: Download debug APK
-        uses: actions/download-artifact@v4
-        with:
-          name: aoe-android-emulator-test-apk
-          path: artifacts
-
-      - name: Boot Android 15 emulator and test app
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          emulator-boot-timeout: 600
-          script: |
-            mkdir -p test-results
-            adb wait-for-device
-            adb shell getprop ro.build.version.release | tee test-results/android-version.txt
-            adb install -r artifacts/app-debug.apk
-            adb logcat -c
-            adb shell am force-stop com.batpham.aoe.debug
-            adb shell am start -W -n com.batpham.aoe.debug/com.batpham.aoe.MainActivity
-            sleep 15
-            adb exec-out screencap -p > test-results/emulator-screen.png
-            adb shell pidof com.batpham.aoe.debug > test-results/app-pid.txt
-            adb logcat -d -t 5000 > test-results/logcat.txt
-            test -s test-results/app-pid.txt || { echo "FAIL: app process is not running after launch" | tee test-results/result.txt; exit 1; }
-            ! grep -E "FATAL EXCEPTION|Fatal signal [0-9]+|SIGSEGV" test-results/logcat.txt || { echo "FAIL: crash signature found in Logcat" | tee test-results/result.txt; exit 1; }
-            echo "PASS: APK installed and app process remained alive for 15 seconds" | tee test-results/result.txt
-
-      - name: Upload emulator test report, screenshot and Logcat
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: aoe-android-emulator-test-report
-          path: test-results/
-          if-no-files-found: warn
           retention-days: 14

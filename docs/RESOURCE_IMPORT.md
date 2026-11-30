@@ -1,35 +1,31 @@
-# AOE1 resource inspection
+# AOE1 resource pipeline
 
 Keep legally obtained game archives on your own device. Do not commit proprietary game archives or extracted assets to this public repository.
 
-## DRS inventory and extraction
+## Developer inspection tools
 
-```bash
-python3 tools/aoe_drs_tool.py list /path/to/graphics.drs
-python3 tools/aoe_drs_tool.py list /path/to/Interfac.drs
-python3 tools/aoe_drs_tool.py extract /path/to/Interfac.drs ./out --id 50500
-python3 tools/aoe_drs_tool.py extract /path/to/graphics.drs ./out --type 'slp '
-```
+    python3 tools/aoe_drs_tool.py list /path/to/graphics.drs
+    python3 tools/aoe_slp_tool.py /path/to/graphics.drs 177 --interface-drs /path/to/Interfac.drs --player 3 --frame 0 --out wonder.png
 
-## Classic SLP 2.0N preview
+The Python tool previews classic SLP 2.0N frames as transparent PNG files.
 
-Install Pillow, then render a sprite directly from the two DRS archives:
+## Native Android resource module
 
-```bash
-python3 -m pip install pillow
-python3 tools/aoe_slp_tool.py /path/to/graphics.drs 177 --interface-drs /path/to/Interfac.drs --player 3 --frame 0 --out wonder.png
-```
+The app/src/main/cpp/genie_resources.h and genie_resources.cpp files provide:
 
-The tool reads SLP 2.0N frames, row edge tables and drawing commands, applies the JASC-PAL palette resource (default ID 50500), and writes a transparent PNG. Select a different frame with `--frame` and player color 1-8 with `--player`.
+- DRS resource lookup by four-character extension and resource ID, with bounds checks.
+- JASC-PAL palette parsing (up to 256 colors).
+- Classic Genie SLP 2.0N frame decoding to RGBA pixels.
+- Player color remapping for player colors 1 through 8.
+- Hotspot and frame dimension output.
 
-This decoder is a development/inspection utility. It deliberately targets classic SLP 2.0N assets; it is not yet integrated into the Android renderer. Shadow pixels are omitted in the preview, and animation timing, terrain blending, sprite layering and all game logic are outside its scope.
+The module is compiled into the Android native library. It is not yet connected to Android file selection or the SDL scene renderer. Shadow-only SLP pixels are transparent in this initial decoder.
 
-## Validation against the supplied archive
+The expected palette resource is ID 50500 in the anib table of the user's Interfac.drs; sprite frames are normally stored in pls tables in graphics DRS archives.
 
-The user's supplied archive was inspected locally and is not stored in this repository. The decoder was tested against the base `data/graphics.drs` and palette resource `50500` from `data/Interfac.drs`: all 683 SLP resources and all 12,675 frames decoded without parser errors. This validates file parsing, not visual fidelity for every sprite or in-game rendering.
+## Next steps
 
-## Next milestones
-
-1. Integrate palette and SLP frame rendering into the Android/SDL renderer.
-2. Parse `Empires.dat` and scenario/campaign metadata.
-3. Replace the current tile-map prototype with a real map, units, animation, pathfinding, UI and simulation.
+1. Add a Storage Access Framework picker and copy user-selected DRS archives into app-private storage.
+2. Open the selected archives through the native DRS reader.
+3. Decode a known sprite and draw it in SDL, including hotspot offsets and transparency.
+4. Add animation timing, shadows, terrain blending, and game-data parsing.

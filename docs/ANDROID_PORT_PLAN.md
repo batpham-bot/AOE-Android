@@ -2,59 +2,37 @@
 
 ## Current direction
 
-The project is using the Apache-2.0 [FolkertVanVerseveld/aoe](https://github.com/FolkertVanVerseveld/aoe) reimplementation as a candidate gameplay engine, and the official [SDL2](https://github.com/libsdl-org/SDL) source as the Android platform layer.
+The project is building a native Android implementation of classic Age of Empires (1997) and Rise of Rome. The Android app uses official SDL2 as its platform layer. The candidate open-source gameplay engine remains a separate porting target and has not yet been integrated.
 
-## SDL2 Android milestone
+## Android foundation
 
 - SDL2 is pinned as a Git submodule at the official 2.30.10 release.
-- The Android app uses SDL's official `SDLActivity` Java implementation from that pinned source.
-- SDL2 is built from source with the Android NDK through CMake.
-- The native app entry point is `SDL_main` in `libmain.so`.
-- A temporary touch-enabled tile-map renderer is included to validate the SDL Android surface, renderer and input path.
-- GitHub Actions checks out the pinned submodules before building.
+- The app uses SDL's official Android activity and builds with the Android NDK.
+- The target APK ABI is ARM64 only.
+- GitHub Actions builds the APK; it does not boot or test an Android emulator.
+- A temporary touch-enabled tile-map renderer remains in place pending resource and engine integration.
 
-This is a platform integration test, not Age of Empires gameplay. The tile map is temporary test rendering and contains no proprietary game art.
+## Resource pipeline
 
-## Upstream engine compatibility findings
-
-The candidate AOE engine is C++17 and uses SDL2, SDL2_mixer, desktop OpenGL, Dear ImGui SDL2/OpenGL backends, and git submodules.
-
-- It has a conditional OpenGL ES 2.0 path in parts of the SDL context and ImGui renderer setup.
-- Its top-level CMake still performs desktop OpenGL package discovery and links desktop OpenGL libraries.
-- Its SDL platform layer contains desktop window-system, fullscreen, URL-opening and filesystem assumptions.
-- Its audio path depends on SDL2_mixer and needs Android codec/backend validation.
-- Its data loader assumes desktop filesystem paths; Android needs a Storage Access Framework picker and persistent app-readable data.
-- The upstream README describes desktop platforms and basic multiplayer-focused gameplay; it does not provide a complete single-player AI/campaign implementation.
+- DRS archive lookup and classic SLP 2.0N frame decoding are implemented in a native C++ resource module.
+- The native decoder is compiled into the Android library but is not yet connected to an in-app game-data picker or the scene renderer.
+- Palette resource 50500 from Interfac.drs is expected to be supplied from the user's own game installation.
+- Do not commit proprietary DRS archives, executables, audio, or extracted art to this public repository.
 
 ## Next engine port tasks
 
-1. Build SDL2 on Android and verify the SDLActivity / JNI / CMake integration.
-2. Add SDL2_mixer for Android and test audio codecs.
-3. Create an Android-specific CMake target for the AOE engine sources rather than using the desktop top-level target.
-4. Remove desktop OpenGL package discovery and link the Android OpenGL ES libraries.
-5. Select the Dear ImGui OpenGL ES backend and compile only required backend sources.
-6. Guard or replace desktop system-window-manager and URL-opening calls.
-7. Adapt app pause/resume, filesystem and game-data loading.
-8. Add a Storage Access Framework picker for legally supplied game data.
-9. Implement touch controls: tap/drag selection, two-finger camera movement/zoom, context actions and compact command buttons.
-10. Test on physical ARM64 devices before claiming the engine is playable.
+1. Add Android Storage Access Framework import for user-provided game data.
+2. Load DRS archives and palette data into the native resource layer.
+3. Render decoded SLP sprites in SDL with correct hotspot positioning, palette/player colors, and alpha handling.
+4. Parse Empires.dat and scenario/campaign metadata.
+5. Port gameplay systems: map, terrain, units, buildings, animation, pathfinding, UI, AI and campaign flow.
+6. Add audio support and touch-friendly RTS controls.
+7. Validate on a physical ARM64 Android device before claiming the game is playable.
 
-## Milestones
+## Current limitations
 
-- [x] Android Gradle project and ARM64 JNI bridge
-- [x] GitHub Actions debug APK build
-- [x] Pin AOE source as a submodule
-- [x] Pin official SDL2 2.30.10 source
-- [x] Add SDLActivity Java source integration
-- [x] Add SDL2 CMake target and SDL_main entry point
-- [x] Add temporary touch-enabled SDL renderer test
-- [ ] Verify SDL2 Android CI build
-- [ ] Install and test on a physical Android device
-- [ ] Integrate SDL2_mixer
-- [ ] Port AOE engine and OpenGL ES renderer
-- [ ] Game-data picker and validation
-- [ ] Gameplay and AI integration
+The app is not yet playable Age of Empires. The current scene is a temporary renderer/input prototype. The SLP module handles classic 2.0N frames and intentionally omits shadow rendering and full Genie animation/gameplay semantics. Android game-data import and runtime sprite rendering remain to be implemented.
 
 ## Legal and packaging constraints
 
-Do not commit Microsoft's proprietary executable, graphics, audio, campaign files, or other copyrighted game assets. Users must provide game data from a lawful copy. SDL2 and the candidate engine are separate open-source components; retain their license notices when distributing builds.
+Do not commit Microsoft's proprietary executable, graphics, audio, campaign files, or other copyrighted game assets. Users must provide game data from a lawful copy. Retain the license notices for SDL2 and any other third-party components.
