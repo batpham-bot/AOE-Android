@@ -57,6 +57,10 @@ jobs:
     needs: build-debug-apk
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # GitHub-hosted Linux runners lack KVM. Newer emulator builds require
+      # this opt-in to allow the TCG software CPU emulator when accel is off.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Download debug APK
         uses: actions/download-artifact@v4
