@@ -1,8 +1,8 @@
 # AOE1 resource inspection
 
-The repository does not store proprietary game archives. Keep your legally obtained game files on your own device and use the local inspection tool below.
+Keep legally obtained game archives on your own device. Do not commit proprietary game archives or extracted assets to this public repository.
 
-## DRS inspector (first milestone)
+## DRS inventory and extraction
 
 ```bash
 python3 tools/aoe_drs_tool.py list /path/to/graphics.drs
@@ -11,16 +11,25 @@ python3 tools/aoe_drs_tool.py extract /path/to/Interfac.drs ./out --id 50500
 python3 tools/aoe_drs_tool.py extract /path/to/graphics.drs ./out --type 'slp '
 ```
 
-The tool reads the 64-byte Genie DRS header, table directory and 12-byte resource records. It validates all offsets and sizes before reading. Resource names are numeric IDs; the extension comes from the DRS table (for example, `slp `, `wav `, or `bina`).
+## Classic SLP 2.0N preview
 
-## Verified against the supplied archive structure
+Install Pillow, then render a sprite directly from the two DRS archives:
 
-The supplied ZIP was inspected locally; its contents are not committed to this repository. It contains:
-- `data/graphics.drs`, `data/Interfac.drs`, `data/sounds.drs`, `data/Terrain.drs`, `data/Border.drs`
-- `data/Empires.dat` and `data2/empires.dat`
-- a second set of graphics/interface/sound archives in `data2/`
-- `Empires.exe` and `Empiresx.exe` (Windows executables, not Android-native engines)
+```bash
+python3 -m pip install pillow
+python3 tools/aoe_slp_tool.py /path/to/graphics.drs 177 --interface-drs /path/to/Interfac.drs --player 3 --frame 0 --out wonder.png
+```
 
-## Scope and limitations
+The tool reads SLP 2.0N frames, row edge tables and drawing commands, applies the JASC-PAL palette resource (default ID 50500), and writes a transparent PNG. Select a different frame with `--frame` and player color 1-8 with `--player`.
 
-This milestone only inventories and extracts DRS resources. It does not yet decode SLP animation frames, apply palettes, parse Empires.dat, or implement gameplay. Extracted resources remain local and should not be uploaded to the public repository. The next milestone is SLP + palette decoding, then DAT schema analysis.
+This decoder is a development/inspection utility. It deliberately targets classic SLP 2.0N assets; it is not yet integrated into the Android renderer. Shadow pixels are omitted in the preview, and animation timing, terrain blending, sprite layering and all game logic are outside its scope.
+
+## Validation against the supplied archive
+
+The user's supplied archive was inspected locally and is not stored in this repository. The decoder was tested against the base `data/graphics.drs` and palette resource `50500` from `data/Interfac.drs`: all 683 SLP resources and all 12,675 frames decoded without parser errors. This validates file parsing, not visual fidelity for every sprite or in-game rendering.
+
+## Next milestones
+
+1. Integrate palette and SLP frame rendering into the Android/SDL renderer.
+2. Parse `Empires.dat` and scenario/campaign metadata.
+3. Replace the current tile-map prototype with a real map, units, animation, pathfinding, UI and simulation.
