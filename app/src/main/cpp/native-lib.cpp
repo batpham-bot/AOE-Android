@@ -156,6 +156,11 @@ extern "C" int SDL_main(int, char**) {
             }
         }
 
+        // Clear the complete drawable before drawing inside SDL's 16:9 logical
+        // viewport. Without this, letterbox regions on taller displays can show
+        // uninitialized/stale buffer contents (static noise and repeated strips).
+        SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
+        SDL_RenderClear(renderer);
         drawScene(renderer, selectedX, selectedY, taps);
         SDL_RenderPresent(renderer);
         SDL_Delay(16);
