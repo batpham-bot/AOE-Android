@@ -248,7 +248,7 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
                     std::uint16_t index = slp.data[pos++];
                     if (kind == 0x0A) index += static_cast<std::uint16_t>(playerColor) * 16;
                     for (std::uint32_t i = 0; i < count; ++i)
-                        put(index < paletteSize ? static_cast<std::uint8_t>(index) : 255);
+                        put(index);
                 } else {
                     x += count; // Shadow-only pixels are not drawn in this first renderer.
                 }
