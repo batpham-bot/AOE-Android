@@ -89,14 +89,8 @@ jobs:
             adb exec-out screencap -p > test-results/emulator-screen.png
             adb shell pidof com.batpham.aoe.debug > test-results/app-pid.txt
             adb logcat -d -t 5000 > test-results/logcat.txt
-            if [ ! -s test-results/app-pid.txt ]; then
-              echo "FAIL: app process is not running after launch" | tee test-results/result.txt
-              exit 1
-            fi
-            if grep -E "FATAL EXCEPTION|Fatal signal [0-9]+|SIGSEGV" test-results/logcat.txt; then
-              echo "FAIL: crash signature found in Logcat" | tee test-results/result.txt
-              exit 1
-            fi
+            test -s test-results/app-pid.txt || { echo "FAIL: app process is not running after launch" | tee test-results/result.txt; exit 1; }
+            ! grep -E "FATAL EXCEPTION|Fatal signal [0-9]+|SIGSEGV" test-results/logcat.txt || { echo "FAIL: crash signature found in Logcat" | tee test-results/result.txt; exit 1; }
             echo "PASS: APK installed and app process remained alive for 15 seconds" | tee test-results/result.txt
 
       - name: Upload emulator test report, screenshot and Logcat
