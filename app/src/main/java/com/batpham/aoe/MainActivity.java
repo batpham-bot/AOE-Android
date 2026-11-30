@@ -1,10 +1,134 @@
 package com.batpham.aoe;
 
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.widget.Toast;
+
 import org.libsdl.app.SDLActivity;
 
-/**
- * SDL2 owns the Android surface, lifecycle and touch/mouse/controller event bridge.
- * Native entry point is SDL_main in libmain.so.
- */
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.Locale;
+
+/** SDL2 game surface plus a scoped folder importer for the user's own game data. */
 public final class MainActivity extends SDLActivity {
+    private static final int REQUEST_GAME_FOLDER = 7101;
+    private static final String PREF_IMPORTED = "imported";
+    private static final long MAX_IMPORT_BYTES = 512L * 1024L * 1024L;
+    private static volatile long copiedBytes;
+    private static volatile int copiedFiles;
+
+    private static native void nativeGameDataImported(String path);
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (!getPreferences(MODE_PRIVATE).getBoolean(PREF_IMPORTED, false)) {
+                new AlertDialog.Builder(this)
+                    .setTitle("Import Age of Empires files")
+                    .setMessage("Choose the folder containing your own Age of Empires installation (the folder containing data and data2, or its parent).")
+                    .setPositiveButton("Choose folder", (dialog, which) -> chooseGameFolder())
+                    .setNegativeButton("Later", (dialog, which) -> dialog.dismiss())
+                    .setCancelable(true)
+                    .show();
+            }
+        }, 1200);
+    }
+
+    private void chooseGameFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQUEST_GAME_FOLDER);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_GAME_FOLDER || resultCode != RESULT_OK
+                || data == null || data.getData() == null) return;
+        Uri treeUri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(
+                treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) { }
+
+        Toast.makeText(this, "Importing game data…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            File destination = new File(getFilesDir(), "game_data");
+            if (!destination.exists()) destination.mkdirs();
+            copiedBytes = 0;
+            copiedFiles = 0;
+            boolean ok = copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri),
+                    destination, 0);
+            final int count = copiedFiles;
+            runOnUiThread(() -> {
+                if (ok && count > 0) {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
+                    nativeGameDataImported(destination.getAbsolutePath());
+                    Toast.makeText(this, "Imported " + count + " files. The app is loading a real game sprite.", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "No supported game data found. Select the folder containing data and data2.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "aoe-game-data-import").start();
+    }
+
+    private boolean copyDirectory(Uri treeUri, String documentId, File target, int depth) {
+        if (depth > 12 || (!target.exists() && !target.mkdirs())) return false;
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId);
+        String[] columns = {
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) return false;
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                String name = cursor.getString(1);
+                String mime = cursor.getString(2);
+                if (name == null || name.equals(".") || name.equals("..")) continue;
+                name = name.replace("/", "_").replace("\\", "_");
+                Uri childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    copyDirectory(treeUri, id, new File(target, name), depth + 1);
+                } else if (isGameFile(name)) {
+                    File output = new File(target, name);
+                    try (InputStream input = getContentResolver().openInputStream(childUri);
+                         FileOutputStream stream = new FileOutputStream(output)) {
+                        if (input == null) continue;
+                        byte[] buffer = new byte[64 * 1024];
+                        int n;
+                        while ((n = input.read(buffer)) != -1) {
+                            copiedBytes += n;
+                            if (copiedBytes > MAX_IMPORT_BYTES) return false;
+                            stream.write(buffer, 0, n);
+                        }
+                        copiedFiles++;
+                    } catch (Exception ignored) {
+                        // Ignore inaccessible files and continue importing the remaining data.
+                    }
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isGameFile(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".drs") || lower.endsWith(".dat")
+                || lower.endsWith(".cpx") || lower.endsWith(".scn")
+                || lower.endsWith(".ai") || lower.endsWith(".per");
+    }
 }

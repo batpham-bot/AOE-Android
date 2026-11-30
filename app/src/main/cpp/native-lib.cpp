@@ -1,9 +1,24 @@
 #include <SDL.h>
+#include "genie_resources.h"
+#include <jni.h>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <vector>
+#include <cctype>
 
 #include <algorithm>
 #include <cstdint>
 
 namespace {
+std::mutex g_importMutex;
+std::string g_pendingImportPath;
+bool g_importPending = false;
+SDL_Texture* g_importedSprite = nullptr;
+int g_spriteWidth = 0, g_spriteHeight = 0;
+int g_spriteHotspotX = 0, g_spriteHotspotY = 0;
+
 constexpr int kWidth = 960;
 constexpr int kHeight = 540;
 constexpr int kTile = 30;
@@ -32,6 +47,110 @@ void fill(SDL_Renderer* renderer, int x, int y, int w, int h, Color c) {
     SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
     SDL_Rect rect{x, y, w, h};
     SDL_RenderFillRect(renderer, &rect);
+}
+
+
+bool readBinaryFile(const std::filesystem::path& path, std::vector<std::uint8_t>& bytes) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    file.seekg(0, std::ios::end);
+    const std::streamoff length = file.tellg();
+    if (length <= 0 || length > 512LL * 1024LL * 1024LL) return false;
+    file.seekg(0, std::ios::beg);
+    bytes.resize(static_cast<std::size_t>(length));
+    return static_cast<bool>(file.read(reinterpret_cast<char*>(bytes.data()), length));
+}
+
+std::filesystem::path findGameFile(const std::filesystem::path& root, const std::string& wanted) {
+    std::error_code ec;
+    std::vector<std::filesystem::path> matches;
+    for (std::filesystem::recursive_directory_iterator it(
+             root, std::filesystem::directory_options::skip_permission_denied, ec), end;
+         it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        if (!it->is_regular_file(ec)) continue;
+        std::string name = it->path().filename().string();
+        std::transform(name.begin(), name.end(), name.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (name == wanted) matches.push_back(it->path());
+    }
+    if (matches.empty()) return {};
+    std::sort(matches.begin(), matches.end(),
+              [](const auto& a, const auto& b) { return a.string().size() < b.string().size(); });
+    return matches.front();
+}
+
+bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
+    const auto interfacePath = findGameFile(root, "interfac.drs");
+    const auto graphicsPath = findGameFile(root, "graphics.drs");
+    if (interfacePath.empty() || graphicsPath.empty()) {
+        SDL_Log("AOE import: Interfac.drs or graphics.drs was not found.");
+        return false;
+    }
+    std::vector<std::uint8_t> interfaceBytes, graphicsBytes;
+    if (!readBinaryFile(interfacePath, interfaceBytes) ||
+        !readBinaryFile(graphicsPath, graphicsBytes)) {
+        SDL_Log("AOE import: unable to read DRS archives.");
+        return false;
+    }
+    aoe::genie::ByteView paletteResource, spriteResource;
+    std::string error;
+    if (!aoe::genie::findDrsResource(
+            {interfaceBytes.data(), interfaceBytes.size()}, "anib", 50500,
+            paletteResource, &error)) {
+        SDL_Log("AOE palette lookup failed: %s", error.c_str());
+        return false;
+    }
+    std::array<aoe::genie::Rgba, 256> palette{};
+    std::size_t paletteSize = 0;
+    if (!aoe::genie::parseJascPalette(paletteResource, palette, paletteSize, &error)) {
+        SDL_Log("AOE palette parse failed: %s", error.c_str());
+        return false;
+    }
+    if (!aoe::genie::findDrsResource(
+            {graphicsBytes.data(), graphicsBytes.size()}, "pls", 177,
+            spriteResource, &error)) {
+        SDL_Log("AOE sample SLP lookup failed: %s", error.c_str());
+        return false;
+    }
+    aoe::genie::SlpFrame frame;
+    if (!aoe::genie::decodeSlpFrame(spriteResource, 0, 1, palette, paletteSize, frame, &error)) {
+        SDL_Log("AOE SLP decode failed: %s", error.c_str());
+        return false;
+    }
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(
+        frame.rgba.data(), static_cast<int>(frame.width), static_cast<int>(frame.height),
+        32, static_cast<int>(frame.width * 4), SDL_PIXELFORMAT_RGBA32);
+    if (!surface) {
+        SDL_Log("AOE sprite surface failed: %s", SDL_GetError());
+        return false;
+    }
+    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+    SDL_FreeSurface(surface);
+    if (!texture) {
+        SDL_Log("AOE sprite texture failed: %s", SDL_GetError());
+        return false;
+    }
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
+    g_importedSprite = texture;
+    g_spriteWidth = static_cast<int>(frame.width);
+    g_spriteHeight = static_cast<int>(frame.height);
+    g_spriteHotspotX = frame.hotspotX;
+    g_spriteHotspotY = frame.hotspotY;
+    SDL_Log("AOE imported sprite 177 decoded: %dx%d hotspot %d,%d",
+            g_spriteWidth, g_spriteHeight, g_spriteHotspotX, g_spriteHotspotY);
+    return true;
+}
+
+void drawImportedSprite(SDL_Renderer* renderer) {
+    if (!g_importedSprite || g_spriteWidth <= 0 || g_spriteHeight <= 0) return;
+    const float scale = std::min(3.0f, std::min(250.0f / g_spriteWidth, 250.0f / g_spriteHeight));
+    const int w = std::max(1, static_cast<int>(g_spriteWidth * scale));
+    const int h = std::max(1, static_cast<int>(g_spriteHeight * scale));
+    SDL_Rect dst{480 - static_cast<int>(g_spriteHotspotX * scale) - w / 2,
+                 285 - static_cast<int>(g_spriteHotspotY * scale) - h / 2, w, h};
+    SDL_RenderCopy(renderer, g_importedSprite, nullptr, &dst);
 }
 
 void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
@@ -156,18 +275,44 @@ extern "C" int SDL_main(int, char**) {
             }
         }
 
+        std::string importPath;
+        {
+            std::lock_guard<std::mutex> lock(g_importMutex);
+            if (g_importPending) {
+                importPath = g_pendingImportPath;
+                g_importPending = false;
+            }
+        }
+        if (!importPath.empty()) loadImportedSprite(renderer, importPath);
+
         // Clear the complete drawable before drawing inside SDL's 16:9 logical
         // viewport. Without this, letterbox regions on taller displays can show
         // uninitialized/stale buffer contents (static noise and repeated strips).
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         drawScene(renderer, selectedX, selectedY, taps);
+        drawImportedSprite(renderer);
         SDL_RenderPresent(renderer);
         SDL_Delay(16);
     }
 
+    if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
     return 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_batpham_aoe_MainActivity_nativeGameDataImported(
+        JNIEnv* env, jclass, jstring path) {
+    if (!path) return;
+    const char* chars = env->GetStringUTFChars(path, nullptr);
+    if (!chars) return;
+    {
+        std::lock_guard<std::mutex> lock(g_importMutex);
+        g_pendingImportPath.assign(chars);
+        g_importPending = true;
+    }
+    env->ReleaseStringUTFChars(path, chars);
 }
