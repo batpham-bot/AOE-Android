@@ -17,6 +17,7 @@ std::mutex g_importMutex;
 std::string g_pendingImportPath;
 bool g_importPending = false;
 SDL_Texture* g_importedSprite = nullptr;
+std::array<SDL_Texture*,4> g_terrain{};
 int g_spriteWidth = 0, g_spriteHeight = 0;
 int g_spriteHotspotX = 0, g_spriteHotspotY = 0;
 
@@ -108,6 +109,23 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         SDL_Log("AOE palette parse failed: %s", error.c_str());
         return false;
     }
+    std::vector<std::uint8_t> terrainBytes;
+    if (readBinaryFile(findGameFile(root, "terrain.drs"), terrainBytes)) {
+        for (unsigned i=0; i<g_terrain.size(); ++i) {
+            aoe::genie::ByteView tile;
+            aoe::genie::SlpFrame f;
+            if (!aoe::genie::findDrsResource({terrainBytes.data(),terrainBytes.size()}, "pls",15000+i,tile,&error) ||
+                !aoe::genie::decodeSlpFrame(tile,0,1,palette,paletteSize,f,&error)) continue;
+            SDL_Surface* surf=SDL_CreateRGBSurfaceWithFormatFrom(f.rgba.data(),f.width,f.height,32,f.width*4,SDL_PIXELFORMAT_RGBA32);
+            if (!surf) continue;
+            SDL_Texture* tex=SDL_CreateTextureFromSurface(renderer,surf);
+            SDL_FreeSurface(surf);
+            if (!tex) continue;
+            SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);
+            if(g_terrain[i]) SDL_DestroyTexture(g_terrain[i]);
+            g_terrain[i]=tex;
+        }
+    }
     if (!aoe::genie::findDrsResource(
             {graphicsBytes.data(), graphicsBytes.size()}, "pls", 177,
             spriteResource, &error)) {
@@ -178,6 +196,12 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
             for(int dy=-10;dy<=10;++dy) {
                 int half=20-2*std::abs(dy);
                 SDL_RenderDrawLine(renderer,px-half,py+dy,px+half,py+dy);
+            }
+            // Diagnostic texture mapping; exact terrain semantics require DAT parsing.
+            unsigned index = (x>21 && y<5) ? 2u : ((x+y)%7==0 ? 1u : 0u);
+            if(g_terrain[index]) {
+                SDL_Rect dst{px-20,py-10,41,21};
+                SDL_RenderCopy(renderer,g_terrain[index],nullptr,&dst);
             }
             if(x==selectedX && y==selectedY) {
                 SDL_SetRenderDrawColor(renderer,245,220,139,255);
@@ -298,6 +322,8 @@ extern "C" int SDL_main(int, char**) {
     }
 
     if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
+    for(auto& tex:g_terrain) { if(tex) SDL_DestroyTexture(tex); tex=nullptr; }
+    g_importedSprite=nullptr;
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
