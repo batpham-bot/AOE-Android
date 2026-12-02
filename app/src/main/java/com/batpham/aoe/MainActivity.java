@@ -13,6 +13,8 @@ import android.widget.Toast;
 import org.libsdl.app.SDLActivity;
 
 import java.io.File;
+import java.io.RandomAccessFile;
+import java.io.IOException;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Locale;
@@ -212,13 +214,50 @@ public final class MainActivity extends SDLActivity {
         int flags = 0;
         for (File f : files) {
             if (f.isDirectory()) flags |= archiveFlags(f, depth + 1);
-            else if (f.isFile() && f.length() > 64) {
+            else if (f.isFile() && (f.getName().equalsIgnoreCase("graphics.drs") || f.getName().equalsIgnoreCase("interfac.drs")) && validDrs(f)) {
                 if (f.getName().equalsIgnoreCase("graphics.drs")) flags |= 1;
                 if (f.getName().equalsIgnoreCase("interfac.drs")) flags |= 2;
             }
             if (flags == 3) return flags;
         }
         return flags;
+    }
+
+    private static long readU32LE(RandomAccessFile in) throws IOException {
+        return Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+    }
+
+    // Classic DRS directory layout shared with tools/aoe_drs_tool.py.
+    // Validate offsets without loading proprietary resource payloads into memory.
+    private static boolean validDrs(File file) {
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            long length = in.length();
+            if (length < 64) return false;
+            in.seek(56);
+            long tables = readU32LE(in);
+            long first = readU32LE(in);
+            if (tables == 0 || tables > 4096 || first > length
+                    || 64 + tables * 12 > length) return false;
+            long total = 0;
+            for (long t = 0; t < tables; t++) {
+                in.seek(64 + t * 12 + 4);
+                long offset = readU32LE(in);
+                long count = readU32LE(in);
+                if (offset > length || count > (length - offset) / 12
+                        || count > 10000000 - total) return false;
+                total += count;
+                in.seek(offset);
+                for (long j = 0; j < count; j++) {
+                    readU32LE(in); // resource ID
+                    long start = readU32LE(in);
+                    long size = readU32LE(in);
+                    if (start > length || size > length - start) return false;
+                }
+            }
+            return total > 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static boolean isGameFile(String name) {
