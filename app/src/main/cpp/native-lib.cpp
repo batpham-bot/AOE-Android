@@ -45,7 +45,9 @@ void panCamera(int dx,int dy){cameraX=std::clamp(cameraX+dx,-440,300);cameraY=st
 bool structureBlocked(int x,int y);
 struct Unit {
     float x=5, y=5;
-    bool soldier=false;
+    bool soldier=false, archer=false;
+    float range() const {return archer?4.f:1.3f;}
+    int damage() const {return archer?3:5;}
     int enemyId=0, attackTarget=0; // -1 town, positive stable enemy ID
     float chaseTimer=0;
     int facing=0;
@@ -92,7 +94,8 @@ std::vector<bool> returning(3,false);
 constexpr int townX=3,townY=5;
 int populationLimit=4;
 float training=0;
-bool trainingSoldier=false;
+bool trainingSoldier=false, trainingArcher=false;
+bool archeryRange=false;
 bool barracks=false;
 constexpr int enemyTownX=20,enemyTownY=10;
 int enemyTownHP=200;
@@ -129,7 +132,7 @@ void chaseTargets(float dt){
             if(it==enemies.end()){u.attackTarget=0;continue;}
             tx=it->x;ty=it->y;
         }else if(enemyTownHP<=0){u.attackTarget=0;continue;}
-        if(std::hypot(u.x-tx,u.y-ty)<=1.2f){u.route.clear();u.next=0;u.face(tx,ty);continue;}
+        if(std::hypot(u.x-tx,u.y-ty)<=u.range()-0.1f){u.route.clear();u.next=0;u.face(tx,ty);continue;}
         u.chaseTimer-=dt;
         if(u.chaseTimer<=0){u.command(int(std::lround(tx)),int(std::lround(ty)));u.chaseTimer=0.5f;}
     }
@@ -147,6 +150,7 @@ bool structureBlocked(int x,int y){
     if((x==townX&&y==townY)||(enemyTownHP>0&&x==enemyTownX&&y==enemyTownY)||(barracks&&x==2&&y==7))return true;
     for(const auto& h:houses)if(h.x==x&&h.y==y&&h.progress>=1.f)return true;
     for(const auto& d:depots)if(d.x==x&&d.y==y)return true;
+    if(archeryRange&&x==3&&y==8)return true;
     return false;
 }
 void separateIdleUnits(float dt){
@@ -167,14 +171,15 @@ int builder=-1, buildingSite=-1;
 bool placingHouse=false;
 void trainVillager() {
     if(training>0 || livingPopulation()>=populationLimit || stock[3]<50) return;
-    stock[3]-=50; training=15; trainingSoldier=false;
+    stock[3]-=50; training=15; trainingSoldier=false;trainingArcher=false;
 }
 void tickTraining(float dt) {
     if(training<=0) return;
     training-=dt;
     if(training>0) return;
     Unit u; u.x=townX+1; u.y=townY;
-    u.soldier=trainingSoldier; u.hp=u.soldier?40:25;
+    u.soldier=trainingSoldier;u.archer=trainingArcher; u.hp=u.archer?30:(u.soldier?40:25);
+    if(u.archer){u.x=4;u.y=8;}else if(u.soldier){u.x=3;u.y=7;}
     units.push_back(u); gatherTarget.push_back(-1); gatherTime.push_back(0);
     cargo.push_back(0); cargoKind.push_back(-1); returning.push_back(false);
     training=0;
@@ -245,6 +250,14 @@ void routeDeposit(Unit& u,int kind){
     u.route=std::move(best);u.next=0;
 }
 bool commandBar(int x,int y) {
+    if(matchResult)return true;
+    if(y>=42&&y<64&&x>=250&&x<470){
+        if(x<360){if(age>=2&&barracks&&!archeryRange&&stock[0]>=150&&!structureBlocked(3,8)){
+            bool free=true;for(const auto& n:nodes)if(n.x==3&&n.y==8)free=false;for(const auto& h:houses)if(h.x==3&&h.y==8)free=false;
+            if(free){stock[0]-=150;archeryRange=true;}
+        }}else if(archeryRange&&training<=0&&stock[0]>=40&&stock[3]>=20&&livingPopulation()<populationLimit){stock[0]-=40;stock[3]-=20;training=25;trainingSoldier=trainingArcher=true;}
+        return true;
+    }
     if(y>=42&&y<64&&x>=22&&x<242){
         int mode=x<132?1:2;placingDepot=placingDepot==mode?0:mode;
         placingHouse=placingFarm=boxSelect=false;return true;
@@ -264,7 +277,7 @@ bool commandBar(int x,int y) {
     if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
     if(x>=760&&x<938 && barracks && training<=0 && stock[3]>=50 &&
        livingPopulation()<populationLimit) {
-        stock[3]-=50; training=20; trainingSoldier=true;
+        stock[3]-=50; training=20; trainingSoldier=true;trainingArcher=false;
     }
     return true;
 }
@@ -673,6 +686,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         int px=480+cameraX+(2-7-8)*20,py=85+cameraY+(2+7)*10;
         if(!drawAsset(renderer,14,px,py,false))fill(renderer,px-18,py-24,36,24,{100,95,80,255});
     }
+    if(archeryRange){int px=480+cameraX+(3-8-8)*20,py=85+cameraY+(3+8)*10;fill(renderer,px-18,py-24,36,24,{135,95,55,255});fill(renderer,px-5,py-20,10,10,{220,190,120,255});}
     if(enemyTownHP>0 && seenAt(enemyTownX,enemyTownY,true)) {
         int px=480+cameraX+(enemyTownX-enemyTownY-8)*20,py=85+cameraY+(enemyTownX+enemyTownY)*10;
         fill(renderer,px-20,py-30,40,30,{145,60,40,255});
@@ -715,7 +729,8 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         const auto& n=nodes[gatherTarget[i]];
         if(n.remaining>0 && std::hypot(unit.x-n.x,unit.y-n.y)<0.1f)action=10+n.kind;
     }
-    if(!(action>=0 && drawAsset(renderer,action,ux,uy,true,unit.facing)) &&
+    if(unit.archer){fill(renderer,ux-5,uy-22,10,22,{85,145,85,255});fill(renderer,ux+6,uy-21,3,18,{170,120,60,255});}
+    else if(!(action>=0 && drawAsset(renderer,action,ux,uy,true,unit.facing)) &&
        !drawAsset(renderer,(unit.soldier?2:0)+(moving?1:0),ux,uy,moving,unit.facing)) {
     fill(renderer,ux-5,uy-20,10,18,unit.soldier?Color{110,115,140,255}:Color{42,105,230,255});
     fill(renderer,ux-4,uy-26,8,7,{218,183,137,255}); }
@@ -763,6 +778,8 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     fill(renderer,22,42,108,22,placingDepot==1?Color{150,125,60,255}:Color{70,79,58,255});
     fill(renderer,132,42,110,22,placingDepot==2?Color{150,125,60,255}:Color{70,79,58,255});
     hudText(renderer,28,49,"STORAGE 120",1);hudText(renderer,138,49,"GRANARY 120",1);
+    fill(renderer,250,42,110,22,{70,79,58,255});fill(renderer,360,42,110,22,{70,79,58,255});
+    hudText(renderer,256,49,"RANGE 150",1);hudText(renderer,366,49,"ARCHER 40W 20F",1);
     hudText(renderer,196,514,"VILLAGER",1);
     hudText(renderer,280,514,"HOUSE");
     hudText(renderer,360,514,"BARRACKS",1);
@@ -944,10 +961,10 @@ extern "C" int SDL_main(int, char**) {
             if(combatClock>=1.0f) {
                 combatClock-=1.0f;
                 for(auto& u:units) if(u.hp>0 && u.soldier) {
-                    Unit* target=nullptr;float best=1.3f;
+                    Unit* target=nullptr;float best=u.range();
                     for(auto& e:enemies) if(e.hp>0 && (u.attackTarget==0 || u.attackTarget==e.enemyId)){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<=best){best=d;target=&e;}}
-                    if(target){u.face(target->x,target->y);u.attackTime=0.7f;target->hp=std::max(0,target->hp-5);}
-                    else if(u.attackTarget<=0 && std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=1.3f){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-5);}
+                    if(target){u.face(target->x,target->y);u.attackTime=0.7f;target->hp=std::max(0,target->hp-u.damage());}
+                    else if(u.attackTarget<=0 && std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=u.range()){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-u.damage());}
                 }
                 for(auto& e:enemies) if(e.hp>0) {
                     int target=-1;float best=1.3f;
