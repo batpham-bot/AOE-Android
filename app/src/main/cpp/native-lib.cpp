@@ -140,9 +140,13 @@ float ageTimer=0;
 float combatClock=0;
 struct HouseSite { int x,y; float progress; };
 std::vector<HouseSite> houses;
+struct Depot {int x,y;bool food;};
+std::vector<Depot> depots;
+int placingDepot=0;
 bool structureBlocked(int x,int y){
     if((x==townX&&y==townY)||(enemyTownHP>0&&x==enemyTownX&&y==enemyTownY)||(barracks&&x==2&&y==7))return true;
     for(const auto& h:houses)if(h.x==x&&h.y==y&&h.progress>=1.f)return true;
+    for(const auto& d:depots)if(d.x==x&&d.y==y)return true;
     return false;
 }
 void separateIdleUnits(float dt){
@@ -217,9 +221,37 @@ bool placeFarm(int x,int y){
     gatherTarget[activeUnit]=existing;gatherTime[activeUnit]=0;returning[activeUnit]=false;
     return true;
 }
+bool placeDepot(int x,int y){
+    if(stock[0]<120||activeUnit<0||groupSelect||units[activeUnit].hp<=0||units[activeUnit].soldier)return false;
+    if(x<0||y<0||x>=kColumns||y>=kRows||structureBlocked(x,y)||((x>21&&y<5)||(x>24&&y<9)))return false;
+    for(const auto& h:houses)if(h.x==x&&h.y==y)return false;
+    for(const auto& n:nodes)if(n.x==x&&n.y==y)return false;
+    for(const auto& u:units)if(u.hp>0&&std::hypot(u.x-x,u.y-y)<0.8f)return false;
+    Unit probe=units[activeUnit];probe.command(x,y);if(probe.route.empty())return false;
+    stock[0]-=120;depots.push_back({x,y,placingDepot==2});return true;
+}
+bool acceptsDeposit(int x,int y,int kind){
+    if(x==townX&&y==townY)return true;
+    for(const auto& d:depots)if(d.x==x&&d.y==y&&d.food==(kind==3))return true;
+    return false;
+}
+void routeDeposit(Unit& u,int kind){
+    Unit probe=u;probe.command(townX,townY);
+    auto best=probe.route;
+    for(const auto& d:depots)if(d.food==(kind==3)){
+        probe.command(d.x,d.y);
+        if(!probe.route.empty()&&(best.empty()||probe.route.size()<best.size()))best=probe.route;
+    }
+    u.route=std::move(best);u.next=0;
+}
 bool commandBar(int x,int y) {
+    if(y>=42&&y<64&&x>=22&&x<242){
+        int mode=x<132?1:2;placingDepot=placingDepot==mode?0:mode;
+        placingHouse=placingFarm=boxSelect=false;return true;
+    }
     if(y<500 || y>=540) return false;
     if(matchResult) return true;
+    placingDepot=0;
     if(x>=470&&x<620 && age<4 && ageTimer<=0 && stock[3]>=200*age) {stock[3]-=200*age; ageTimer=30;}
     if(x>=22&&x<172){
         groupSelect=!groupSelect;activeUnit=-1;
@@ -242,7 +274,8 @@ void gatherTick(float dt) {
         if(u.hp<=0) continue;
         int n=gatherTarget[i];
         if(returning[i]) {
-            if(u.next<u.route.size() || std::abs(u.x-townX)+std::abs(u.y-townY)>0.1f) continue;
+            if(u.next<u.route.size())continue;
+            if(!acceptsDeposit(int(std::lround(u.x)),int(std::lround(u.y)),cargoKind[i])){routeDeposit(u,cargoKind[i]);continue;}
             if(cargoKind[i]>=0) stock[cargoKind[i]]+=cargo[i];
             cargo[i]=0; cargoKind[i]=-1; returning[i]=false;
             if(n>=0 && nodes[n].remaining>0) u.command(nodes[n].x,nodes[n].y);
@@ -253,14 +286,14 @@ void gatherTick(float dt) {
         auto& node=nodes[n];
         if(u.next<u.route.size() || std::abs(u.x-node.x)+std::abs(u.y-node.y)>0.1f) continue;
         if(cargo[i]>0 && cargoKind[i]!=node.kind) {
-            returning[i]=true; u.command(townX,townY); continue;
+            returning[i]=true; routeDeposit(u,cargoKind[i]); continue;
         }
         gatherTime[i]+=dt;
         if(gatherTime[i]>=1.0f && node.remaining>0) {
             gatherTime[i]-=1.0f; --node.remaining; ++cargo[i]; cargoKind[i]=node.kind;
         }
         if(cargo[i]>=10 || node.remaining<=0) {
-            if(cargo[i]>0) { returning[i]=true; u.command(townX,townY); }
+            if(cargo[i]>0) { returning[i]=true; routeDeposit(u,cargoKind[i]); }
             else gatherTarget[i]=-1;
         }
     }
@@ -268,6 +301,7 @@ void gatherTick(float dt) {
 bool seenAt(float x,float y,bool current);
 void commandTile(int x,int y) {
     if(matchResult) return;
+    if(placingDepot){if(placeDepot(x,y))placingDepot=0;return;}
     if(placingFarm){if(placeFarm(x,y))placingFarm=false;return;}
     if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
     for(std::size_t i=0;i<units.size();++i) {
@@ -314,7 +348,7 @@ void commandTile(int x,int y) {
                 break;
             }
         }
-        if(x==townX && y==townY) returning[activeUnit]=true;
+        if(acceptsDeposit(x,y,cargoKind[activeUnit])) returning[activeUnit]=true;
         units[activeUnit].command(x,y);
     }
 }
@@ -658,6 +692,9 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
         fill(renderer,px-12,py-20,24,6,{96,62,37,255}); }
     }
+    for(const auto& d:depots){int px=480+cameraX+(d.x-d.y-8)*20,py=85+cameraY+(d.x+d.y)*10;
+        fill(renderer,px-13,py-19,26,19,d.food?Color{160,125,65,255}:Color{115,110,95,255});
+        fill(renderer,px-15,py-23,30,5,{95,65,40,255});}
     const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
     for(const auto& n:nodes) {
         if(n.remaining<=0 || !seenAt(n.x,n.y,true)) continue;
@@ -723,6 +760,9 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     const char* names[]={"WOOD","GOLD","STONE","FOOD"};
     for(int i=0;i<4;++i)hudText(renderer,195+i*140,23,std::string(names[i])+" "+std::to_string(stock[i]));
     hudText(renderer,770,26,"AGE "+std::to_string(age));
+    fill(renderer,22,42,108,22,placingDepot==1?Color{150,125,60,255}:Color{70,79,58,255});
+    fill(renderer,132,42,110,22,placingDepot==2?Color{150,125,60,255}:Color{70,79,58,255});
+    hudText(renderer,28,49,"STORAGE 120",1);hudText(renderer,138,49,"GRANARY 120",1);
     hudText(renderer,196,514,"VILLAGER",1);
     hudText(renderer,280,514,"HOUSE");
     hudText(renderer,360,514,"BARRACKS",1);
