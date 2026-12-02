@@ -22,6 +22,7 @@ std::string g_pendingImportPath;
 bool g_importPending = false;
 struct SpriteFrame { SDL_Texture* texture; int w,h,hx,hy; };
 std::array<std::vector<SpriteFrame>,8> spriteSets;
+std::array<unsigned,8> spriteFrameMs{{120,120,120,120,120,120,120,120}};
 void clearSprites(){for(auto& set:spriteSets){for(auto& f:set)SDL_DestroyTexture(f.texture);set.clear();}}
 SDL_Texture* g_importedSprite = nullptr;
 std::array<SDL_Texture*,4> g_terrain{};
@@ -248,7 +249,7 @@ std::filesystem::path findGameFile(const std::filesystem::path& root, const std:
     return matches.front();
 }
 
-struct DatGraphic { unsigned index; int slp; unsigned frames,angles; std::string name; };
+struct DatGraphic { unsigned index; int slp; unsigned frames,angles; float seconds; std::string name; };
 std::vector<DatGraphic> datGraphics;
 bool parseGraphicCatalog(const std::vector<std::uint8_t>& d) {
     std::size_t p=8;
@@ -273,11 +274,14 @@ bool parseGraphicCatalog(const std::vector<std::uint8_t>& d) {
             auto deltas=count(4096);skip(2);
             auto flag=p;skip(1);
             auto frames=u16(),angles=count(360);
-            skip(16);
+            skip(4);
+            auto durationBits=u32();float seconds=0;
+            std::memcpy(&seconds,&durationBits,4);
+            skip(8);
             skip(16ull*deltas+(d[flag]?12ull*angles:0));
             std::string name(reinterpret_cast<const char*>(d.data()+start),21);
             auto end=name.find(char(0));if(end!=std::string::npos)name.resize(end);
-            if(slp<=2147483647u)result.push_back({i,int(slp),frames,angles,name});
+            if(slp<=2147483647u)result.push_back({i,int(slp),frames,angles,seconds,name});
         }
     }catch(int){return false;}
     datGraphics.swap(result);
@@ -356,13 +360,43 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     // Villager idle/walk, soldier idle/walk, enemy idle/walk, house, town.
     clearSprites();
     std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
-    // Explicit role mapping remains necessary until civilization/unit records are parsed.
-    for(auto& set:spriteSets) {
-        unsigned id=0;
-        if(!(mapping>>id)) break;
+    // Conservative name matching; ambiguous roles retain placeholder art.
+    const std::array<std::vector<std::string>,8> aliases{{
+        {"villager idle","villager stand","villager standing"},
+        {"villager walk","villager walking"},
+        {"clubman idle","clubman stand"},
+        {"clubman walk","clubman walking"},
+        {"clubman idle","clubman stand"},
+        {"clubman walk","clubman walking"},
+        {"house"},
+        {"town center","town centre"}
+    }};
+    for(std::size_t role=0;role<spriteSets.size();++role) {
+        auto& set=spriteSets[role];
+        unsigned id=0, frameLimit=32;
+        spriteFrameMs[role]=120;
+        if(!(mapping>>id)) {
+            const DatGraphic* match=nullptr;
+            bool ambiguous=false;
+            for(const auto& g:datGraphics) {
+                std::string name=g.name;
+                std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(std::tolower(c));});
+                while(!name.empty() && name.back()==' ')name.pop_back();
+                if(g.slp<=0 || std::find(aliases[role].begin(),aliases[role].end(),name)==aliases[role].end())continue;
+                if(match && match->slp!=g.slp)ambiguous=true;
+                match=&g;
+            }
+            if(match && !ambiguous)id=unsigned(match->slp);
+        }
+        for(const auto& g:datGraphics)if(id && g.slp==int(id)){
+            if(g.frames)frameLimit=std::min(32u,g.frames);
+            if(std::isfinite(g.seconds)&&g.seconds>0) spriteFrameMs[role]=unsigned(std::clamp(g.seconds*1000.f,40.f,1000.f));
+            break;
+        }
+        SDL_Log("Sprite role %zu: SLP %u",role,id);
         aoe::genie::ByteView slp;
         if(!id || !aoe::genie::findDrsResource({graphicsBytes.data(),graphicsBytes.size()},"pls",id,slp,&error)) continue;
-        for(unsigned i=0;i<32;++i) {
+        for(unsigned i=0;i<frameLimit;++i) {
             aoe::genie::SlpFrame f;
             if(!aoe::genie::decodeSlpFrame(slp,i,(&set==&spriteSets[4]||&set==&spriteSets[5])?2:1,palette,paletteSize,f,&error)) break;
             if(f.width>512||f.height>512) break;
@@ -380,7 +414,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
 bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate) {
     auto& frames=spriteSets[role];
     if(frames.empty())return false;
-    auto& f=frames[animate?(SDL_GetTicks()/120)%frames.size():0];
+    auto& f=frames[animate?(SDL_GetTicks()/spriteFrameMs[role])%frames.size():0];
     SDL_Rect dst{x-f.hx,y-f.hy,f.w,f.h};
     SDL_RenderCopy(renderer,f.texture,nullptr,&dst);
     return true;
