@@ -55,6 +55,25 @@ struct Unit {
 std::array<Unit,3> units{};
 struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
 int activeUnit=-1;
+struct ResourceNode { int x,y,kind,remaining; };
+std::array<ResourceNode,4> nodes{{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}}};
+std::array<int,4> stock{{0,0,0,0}};
+std::array<int,3> gatherTarget{{-1,-1,-1}};
+std::array<float,3> gatherTime{};
+void gatherTick(float dt) {
+    for(std::size_t i=0;i<units.size();++i) {
+        int n=gatherTarget[i];
+        if(n<0) continue;
+        auto& node=nodes[n];
+        auto& u=units[i];
+        if(node.remaining<=0){gatherTarget[i]=-1;continue;}
+        if(std::abs(u.x-node.x)+std::abs(u.y-node.y)>1.01f || u.next<u.route.size()) continue;
+        gatherTime[i]+=dt;
+        while(gatherTime[i]>=1.0f && node.remaining>0) {
+            gatherTime[i]-=1.0f; --node.remaining; ++stock[node.kind];
+        }
+    }
+}
 void commandTile(int x,int y) {
     for(std::size_t i=0;i<units.size();++i) {
         if(std::abs(units[i].x-x)<0.7f && std::abs(units[i].y-y)<0.7f) {
@@ -62,7 +81,17 @@ void commandTile(int x,int y) {
             activeUnit=static_cast<int>(i); units[i].selected=true; return;
         }
     }
-    if(activeUnit>=0) units[activeUnit].command(x,y);
+    if(activeUnit>=0) {
+        gatherTarget[activeUnit]=-1;
+        gatherTime[activeUnit]=0;
+        for(std::size_t n=0;n<nodes.size();++n) {
+            if(nodes[n].x==x && nodes[n].y==y && nodes[n].remaining>0) {
+                gatherTarget[activeUnit]=static_cast<int>(n);
+                break;
+            }
+        }
+        units[activeUnit].command(x,y);
+    }
 }
 
 struct Color {
@@ -267,6 +296,12 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
             }
         }
     }
+    const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
+    for(const auto& n:nodes) {
+        if(n.remaining<=0) continue;
+        int px=480+(n.x-n.y-8)*20, py=85+(n.x+n.y)*10;
+        fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
+    }
     for(const auto& unit:units) {
     const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
     const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
@@ -284,6 +319,10 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer, 354, 505, 72, 28, {70, 79, 58, 255});
     fill(renderer, 760, 505, 178, 28, {70, 79, 58, 255});
 
+    for(int i=0;i<4;++i) {
+        int width=std::min(110,stock[i]);
+        fill(renderer,195+i*140,39,width,5,{188,157,91,255});
+    }
     // Small activity indicator: changes when the user taps the map.
     const int barWidth = std::min(160, std::max(0, taps) * 8);
     fill(renderer, 770, 24, barWidth, 16, {188, 157, 91, 255});
@@ -382,6 +421,7 @@ extern "C" int SDL_main(int, char**) {
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
         for(auto& unit:units) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
+        gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
         lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
         drawImportedSprite(renderer);
