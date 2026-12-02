@@ -185,7 +185,7 @@ public final class MainActivity extends SDLActivity {
     private static boolean isGameFile(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".drs") || lower.endsWith(".dat")
-                || lower.endsWith(".cpx") || lower.endsWith(".scn")
+                || lower.endsWith(".cpx") || lower.endsWith(".scn") || lower.endsWith(".scx")
                 || lower.endsWith(".ai") || lower.endsWith(".per") || lower.equals("sprites.txt");
     }
 }
