@@ -52,10 +52,17 @@ struct Unit {
         else {x+=dx*step/d;y+=dy*step/d;}
     }
 };
-Unit unit;
+std::array<Unit,3> units{};
+struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
+int activeUnit=-1;
 void commandTile(int x,int y) {
-    if(std::abs(unit.x-x)<0.7f && std::abs(unit.y-y)<0.7f) unit.selected=true;
-    else if(unit.selected) unit.command(x,y);
+    for(std::size_t i=0;i<units.size();++i) {
+        if(std::abs(units[i].x-x)<0.7f && std::abs(units[i].y-y)<0.7f) {
+            for(auto& u:units) u.selected=false;
+            activeUnit=static_cast<int>(i); units[i].selected=true; return;
+        }
+    }
+    if(activeUnit>=0) units[activeUnit].command(x,y);
 }
 
 struct Color {
@@ -260,11 +267,13 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
             }
         }
     }
+    for(const auto& unit:units) {
     const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
     const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
     if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
     fill(renderer,ux-5,uy-20,10,18,{42,105,230,255});
     fill(renderer,ux-4,uy-26,8,7,{218,183,137,255});
+    }
     SDL_RenderSetClipRect(renderer,nullptr);
 
     // Bottom command bar and touch targets.
@@ -372,7 +381,7 @@ extern "C" int SDL_main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
-        unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
+        for(auto& unit:units) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
         lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
         drawImportedSprite(renderer);
