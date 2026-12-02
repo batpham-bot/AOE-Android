@@ -248,6 +248,41 @@ std::filesystem::path findGameFile(const std::filesystem::path& root, const std:
     return matches.front();
 }
 
+struct DatGraphic { unsigned index; int slp; unsigned frames,angles; std::string name; };
+std::vector<DatGraphic> datGraphics;
+bool parseGraphicCatalog(const std::vector<std::uint8_t>& d) {
+    std::size_t p=8;
+    auto skip=[&](std::size_t n){if(p>d.size()||n>d.size()-p)throw 1;p+=n;};
+    auto u16=[&](){auto q=p;skip(2);return unsigned(d[q])|(unsigned(d[q+1])<<8);};
+    auto u32=[&](){auto q=p;skip(4);return std::uint32_t(d[q])|(std::uint32_t(d[q+1])<<8)|(std::uint32_t(d[q+2])<<16)|(std::uint32_t(d[q+3])<<24);};
+    auto count=[&](unsigned max){auto n=u16();if(n>max)throw 1;return n;};
+    std::vector<DatGraphic> result;
+    try {
+        auto restrictions=count(1024), terrains=count(1024);
+        skip(4ull*restrictions*(1+terrains));
+        skip(36ull*count(1024));
+        auto sounds=count(4096);
+        for(unsigned i=0;i<sounds;++i){skip(4);auto items=count(4096);skip(4+19ull*items);}
+        auto graphics=count(16384);
+        std::vector<std::uint32_t> pointers;
+        for(unsigned i=0;i<graphics;++i)pointers.push_back(u32());
+        for(unsigned i=0;i<graphics;++i){
+            if(!pointers[i])continue;
+            auto start=p;skip(34);
+            auto slp=u32();skip(14);
+            auto deltas=count(4096);skip(2);
+            auto flag=p;skip(1);
+            auto frames=u16(),angles=count(360);
+            skip(16);
+            skip(16ull*deltas+(d[flag]?12ull*angles:0));
+            std::string name(reinterpret_cast<const char*>(d.data()+start),21);
+            auto end=name.find(char(0));if(end!=std::string::npos)name.resize(end);
+            if(slp<=2147483647u)result.push_back({i,int(slp),frames,angles,name});
+        }
+    }catch(int){return false;}
+    datGraphics.swap(result);
+    return !datGraphics.empty();
+}
 bool inspectDat(const std::filesystem::path& path) {
     std::vector<std::uint8_t> compressed;
     if (!readBinaryFile(path, compressed) || compressed.size() > 32u*1024*1024) return false;
@@ -263,6 +298,10 @@ bool inspectDat(const std::filesystem::path& path) {
     const bool valid=status==Z_STREAM_END && stream.avail_in==0 && size>=12;
     inflateEnd(&stream);
     if(!valid || std::memcmp(decoded.data(),"VER 3.7",8)!=0) return false;
+    decoded.resize(size);
+    datGraphics.clear();
+    if(parseGraphicCatalog(decoded)) SDL_Log("DAT graphic catalog: %zu entries",datGraphics.size());
+    else SDL_Log("DAT graphic catalog unsupported; using fallback");
     SDL_Log("AOE DAT verified: %s (%lu decoded bytes)",path.string().c_str(),static_cast<unsigned long>(size));
     return true;
 }
@@ -317,6 +356,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     // Villager idle/walk, soldier idle/walk, enemy idle/walk, house, town.
     clearSprites();
     std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
+    // Explicit role mapping remains necessary until civilization/unit records are parsed.
     for(auto& set:spriteSets) {
         unsigned id=0;
         if(!(mapping>>id)) break;
