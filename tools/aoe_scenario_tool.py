@@ -100,8 +100,27 @@ def inspect(path):
     with path.open("rb") as stream:
         return describe(path.name, stream.read(LIMIT + 1))
 
+def export_map(path, destination):
+    with path.open("rb") as stream:
+        payload = read_scenario(stream.read(LIMIT + 1))
+    width, height, tiles, offset = map_tiles(payload)
+    objects = read_objects(payload, offset)
+    resources = [struct.unpack_from("<ffff", payload, offset + 4 + i*16)
+                 for i in range(8)]
+    result = dict(format="aoe-classic-map-v1", width=width, height=height,
+                  terrain=list(tiles[::3]), elevation=list(tiles[1::3]),
+                  tile_flags=list(tiles[2::3]), objects=objects,
+                  resources=resources)
+    with destination.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream, ensure_ascii=False, allow_nan=False,
+                  separators=(",", ":"))
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path)
+    parser.add_argument("--export", type=Path, help="Export one private scenario to JSON")
     args = parser.parse_args()
-    print(json.dumps(inspect(args.scenario), ensure_ascii=False, indent=2))
+    if args.export:
+        export_map(args.scenario, args.export)
+    else:
+        print(json.dumps(inspect(args.scenario), ensure_ascii=False, indent=2))
