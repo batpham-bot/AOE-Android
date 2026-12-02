@@ -722,9 +722,11 @@ void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
         x+=4*scale;
     }
 }
+bool isoPreview=false;
 void drawMapBrowser(SDL_Renderer* r){
     fill(r,0,0,960,540,{24,29,27,255});
     hudText(r,30,22,"ORIGINAL MAP PREVIEW",3);
+    hudText(r,570,22,isoPreview?"TOP VIEW":"ISO VIEW",2);
     hudText(r,820,22,"CLOSE",3);
     if(originalScenarios.empty()){hudText(r,30,100,"NO SUPPORTED MAPS");return;}
     auto name=originalScenarios[mapIndex].path.filename().string();
@@ -733,7 +735,14 @@ void drawMapBrowser(SDL_Renderer* r){
     hudText(r,30,90,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
     if(previewMap.width&&previewMap.height){
         const auto& m=previewMap;
-        for(unsigned py=0;py<360;++py)for(unsigned px=0;px<360;++px){
+        if(isoPreview){
+            const float scale=350.f/(m.width+m.height);
+            for(unsigned y=0;y<m.height;++y)for(unsigned x=0;x<m.width;++x){
+                unsigned t=m.tiles[3*(y*m.width+x)],e=m.tiles[3*(y*m.width+x)+1];
+                int px=int(300+(x+float(m.height)-y)*scale),py=int(120+(x+y)*scale*.5f-e*scale*.25f);
+                fill(r,px,py,std::max(1,int(scale+1)),std::max(1,int(scale*.5f+1)),{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
+            }
+        }else for(unsigned py=0;py<360;++py)for(unsigned px=0;px<360;++px){
             unsigned x=px*m.width/360,y=py*m.height/360;
             unsigned t=m.tiles[3*(y*m.width+x)],e=m.tiles[3*(y*m.width+x)+1];
             fill(r,300+int(px),120+int(py),1,1,{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
@@ -748,6 +757,7 @@ void drawMapBrowser(SDL_Renderer* r){
             ++counts[o.owner];
             if(o.x<0||o.y<0||o.x>=m.width||o.y>=m.height)continue;
             int x=300+int(o.x*360/m.width),y=120+int(o.y*360/m.height);
+            if(isoPreview){float scale=350.f/(m.width+m.height);x=int(300+(o.x+m.height-o.y)*scale);y=int(120+(o.x+o.y)*scale*.5f);}
             fill(r,x,y,1,1,colors[o.owner]);
         }
         hudText(r,30,130,m.objectsValid?"OBJECTS "+std::to_string(m.objects.size()):"OBJECT DATA INVALID");
@@ -1049,6 +1059,7 @@ extern "C" int SDL_main(int, char**) {
     auto release=[&](int x,int y){
         if(pointerDown && mapBrowser){
             if(y<55&&x>780)mapBrowser=false;
+            else if(y<55&&x>=550&&x<=780)isoPreview=!isoPreview;
             else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
             pointerDown=dragging=false;return;
         }
