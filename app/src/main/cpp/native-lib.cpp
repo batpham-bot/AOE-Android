@@ -111,7 +111,9 @@ int matchResult=0;
 int age=1;
 float ageTimer=0;
 float combatClock=0;
-std::vector<aoe::Cell> houses;
+struct HouseSite { int x,y; float progress; };
+std::vector<HouseSite> houses;
+int builder=-1, buildingSite=-1;
 bool placingHouse=false;
 void trainVillager() {
     if(training>0 || livingPopulation()>=populationLimit || stock[3]<50) return;
@@ -128,12 +130,27 @@ void tickTraining(float dt) {
     training=0;
 }
 bool placeHouse(int x,int y) {
-    if(stock[0]<30 || houses.size()>=20 || (x==townX&&y==townY) ||
+    if(builder>=0 || stock[0]<30 || houses.size()>=20 || (x==townX&&y==townY) ||
         (x>21&&y<5)||(x>24&&y<9)) return false;
     for(auto h:houses) if(h.x==x&&h.y==y) return false;
     for(auto n:nodes) if(n.x==x&&n.y==y&&n.remaining>0) return false;
     for(auto& u:units) if(std::abs(u.x-x)<1 && std::abs(u.y-y)<1) return false;
-    stock[0]-=30; houses.push_back({x,y}); populationLimit+=4; return true;
+    if(activeUnit<0 || units[activeUnit].hp<=0 || units[activeUnit].soldier)return false;
+    auto& u=units[activeUnit];
+    u.command(x,y);
+    if(u.route.empty())return false;
+    stock[0]-=30; houses.push_back({x,y,0});
+    builder=activeUnit; buildingSite=int(houses.size())-1;
+    gatherTarget[builder]=-1; returning[builder]=false; gatherTime[builder]=0;
+    return true;
+}
+void constructionTick(float dt) {
+    if(builder<0 || buildingSite<0)return;
+    auto& u=units[builder]; auto& h=houses[buildingSite];
+    if(u.hp<=0){builder=-1;buildingSite=-1;return;}
+    if(u.next<u.route.size() || std::hypot(u.x-h.x,u.y-h.y)>0.1f)return;
+    h.progress=std::min(1.f,h.progress+dt/12.f);
+    if(h.progress>=1.f){populationLimit+=4;builder=-1;buildingSite=-1;}
 }
 bool commandBar(int x,int y) {
     if(y<500 || y>=540) return false;
@@ -188,6 +205,12 @@ void commandTile(int x,int y) {
         }
     }
     if(activeUnit>=0) {
+        if(activeUnit==builder){builder=-1;buildingSite=-1;}
+        if(!units[activeUnit].soldier)for(std::size_t j=0;j<houses.size();++j){
+            auto& h=houses[j];if(h.x==x&&h.y==y&&h.progress<1.f){
+                units[activeUnit].command(x,y);if(!units[activeUnit].route.empty()){builder=activeUnit;buildingSite=int(j);gatherTarget[builder]=-1;returning[builder]=false;return;}
+            }
+        }
         returning[activeUnit]=false;
         gatherTarget[activeUnit]=-1;
         gatherTime[activeUnit]=0;
@@ -497,6 +520,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     }
     for(auto h:houses) {
         int px=480+(h.x-h.y-8)*20,py=85+(h.x+h.y)*10;
+        if(h.progress<1.f){fill(renderer,px-12,py-8,24,8,{125,98,60,255});fill(renderer,px-12,py-14,int(24*h.progress),4,{220,190,90,255});continue;}
         if(!drawAsset(renderer,6,px,py,false)) {
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
         fill(renderer,px-12,py-20,24,6,{96,62,37,255}); }
@@ -647,6 +671,7 @@ extern "C" int SDL_main(int, char**) {
         const float dt=std::min(0.1f,(now-lastTick)/1000.0f);
         if(!matchResult) {
             if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
+            constructionTick(dt);
             enemyEconomy(dt);
             for(auto& e:enemies) if(e.hp>0)e.tick(dt*0.65f);
             combatClock+=dt;
