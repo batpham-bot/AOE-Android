@@ -72,7 +72,7 @@ struct Unit {
 std::vector<Unit> units(3);
 struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
 int activeUnit=-1;
-bool groupSelect=false;
+bool groupSelect=false, boxSelect=false;
 struct ResourceNode { int x,y,kind,remaining; };
 std::array<ResourceNode,4> nodes{{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}}};
 std::array<int,4> stock{{100,0,0,100}};
@@ -165,6 +165,7 @@ bool commandBar(int x,int y) {
         groupSelect=!groupSelect;activeUnit=-1;
         for(std::size_t i=0;i<units.size();++i){units[i].selected=groupSelect && units[i].hp>0 && units[i].soldier;if(units[i].selected && activeUnit<0)activeUnit=int(i);}
     }
+    if(x>=630&&x<750){boxSelect=!boxSelect;placingHouse=false;}
     if(x>=190&&x<262) trainVillager();
     if(x>=272&&x<344) placingHouse=!placingHouse;
     if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
@@ -216,7 +217,9 @@ void commandTile(int x,int y) {
     }
     if(groupSelect){
         int slot=0;
-        for(auto& u:units)if(u.selected && u.hp>0 && u.soldier){
+        for(std::size_t i=0;i<units.size();++i){auto& u=units[i];if(!u.selected||u.hp<=0)continue;
+            if(int(i)==builder){builder=-1;buildingSite=-1;}
+            gatherTarget[i]=-1;returning[i]=false;gatherTime[i]=0;
             int tx=std::clamp(x+slot%3-1,0,kColumns-1),ty=std::clamp(y+slot/3,0,kRows-1);
             u.command(tx,ty);if(u.route.empty())u.command(x,y);++slot;
         }
@@ -652,7 +655,9 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     hudText(renderer,488,520,"NEXT AGE",1);
     hudText(renderer,778,514,"SOLDIER");
     hudText(renderer,28,514,placingHouse?"PLACE HOUSE":(groupSelect?"ARMY SELECTED":"SELECT ARMY"),1);
-    if(training>0)hudText(renderer,650,514,"TRAIN "+std::to_string(int(std::ceil(training))),1);
+    fill(renderer,630,505,120,28,boxSelect?Color{120,110,55,255}:Color{70,79,58,255});
+    hudText(renderer,640,514,boxSelect?"DRAG BOX":"BOX SELECT",1);
+    if(training>0)hudText(renderer,650,491,"TRAIN "+std::to_string(int(std::ceil(training))),1);
     if(matchResult)hudText(renderer,400,67,matchResult>0?"VICTORY":"DEFEAT",1);
 }
 } // namespace
@@ -725,9 +730,26 @@ extern "C" int SDL_main(int, char**) {
     auto motion=[&](int x,int y){
         if(!pointerDown||downY<82||downY>=488)return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
-        if(dragging){panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
+        if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
-    auto release=[&](int x,int y){if(pointerDown){motion(x,y);if(!dragging)tap(x,y);}pointerDown=false;dragging=false;};
+    auto release=[&](int x,int y){
+        if(pointerDown){
+            motion(x,y);
+            if(dragging && boxSelect){
+                int l=std::min(downX,x),r=std::max(downX,x),t=std::min(downY,y),b=std::max(downY,y);
+                float z=world?zoom:1.f;activeUnit=-1;int count=0;
+                for(std::size_t i=0;i<units.size();++i){
+                    auto& u=units[i];
+                    float px=480+z*(cameraX+(u.x-u.y-8)*20);
+                    float py=285+z*(cameraY+(u.x+u.y)*10-200);
+                    u.selected=u.hp>0&&px>=l&&px<=r&&py>=t&&py<=b;
+                    if(u.selected){if(activeUnit<0)activeUnit=int(i);++count;}
+                }
+                groupSelect=count>1;boxSelect=false;
+            }else if(!dragging)tap(x,y);
+        }
+        pointerDown=false;dragging=false;
+    };
     while (running) {
         SDL_Event event;
         while(SDL_PollEvent(&event)){
@@ -821,6 +843,11 @@ extern "C" int SDL_main(int, char**) {
         }
         lastTick=now;
         drawScene(renderer, world, selectedX, selectedY, taps);
+        if(pointerDown&&dragging&&boxSelect){
+            SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
+            SDL_Rect clip{22,82,916,406};SDL_RenderSetClipRect(renderer,&clip);
+            SDL_SetRenderDrawColor(renderer,245,220,139,255);SDL_RenderDrawRect(renderer,&rect);SDL_RenderSetClipRect(renderer,nullptr);
+        }
         // Diagnostic sprite is not part of the playable map.
         SDL_RenderPresent(renderer);
         SDL_Delay(16);
