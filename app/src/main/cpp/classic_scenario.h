@@ -16,6 +16,7 @@ struct Object {
 };
 struct Map {
     uint32_t width=0,height=0;
+    bool objectsValid=false;
     std::vector<uint8_t> tiles;
     std::vector<Object> objects;
     std::array<std::array<float,4>,8> resources{};
@@ -76,7 +77,8 @@ inline bool decode(const std::vector<uint8_t>& raw, Map& out) {
         if(++matches>1)return false;
         candidate.width=w;candidate.height=h;
         candidate.tiles.assign(data.begin()+p+12,data.begin()+end);
-        if(!readObjects(data,n,end,candidate))return false;
+        candidate.objectsValid=readObjects(data,n,end,candidate);
+        if(!candidate.objectsValid){candidate.objects.clear();candidate.resources={};}
     }
     if(matches!=1)return false;
     out=std::move(candidate);
