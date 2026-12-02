@@ -80,8 +80,9 @@ std::vector<Unit> units(3);
 struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
 int activeUnit=-1;
 bool groupSelect=false, boxSelect=false;
-struct ResourceNode { int x,y,kind,remaining; };
-std::array<ResourceNode,4> nodes{{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}}};
+struct ResourceNode { int x,y,kind,remaining; bool farm=false; };
+std::vector<ResourceNode> nodes{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}};
+bool placingFarm=false;
 std::array<int,4> stock{{100,0,0,100}};
 std::vector<int> gatherTarget(3,-1);
 std::vector<float> gatherTime(3,0);
@@ -197,6 +198,25 @@ void constructionTick(float dt) {
     h.progress=std::min(1.f,h.progress+dt/12.f);
     if(h.progress>=1.f){populationLimit+=4;builder=-1;buildingSite=-1;}
 }
+bool placeFarm(int x,int y){
+    if(age<2||stock[0]<60||activeUnit<0||groupSelect||units[activeUnit].hp<=0||units[activeUnit].soldier)return false;
+    if(x<0||y<0||x>=kColumns||y>=kRows||structureBlocked(x,y)||((x>21&&y<5)||(x>24&&y<9)))return false;
+    for(const auto& h:houses)if(h.x==x&&h.y==y)return false;
+    int existing=-1;
+    for(std::size_t i=0;i<nodes.size();++i)if(nodes[i].x==x&&nodes[i].y==y){
+        if(!nodes[i].farm||nodes[i].remaining>0)return false;
+        existing=int(i);
+    }
+    auto& u=units[activeUnit];auto oldRoute=u.route;auto oldNext=u.next;
+    u.command(x,y);
+    if(u.route.empty()){u.route=std::move(oldRoute);u.next=oldNext;return false;}
+    stock[0]-=60;
+    if(existing<0){existing=int(nodes.size());nodes.push_back({x,y,3,250,true});}
+    else nodes[existing].remaining=250;
+    if(activeUnit==builder){builder=-1;buildingSite=-1;}
+    gatherTarget[activeUnit]=existing;gatherTime[activeUnit]=0;returning[activeUnit]=false;
+    return true;
+}
 bool commandBar(int x,int y) {
     if(y<500 || y>=540) return false;
     if(matchResult) return true;
@@ -205,9 +225,10 @@ bool commandBar(int x,int y) {
         groupSelect=!groupSelect;activeUnit=-1;
         for(std::size_t i=0;i<units.size();++i){units[i].selected=groupSelect && units[i].hp>0 && units[i].soldier;if(units[i].selected && activeUnit<0)activeUnit=int(i);}
     }
-    if(x>=630&&x<750){boxSelect=!boxSelect;placingHouse=false;}
+    if(x>=630&&x<750){boxSelect=!boxSelect;placingHouse=false;placingFarm=false;}
     if(x>=190&&x<262) trainVillager();
-    if(x>=272&&x<344) placingHouse=!placingHouse;
+    if(x>=272&&x<344){placingHouse=!placingHouse;placingFarm=false;}
+    if(x>=430&&x<468){placingFarm=!placingFarm;placingHouse=false;boxSelect=false;}
     if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
     if(x>=760&&x<938 && barracks && training<=0 && stock[3]>=50 &&
        livingPopulation()<populationLimit) {
@@ -247,6 +268,7 @@ void gatherTick(float dt) {
 bool seenAt(float x,float y,bool current);
 void commandTile(int x,int y) {
     if(matchResult) return;
+    if(placingFarm){if(placeFarm(x,y))placingFarm=false;return;}
     if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
     for(std::size_t i=0;i<units.size();++i) {
         if(units[i].hp<=0) continue;
@@ -640,7 +662,8 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     for(const auto& n:nodes) {
         if(n.remaining<=0 || !seenAt(n.x,n.y,true)) continue;
         int px=480+cameraX+(n.x-n.y-8)*20, py=85+cameraY+(n.x+n.y)*10;
-        fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
+        if(n.farm){fill(renderer,px-14,py-8,28,16,{130,94,47,255});for(int row=0;row<4;++row)fill(renderer,px-12,py-7+row*4,24,2,{160,180,65,255});}
+        else fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
     }
     for(std::size_t i=0;i<units.size();++i) {
     const auto& unit=units[i];
@@ -703,6 +726,8 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     hudText(renderer,196,514,"VILLAGER",1);
     hudText(renderer,280,514,"HOUSE");
     hudText(renderer,360,514,"BARRACKS",1);
+    fill(renderer,430,505,38,28,placingFarm?Color{150,125,60,255}:Color{70,79,58,255});
+    hudText(renderer,436,514,"FARM",1);
     hudText(renderer,488,520,"NEXT AGE",1);
     hudText(renderer,778,514,"SOLDIER");
     hudText(renderer,28,514,placingHouse?"PLACE HOUSE":(groupSelect?"ARMY SELECTED":"SELECT ARMY"),1);
