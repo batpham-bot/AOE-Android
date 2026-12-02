@@ -500,7 +500,8 @@ std::filesystem::path findGameFile(const std::filesystem::path& root, const std:
 
 struct OriginalScenario { std::filesystem::path path; unsigned width,height; };
 std::vector<OriginalScenario> originalScenarios;
-bool mapBrowser=false;
+bool mapBrowser=false, originalExplore=false;
+int exploreX=0,exploreY=0;
 size_t mapIndex=0;
 aoe::scenario::Map previewMap;
 void loadPreview(){previewMap={};if(mapIndex>=originalScenarios.size())return;std::vector<uint8_t> bytes;if(readBinaryFile(originalScenarios[mapIndex].path,bytes))aoe::scenario::decode(bytes,previewMap);}
@@ -726,6 +727,7 @@ bool isoPreview=false;
 void drawMapBrowser(SDL_Renderer* r){
     fill(r,0,0,960,540,{24,29,27,255});
     hudText(r,30,22,"ORIGINAL MAP PREVIEW",3);
+    hudText(r,390,22,"EXPLORE",2);
     hudText(r,570,22,isoPreview?"TOP VIEW":"ISO VIEW",2);
     hudText(r,820,22,"CLOSE",3);
     if(originalScenarios.empty()){hudText(r,30,100,"NO SUPPORTED MAPS");return;}
@@ -767,6 +769,26 @@ void drawMapBrowser(SDL_Renderer* r){
         }
     }else hudText(r,30,130,"MAP DECODE FAILED");
     hudText(r,30,505,"PREVIOUS",3);hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);hudText(r,800,505,"NEXT",3);
+}
+void drawOriginalExplore(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    const auto& m=previewMap;
+    SDL_Rect clip{0,65,kWidth,475};SDL_RenderSetClipRect(r,&clip);
+    for(unsigned y=0;y<m.height;++y)for(unsigned x=0;x<m.width;++x){
+        size_t i=3*(y*m.width+x);
+        int px=480+exploreX+(int(x)-int(y))*20,py=85+exploreY+(int(x)+int(y))*10-int(m.tiles[i+1])*4;
+        if(px<-20||px>kWidth+20||py<45||py>kHeight+20)continue;
+        unsigned t=m.tiles[i],e=m.tiles[i+1];
+        SDL_SetRenderDrawColor(r,40+(t*53)%160,45+(t*31)%160,40+(t*71+e*9)%160,255);
+        for(int dy=-10;dy<=10;++dy){int half=20-2*std::abs(dy);SDL_RenderDrawLine(r,px-half,py+dy,px+half,py+dy);}
+    }
+    for(const auto& o:m.objects){
+        if(o.x<0||o.y<0||o.x>=m.width||o.y>=m.height)continue;
+        int px=int(480+exploreX+(o.x-o.y)*20),py=int(85+exploreY+(o.x+o.y)*10);
+        if(px>=0&&px<kWidth&&py>=65&&py<kHeight)fill(r,px-2,py-2,4,4,o.owner==0?Color{190,190,190,255}:Color{70,140,255,255});
+    }
+    SDL_RenderSetClipRect(r,nullptr);
+    hudText(r,20,20,"ORIGINAL TERRAIN - EXPLORE ONLY",2);hudText(r,820,20,"BACK",3);
 }
 std::vector<uint8_t> explored(kColumns*kRows,0),visible(kColumns*kRows,0);
 bool seenAt(float x,float y,bool current){
@@ -1052,13 +1074,16 @@ extern "C" int SDL_main(int, char**) {
     };
     auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
     auto motion=[&](int x,int y){
+        if(originalExplore&&pointerDown&&downY>=65){exploreX=std::clamp(exploreX+x-lastX,-int(previewMap.width)*20,int(previewMap.height)*20);exploreY=std::clamp(exploreY+y-lastY,-int(previewMap.width+previewMap.height)*10,200);lastX=x;lastY=y;return;}
         if(mapBrowser||!pointerDown||downY<82||downY>=488)return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
         if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
     auto release=[&](int x,int y){
+        if(pointerDown && originalExplore){if(y<55&&x>780){originalExplore=false;mapBrowser=true;}pointerDown=dragging=false;return;}
         if(pointerDown && mapBrowser){
             if(y<55&&x>780)mapBrowser=false;
+            else if(y<55&&x>=380&&x<550&&previewMap.width&&previewMap.height){originalExplore=true;mapBrowser=false;exploreX=exploreY=0;}
             else if(y<55&&x>=550&&x<=780)isoPreview=!isoPreview;
             else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
             pointerDown=dragging=false;return;
@@ -1144,11 +1169,11 @@ extern "C" int SDL_main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
-        for(auto& unit:units) if(unit.hp>0 && !matchResult) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
-        if(!matchResult) gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
-        if(!matchResult) tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
+        for(auto& unit:units) if(unit.hp>0 && !matchResult && !mapBrowser && !originalExplore) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
+        if(!matchResult&&!mapBrowser&&!originalExplore) gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
+        if(!matchResult&&!mapBrowser&&!originalExplore) tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
         const float dt=std::min(0.1f,(now-lastTick)/1000.0f);
-        if(!matchResult) {
+        if(!matchResult&&!mapBrowser&&!originalExplore) {
             tickResearch(dt);
             if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
             constructionTick(dt);
@@ -1183,7 +1208,7 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        if(mapBrowser)drawMapBrowser(renderer);else {drawScene(renderer, world, selectedX, selectedY, taps);hudText(renderer,770,2,"MAPS",2);}
+        if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else {drawScene(renderer, world, selectedX, selectedY, taps);hudText(renderer,770,2,"MAPS",2);}
         if(pointerDown&&dragging&&boxSelect){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{22,82,916,406};SDL_RenderSetClipRect(renderer,&clip);
