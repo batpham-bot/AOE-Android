@@ -26,7 +26,7 @@ std::array<unsigned,21> spriteAngles{}, spriteStride{};
 std::array<unsigned,21> spriteFrameMs{};
 void clearSprites(){for(auto& set:spriteSets){for(auto& f:set)SDL_DestroyTexture(f.texture);set.clear();}}
 SDL_Texture* g_importedSprite = nullptr;
-std::array<SDL_Texture*,4> g_terrain{};
+std::array<std::vector<SDL_Texture*>,4> g_terrain{};
 int g_spriteWidth = 0, g_spriteHeight = 0;
 int g_spriteHotspotX = 0, g_spriteHotspotY = 0;
 
@@ -587,21 +587,24 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         SDL_Log("AOE palette parse failed: %s", error.c_str());
         return false;
     }
+    for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
     std::vector<std::uint8_t> terrainBytes;
     if (readBinaryFile(findGameFile(root, "terrain.drs"), terrainBytes)) {
         for (unsigned i=0; i<g_terrain.size(); ++i) {
             aoe::genie::ByteView tile;
+            if (!aoe::genie::findDrsResource({terrainBytes.data(),terrainBytes.size()}, "pls",15000+i,tile,&error)) continue;
+            for(unsigned frame=0;frame<25;++frame){
             aoe::genie::SlpFrame f;
-            if (!aoe::genie::findDrsResource({terrainBytes.data(),terrainBytes.size()}, "pls",15000+i,tile,&error) ||
-                !aoe::genie::decodeSlpFrame(tile,0,1,palette,paletteSize,f,&error)) continue;
+            if(!aoe::genie::decodeSlpFrame(tile,frame,1,palette,paletteSize,f,&error))break;
+            if(f.width!=65||f.height!=33)break;
             SDL_Surface* surf=SDL_CreateRGBSurfaceWithFormatFrom(f.rgba.data(),f.width,f.height,32,f.width*4,SDL_PIXELFORMAT_RGBA32);
             if (!surf) continue;
             SDL_Texture* tex=SDL_CreateTextureFromSurface(renderer,surf);
             SDL_FreeSurface(surf);
             if (!tex) continue;
             SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);
-            if(g_terrain[i]) SDL_DestroyTexture(g_terrain[i]);
-            g_terrain[i]=tex;
+            g_terrain[i].push_back(tex);
+            }
         }
     }
     // Optional private asset mapping: eight roles, one SLP ID per line.
@@ -738,10 +741,13 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
                 SDL_RenderDrawLine(renderer,px-half,py+dy,px+half,py+dy);
             }
             // Diagnostic texture mapping; exact terrain semantics require DAT parsing.
-            unsigned index = (x>21 && y<5) ? 2u : ((x+y)%7==0 ? 1u : 0u);
-            if(g_terrain[index] && seenAt(x,y,false)) {
+            bool water=(x>21&&y<5)||(x>24&&y<9);
+            unsigned index = (x+y)%7==0 ? 1u : 0u;
+            // Water retains its explicit color until terrain semantics are verified.
+            if(!water && !g_terrain[index].empty() && seenAt(x,y,false)) {
                 SDL_Rect dst{px-20,py-10,41,21};
-                SDL_RenderCopy(renderer,g_terrain[index],nullptr,&dst);
+                unsigned variant=(unsigned(x)*73856093u ^ unsigned(y)*19349663u)%g_terrain[index].size();
+                SDL_RenderCopy(renderer,g_terrain[index][variant],nullptr,&dst);
             }
             if(seenAt(x,y,false)&&!seenAt(x,y,true)){
                 SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
@@ -1095,7 +1101,7 @@ extern "C" int SDL_main(int, char**) {
     }
 
     if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
-    for(auto& tex:g_terrain) { if(tex) SDL_DestroyTexture(tex); tex=nullptr; }
+    for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
     g_importedSprite=nullptr;
     clearSprites();
     if(world)SDL_DestroyTexture(world);
