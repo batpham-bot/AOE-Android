@@ -27,6 +27,7 @@ public final class MainActivity extends SDLActivity {
     private static final long MAX_IMPORT_BYTES = 512L * 1024L * 1024L;
     private static volatile long copiedBytes;
     private static volatile int copiedFiles;
+    private static final java.util.concurrent.atomic.AtomicBoolean importing = new java.util.concurrent.atomic.AtomicBoolean();
 
     private static native void nativeGameDataImported(String path);
 
@@ -104,13 +105,34 @@ public final class MainActivity extends SDLActivity {
                 treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { }
 
+        if (!importing.compareAndSet(false, true)) return;
         Toast.makeText(this, "Importing game data…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             File destination = new File(getFilesDir(), "game_data");
-            if (!destination.exists()) destination.mkdirs();
+            File staging = new File(getFilesDir(), "game_data_pending");
+            File backup = new File(getFilesDir(), "game_data_backup");
             copiedBytes = 0;
             copiedFiles = 0;
-            boolean ok = requestCode == REQUEST_GAME_ZIP ? importZip(treeUri,destination) : copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri), destination, 0);
+            boolean success = false;
+            try {
+                if (!destination.exists() && backup.exists() && !backup.renameTo(destination)) throw new IllegalStateException("Cannot restore game data");
+                if (deleteTree(staging) && staging.mkdirs()) {
+                    boolean copied = requestCode == REQUEST_GAME_ZIP ? importZip(treeUri, staging) : copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri), staging, 0);
+                    if (copied && copiedFiles > 0 && hasArchives(staging) && deleteTree(backup)) {
+                        if (!destination.exists() || destination.renameTo(backup)) {
+                            success = staging.renameTo(destination);
+                            if (!success && backup.exists()) backup.renameTo(destination);
+                            if (success) deleteTree(backup);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                success = false;
+            } finally {
+                deleteTree(staging);
+                importing.set(false);
+            }
+            final boolean ok = success;
             final int count = copiedFiles;
             runOnUiThread(() -> {
                 if (ok && count > 0 && hasArchives(destination)) {
@@ -122,6 +144,16 @@ public final class MainActivity extends SDLActivity {
                 }
             });
         }, "aoe-game-data-import").start();
+    }
+
+    private static boolean deleteTree(File file) {
+        if (!file.exists()) return true;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) return false;
+            for (File child : children) if (!deleteTree(child)) return false;
+        }
+        return file.delete();
     }
 
     private boolean copyDirectory(Uri treeUri, String documentId, File target, int depth) {
@@ -147,7 +179,7 @@ public final class MainActivity extends SDLActivity {
                     File output = new File(target, name);
                     try (InputStream input = getContentResolver().openInputStream(childUri);
                          FileOutputStream stream = new FileOutputStream(output)) {
-                        if (input == null) continue;
+                        if (input == null) return false;
                         byte[] buffer = new byte[64 * 1024];
                         int n;
                         while ((n = input.read(buffer)) != -1) {
