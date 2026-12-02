@@ -459,6 +459,17 @@ bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate,int faci
     return true;
 }
 
+// Small dependency-free bitmap font for the prototype HUD.
+void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
+    const char* alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /-:";
+    const unsigned glyphs[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf,
+    0x2bed,0x6bae,0x3923,0x6b6e,0x79e7,0x79e4,0x396b,0x5bed,0x7497,0x124e,0x5bad,0x4927,0x5fed,0x5fed,0x2b6a,0x6ba4,0x2b7b,0x6bad,0x39ce,0x7492,0x5b6f,0x5b6a,0x5bfd,0x5aad,0x5a92,0x72a7,0,0x12a4,0x01c0,0x0410};
+    for(char c:value){
+        const char* p=std::strchr(alphabet,c);
+        if(p){unsigned bits=glyphs[p-alphabet];for(int j=0;j<15;++j)if(bits&(1u<<(14-j)))fill(r,x+(j%3)*scale,y+(j/3)*scale,scale,scale,{240,225,190,255});}
+        x+=4*scale;
+    }
+}
 void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer, 0, 0, kWidth, kHeight, {24, 29, 27, 255});
 
@@ -566,9 +577,18 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer,470,505,150,28,{70,79,58,255});
     fill(renderer,480,512,age*25,10,{188,157,91,255});
     if(matchResult) fill(renderer,350,65,260,14,matchResult>0?Color{40,170,80,255}:Color{190,50,40,255});
-    // Small activity indicator: changes when the user taps the map.
-    const int barWidth = std::min(160, std::max(0, taps) * 8);
-    fill(renderer, 770, 24, barWidth, 16, {188, 157, 91, 255});
+    hudText(renderer,30,26,"POP "+std::to_string(livingPopulation())+"/"+std::to_string(populationLimit));
+    const char* names[]={"WOOD","GOLD","STONE","FOOD"};
+    for(int i=0;i<4;++i)hudText(renderer,195+i*140,23,std::string(names[i])+" "+std::to_string(stock[i]));
+    hudText(renderer,770,26,"AGE "+std::to_string(age));
+    hudText(renderer,196,514,"VILLAGER",1);
+    hudText(renderer,280,514,"HOUSE");
+    hudText(renderer,360,514,"BARRACKS",1);
+    hudText(renderer,488,520,"NEXT AGE",1);
+    hudText(renderer,778,514,"SOLDIER");
+    hudText(renderer,28,514,placingHouse?"PLACE HOUSE":(builder>=0?"BUILDING":"SELECT UNIT"),1);
+    if(training>0)hudText(renderer,650,514,"TRAIN "+std::to_string(int(std::ceil(training))),1);
+    if(matchResult)hudText(renderer,400,67,matchResult>0?"VICTORY":"DEFEAT",1);
 }
 } // namespace
 
