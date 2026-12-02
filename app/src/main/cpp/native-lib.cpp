@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include "genie_resources.h"
+#include "pathfinding.h"
 #include <jni.h>
 #include <zlib.h>
 #include <cstring>
@@ -30,6 +31,32 @@ constexpr int kMapX = 30;
 constexpr int kMapY = 90;
 constexpr int kColumns = 30;
 constexpr int kRows = 13;
+
+struct Unit {
+    float x=5, y=5;
+    std::vector<aoe::Cell> route;
+    std::size_t next=0;
+    bool selected=false;
+    void command(int tx,int ty) {
+        std::vector<std::uint8_t> blocked(kColumns*kRows);
+        for(int y=0;y<kRows;++y) for(int x=0;x<kColumns;++x)
+            blocked[y*kColumns+x]=(x>21&&y<5)||(x>24&&y<9);
+        route=aoe::findPath(kColumns,kRows,blocked,{int(std::lround(x)),int(std::lround(y))},{tx,ty});
+        next=0;
+    }
+    void tick(float dt) {
+        if(next>=route.size()) return;
+        float dx=route[next].x-x,dy=route[next].y-y;
+        float d=std::sqrt(dx*dx+dy*dy), step=2.5f*dt;
+        if(d<=step){x=route[next].x;y=route[next].y;++next;}
+        else {x+=dx*step/d;y+=dy*step/d;}
+    }
+};
+Unit unit;
+void commandTile(int x,int y) {
+    if(std::abs(unit.x-x)<0.7f && std::abs(unit.y-y)<0.7f) unit.selected=true;
+    else if(unit.selected) unit.command(x,y);
+}
 
 struct Color {
     Uint8 r, g, b, a;
@@ -233,6 +260,11 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
             }
         }
     }
+    const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
+    const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
+    if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
+    fill(renderer,ux-5,uy-20,10,18,{42,105,230,255});
+    fill(renderer,ux-4,uy-26,8,7,{218,183,137,255});
     SDL_RenderSetClipRect(renderer,nullptr);
 
     // Bottom command bar and touch targets.
@@ -291,6 +323,7 @@ extern "C" int SDL_main(int, char**) {
     int selectedX = -1;
     int selectedY = -1;
     int taps = 0;
+    Uint32 lastTick=SDL_GetTicks();
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -305,7 +338,7 @@ extern "C" int SDL_main(int, char**) {
                     int tx = static_cast<int>(std::lround((a+b)/2));
                     int ty = static_cast<int>(std::lround((b-a)/2));
                     if(tx>=0 && tx<kColumns && ty>=0 && ty<kRows) {
-                        selectedX=tx; selectedY=ty; ++taps;
+                        selectedX=tx; selectedY=ty; ++taps; commandTile(tx,ty);
                     }
                 }
             } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.which != SDL_TOUCH_MOUSEID) {
@@ -317,7 +350,7 @@ extern "C" int SDL_main(int, char**) {
                     int tx = static_cast<int>(std::lround((a+b)/2));
                     int ty = static_cast<int>(std::lround((b-a)/2));
                     if(tx>=0 && tx<kColumns && ty>=0 && ty<kRows) {
-                        selectedX=tx; selectedY=ty; ++taps;
+                        selectedX=tx; selectedY=ty; ++taps; commandTile(tx,ty);
                     }
                 }
             }
@@ -338,6 +371,9 @@ extern "C" int SDL_main(int, char**) {
         // uninitialized/stale buffer contents (static noise and repeated strips).
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
+        const Uint32 now=SDL_GetTicks();
+        unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
+        lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
         drawImportedSprite(renderer);
         SDL_RenderPresent(renderer);
