@@ -34,6 +34,8 @@ constexpr int kRows = 13;
 
 struct Unit {
     float x=5, y=5;
+    bool soldier=false;
+    int hp=25;
     std::vector<aoe::Cell> route;
     std::size_t next=0;
     bool selected=false;
@@ -66,17 +68,22 @@ std::vector<bool> returning(3,false);
 constexpr int townX=3,townY=5;
 int populationLimit=4;
 float training=0;
+bool trainingSoldier=false;
+bool barracks=false;
+int enemyHP=100;
+float combatClock=0;
 std::vector<aoe::Cell> houses;
 bool placingHouse=false;
 void trainVillager() {
     if(training>0 || units.size()>=static_cast<std::size_t>(populationLimit) || stock[3]<50) return;
-    stock[3]-=50; training=15;
+    stock[3]-=50; training=15; trainingSoldier=false;
 }
 void tickTraining(float dt) {
     if(training<=0) return;
     training-=dt;
     if(training>0) return;
     Unit u; u.x=townX+1; u.y=townY;
+    u.soldier=trainingSoldier; u.hp=u.soldier?40:25;
     units.push_back(u); gatherTarget.push_back(-1); gatherTime.push_back(0);
     cargo.push_back(0); cargoKind.push_back(-1); returning.push_back(false);
     training=0;
@@ -93,6 +100,11 @@ bool commandBar(int x,int y) {
     if(y<500 || y>=540) return false;
     if(x>=190&&x<262) trainVillager();
     if(x>=272&&x<344) placingHouse=!placingHouse;
+    if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
+    if(x>=760&&x<938 && barracks && training<=0 && stock[3]>=50 &&
+       units.size()<static_cast<std::size_t>(populationLimit)) {
+        stock[3]-=50; training=20; trainingSoldier=true;
+    }
     return true;
 }
 void gatherTick(float dt) {
@@ -107,7 +119,7 @@ void gatherTick(float dt) {
             else gatherTarget[i]=-1;
             continue;
         }
-        if(n<0) continue;
+        if(n<0 || u.soldier) continue;
         auto& node=nodes[n];
         if(u.next<u.route.size() || std::abs(u.x-node.x)+std::abs(u.y-node.y)>0.1f) continue;
         if(cargo[i]>0 && cargoKind[i]!=node.kind) {
@@ -352,6 +364,15 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
     fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
     fill(renderer,bx-4,by-13,8,13,{54,42,30,255});
+    if(barracks) {
+        int px=480+(2-7-8)*20,py=85+(2+7)*10;
+        fill(renderer,px-18,py-24,36,24,{100,95,80,255});
+    }
+    if(enemyHP>0) {
+        int px=480+(15-8-8)*20,py=85+(15+8)*10;
+        fill(renderer,px-8,py-24,16,24,{190,45,40,255});
+        fill(renderer,px-15,py-30,enemyHP*30/100,4,{210,80,60,255});
+    }
     for(auto h:houses) {
         int px=480+(h.x-h.y-8)*20,py=85+(h.x+h.y)*10;
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
@@ -367,7 +388,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
     const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
     if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
-    fill(renderer,ux-5,uy-20,10,18,{42,105,230,255});
+    fill(renderer,ux-5,uy-20,10,18,unit.soldier?Color{110,115,140,255}:Color{42,105,230,255});
     fill(renderer,ux-4,uy-26,8,7,{218,183,137,255});
     }
     SDL_RenderSetClipRect(renderer,nullptr);
@@ -486,6 +507,12 @@ extern "C" int SDL_main(int, char**) {
         for(auto& unit:units) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
         gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
         tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
+        combatClock+=std::min(0.1f,(now-lastTick)/1000.0f);
+        if(combatClock>=1.0f) {
+            combatClock-=1.0f;
+            for(auto& u:units) if(u.soldier && std::abs(u.x-15)+std::abs(u.y-8)<=1.0f)
+                enemyHP=std::max(0,enemyHP-5);
+        }
         lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
         drawImportedSprite(renderer);
