@@ -1,15 +1,50 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
+#include <cmath>
+#include <array>
+#include <utility>
 #include <vector>
 #include <zlib.h>
 
 namespace aoe::scenario {
+struct Object {
+    float x,y,z,rotation;
+    uint32_t spawnId;
+    int16_t type,frame;
+    uint8_t owner,state;
+};
 struct Map {
     uint32_t width=0,height=0;
     std::vector<uint8_t> tiles;
+    std::vector<Object> objects;
+    std::array<std::array<float,4>,8> resources{};
 };
 inline uint32_t u32(const uint8_t* p) {
     return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24;
+}
+inline float f32(const uint8_t* p){uint32_t bits=u32(p);float v;std::memcpy(&v,&bits,4);return v;}
+inline int16_t i16(const uint8_t* p){return static_cast<int16_t>(uint16_t(p[0])|uint16_t(p[1])<<8);}
+inline bool readObjects(const std::vector<uint8_t>& data,size_t n,size_t p,Map& map){
+    if(p+132>n||u32(data.data()+p)!=9)return false;
+    for(unsigned i=0;i<8;++i)for(unsigned j=0;j<4;++j){
+        float v=f32(data.data()+p+4+i*16+j*4);
+        if(!std::isfinite(v))return false;
+        map.resources[i][j]=v;
+    }
+    p+=132;
+    for(unsigned owner=0;owner<9;++owner){
+        if(p+4>n)return false;
+        unsigned count=u32(data.data()+p);p+=4;
+        if(count>100000||count>(n-p)/23)return false;
+        for(unsigned i=0;i<count;++i,p+=23){
+            const auto* q=data.data()+p;
+            Object o{f32(q),f32(q+4),f32(q+8),f32(q+19),u32(q+12),i16(q+16),0,uint8_t(owner),q[18]};
+            if(!std::isfinite(o.x)||!std::isfinite(o.y)||!std::isfinite(o.z)||!std::isfinite(o.rotation))return false;
+            map.objects.push_back(o);
+        }
+    }
+    return p+4<=n&&u32(data.data()+p)==9;
 }
 inline bool decode(const std::vector<uint8_t>& raw, Map& out) {
     constexpr size_t limit=32u*1024u*1024u;
@@ -41,6 +76,7 @@ inline bool decode(const std::vector<uint8_t>& raw, Map& out) {
         if(++matches>1)return false;
         candidate.width=w;candidate.height=h;
         candidate.tiles.assign(data.begin()+p+12,data.begin()+end);
+        if(!readObjects(data,n,end,candidate))return false;
     }
     if(matches!=1)return false;
     out=std::move(candidate);
