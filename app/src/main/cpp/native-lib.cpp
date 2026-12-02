@@ -1,6 +1,8 @@
 #include <SDL.h>
 #include "genie_resources.h"
 #include <jni.h>
+#include <zlib.h>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -82,7 +84,28 @@ std::filesystem::path findGameFile(const std::filesystem::path& root, const std:
     return matches.front();
 }
 
+bool inspectDat(const std::filesystem::path& path) {
+    std::vector<std::uint8_t> compressed;
+    if (!readBinaryFile(path, compressed) || compressed.size() > 32u*1024*1024) return false;
+    std::vector<std::uint8_t> decoded(32u*1024*1024);
+    z_stream stream{};
+    stream.next_in=compressed.data();
+    stream.avail_in=static_cast<uInt>(compressed.size());
+    stream.next_out=decoded.data();
+    stream.avail_out=static_cast<uInt>(decoded.size());
+    if(inflateInit2(&stream,-MAX_WBITS)!=Z_OK) return false;
+    const int status=inflate(&stream,Z_FINISH);
+    const auto size=stream.total_out;
+    const bool valid=status==Z_STREAM_END && stream.avail_in==0 && size>=12;
+    inflateEnd(&stream);
+    if(!valid || std::memcmp(decoded.data(),"VER 3.7",8)!=0) return false;
+    SDL_Log("AOE DAT verified: %s (%lu decoded bytes)",path.string().c_str(),static_cast<unsigned long>(size));
+    return true;
+}
+
 bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
+    const auto dat=findGameFile(root,"empires.dat");
+    if(!dat.empty() && !inspectDat(dat)) SDL_Log("AOE DAT validation failed");
     const auto interfacePath = findGameFile(root, "interfac.drs");
     const auto graphicsPath = findGameFile(root, "graphics.drs");
     if (interfacePath.empty() || graphicsPath.empty()) {
