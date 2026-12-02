@@ -16,10 +16,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Locale;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipEntry;
 
 /** SDL2 game surface plus a scoped folder importer for the user's own game data. */
 public final class MainActivity extends SDLActivity {
     private static final int REQUEST_GAME_FOLDER = 7101;
+    private static final int REQUEST_GAME_ZIP = 7102;
     private static final String PREF_IMPORTED = "imported";
     private static final long MAX_IMPORT_BYTES = 512L * 1024L * 1024L;
     private static volatile long copiedBytes;
@@ -35,14 +38,52 @@ public final class MainActivity extends SDLActivity {
                 nativeGameDataImported(new File(getFilesDir(), "game_data").getAbsolutePath());
             } else {
                 new AlertDialog.Builder(this)
-                    .setTitle("Import Age of Empires files")
-                    .setMessage("Choose the folder containing your own Age of Empires installation (the folder containing data and data2, or its parent).")
-                    .setPositiveButton("Choose folder", (dialog, which) -> chooseGameFolder())
-                    .setNegativeButton("Later", (dialog, which) -> dialog.dismiss())
+                    .setTitle("Nhập dữ liệu Age of Empires")
+                    .setMessage("Chọn trực tiếp file aoe1.zip hoặc thư mục game đã giải nén. Chỉ cần nhập một lần.")
+                    .setPositiveButton("Chọn ZIP", (dialog, which) -> chooseZip())
+                    .setNeutralButton("Chọn thư mục", (dialog, which) -> chooseGameFolder())
+                    .setNegativeButton("Để sau", (dialog, which) -> dialog.dismiss())
                     .setCancelable(true)
                     .show();
             }
         }, 1200);
+    }
+
+    private void chooseZip() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType("*/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent, REQUEST_GAME_ZIP);
+    }
+
+    private boolean importZip(Uri uri, File destination) {
+        try (InputStream raw = getContentResolver().openInputStream(uri)) {
+            if(raw == null) return false;
+            try(ZipInputStream zip = new ZipInputStream(raw)) {
+                ZipEntry entry;
+                byte[] buffer = new byte[65536];
+                int entries=0;
+                String prefix=destination.getCanonicalPath()+File.separator;
+                while((entry=zip.getNextEntry())!=null) {
+                    if(++entries>10000) return false;
+                    File out=new File(destination,entry.getName().replace('\\','/'));
+                    if(!out.getCanonicalPath().startsWith(prefix)) return false;
+                    boolean keep=!entry.isDirectory() && isGameFile(out.getName());
+                    if(keep && !out.getParentFile().isDirectory() && !out.getParentFile().mkdirs()) return false;
+                    try(FileOutputStream stream=keep?new FileOutputStream(out):null) {
+                        int n;
+                        while((n=zip.read(buffer))!=-1) {
+                            copiedBytes+=n;
+                            if(copiedBytes>MAX_IMPORT_BYTES)return false;
+                            if(stream!=null)stream.write(buffer,0,n);
+                        }
+                    }
+                    if(keep)copiedFiles++;
+                    zip.closeEntry();
+                }
+            }
+            return true;
+        } catch(Exception e){return false;}
     }
 
     private void chooseGameFolder() {
@@ -55,7 +96,7 @@ public final class MainActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_GAME_FOLDER || resultCode != RESULT_OK
+        if ((requestCode != REQUEST_GAME_FOLDER && requestCode != REQUEST_GAME_ZIP) || resultCode != RESULT_OK
                 || data == null || data.getData() == null) return;
         Uri treeUri = data.getData();
         try {
@@ -69,16 +110,15 @@ public final class MainActivity extends SDLActivity {
             if (!destination.exists()) destination.mkdirs();
             copiedBytes = 0;
             copiedFiles = 0;
-            boolean ok = copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri),
-                    destination, 0);
+            boolean ok = requestCode == REQUEST_GAME_ZIP ? importZip(treeUri,destination) : copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri), destination, 0);
             final int count = copiedFiles;
             runOnUiThread(() -> {
                 if (ok && count > 0 && hasArchives(destination)) {
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
                     nativeGameDataImported(destination.getAbsolutePath());
-                    Toast.makeText(this, "Imported " + count + " files. The app is loading a real game sprite.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu game.", Toast.LENGTH_LONG).show();
                 } else {
-                    Toast.makeText(this, "No supported game data found. Select the folder containing data and data2.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Không tìm thấy dữ liệu hợp lệ. Hãy chọn ZIP hoặc thư mục chứa data và data2.", Toast.LENGTH_LONG).show();
                 }
             });
         }, "aoe-game-data-import").start();
@@ -146,6 +186,6 @@ public final class MainActivity extends SDLActivity {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".drs") || lower.endsWith(".dat")
                 || lower.endsWith(".cpx") || lower.endsWith(".scn")
-                || lower.endsWith(".ai") || lower.endsWith(".per");
+                || lower.endsWith(".ai") || lower.endsWith(".per") || lower.equals("sprites.txt");
     }
 }
