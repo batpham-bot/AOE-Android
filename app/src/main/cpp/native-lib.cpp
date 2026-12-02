@@ -38,6 +38,8 @@ constexpr int kMapY = 90;
 constexpr int kColumns = 30;
 constexpr int kRows = 13;
 int cameraX=0,cameraY=0;
+float zoom=1.f;
+void changeZoom(float factor){zoom=std::clamp(zoom*factor,0.75f,1.75f);}
 void panCamera(int dx,int dy){cameraX=std::clamp(cameraX+dx,-440,300);cameraY=std::clamp(cameraY+dy,-320,180);}
 
 struct Unit {
@@ -486,7 +488,7 @@ void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
         x+=4*scale;
     }
 }
-void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
+void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int selectedY, int taps) {
     fill(renderer, 0, 0, kWidth, kHeight, {24, 29, 27, 255});
 
     // Top status bar.
@@ -500,7 +502,9 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     // Isometric diagnostic map. Original terrain textures are not yet mapped.
     fill(renderer, 22, 82, 916, 406, {15, 19, 17, 255});
     SDL_Rect viewport{22,82,916,406};
-    SDL_RenderSetClipRect(renderer, &viewport);
+    bool offscreen=world && SDL_SetRenderTarget(renderer,world)==0;
+    if(offscreen){SDL_SetRenderDrawColor(renderer,15,19,17,255);SDL_RenderClear(renderer);}
+    SDL_RenderSetClipRect(renderer, offscreen?nullptr:&viewport);
     for (int y = 0; y < kRows; ++y) {
         for (int x = 0; x < kColumns; ++x) {
             int px = 480+cameraX+ (x-y-8)*20;
@@ -577,6 +581,13 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer,ux-4,uy-26,8,7,{218,183,137,255}); }
     }
     SDL_RenderSetClipRect(renderer,nullptr);
+    if(offscreen){
+        SDL_SetRenderTarget(renderer,nullptr);
+        SDL_RenderSetClipRect(renderer,&viewport);
+        SDL_Rect dst{int(480-480*zoom),int(285-285*zoom),int(kWidth*zoom),int(kHeight*zoom)};
+        SDL_RenderCopy(renderer,world,nullptr,&dst);
+        SDL_RenderSetClipRect(renderer,nullptr);
+    }
 
     // Minimap uses grid coordinates, independent of the isometric camera.
     fill(renderer,756,376,182,112,{28,31,25,255});
@@ -659,7 +670,10 @@ extern "C" int SDL_main(int, char**) {
     int selectedY = -1;
     int taps = 0;
     Uint32 lastTick=SDL_GetTicks();
-    bool dragging=false, pointerDown=false, touchActive=false;
+    SDL_Texture* world=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,kWidth,kHeight);
+    bool dragging=false, pointerDown=false, touchActive=false, pinching=false;
+    SDL_FingerID secondFinger=0;
+    float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
     SDL_FingerID finger=0;
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
@@ -671,8 +685,9 @@ extern "C" int SDL_main(int, char**) {
             return;
         }
         if(x<22||x>=938||y<82||y>=488)return;
-        const double a=(x-480-cameraX)/20.0+8;
-        const double b=(y-85-cameraY)/10.0;
+        const float z=world?zoom:1.f;
+        const double a=((x-480)/z-cameraX)/20.0+8;
+        const double b=((y-285)/z+200-cameraY)/10.0;
         int tx=int(std::lround((a+b)/2)),ty=int(std::lround((b-a)/2));
         if(tx>=0&&tx<kColumns&&ty>=0&&ty<kRows){selectedX=tx;selectedY=ty;++taps;commandTile(tx,ty);}
     };
@@ -680,7 +695,7 @@ extern "C" int SDL_main(int, char**) {
     auto motion=[&](int x,int y){
         if(!pointerDown||downY<82||downY>=488)return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
-        if(dragging){panCamera(x-lastX,y-lastY);lastX=x;lastY=y;}
+        if(dragging){panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
     auto release=[&](int x,int y){if(pointerDown){motion(x,y);if(!dragging)tap(x,y);}pointerDown=false;dragging=false;};
     while (running) {
@@ -689,8 +704,23 @@ extern "C" int SDL_main(int, char**) {
             if(event.type==SDL_QUIT)running=false;
             else if(event.type==SDL_FINGERDOWN && !touchActive){
                 touchActive=true;finger=event.tfinger.fingerId;
+                firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 begin(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
+            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && event.tfinger.fingerId!=finger){
+                secondFinger=event.tfinger.fingerId;secondX=event.tfinger.x*kWidth;secondY=event.tfinger.y*kHeight;
+                pinchDistance=std::hypot(firstX-secondX,firstY-secondY);pinching=true;pointerDown=false;
+            }else if(event.type==SDL_FINGERMOTION && pinching){
+                if(event.tfinger.fingerId==finger){firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;}
+                else if(event.tfinger.fingerId==secondFinger){secondX=event.tfinger.x*kWidth;secondY=event.tfinger.y*kHeight;}
+                else continue;
+                float d=std::hypot(firstX-secondX,firstY-secondY);
+                if(d>10 && pinchDistance>10)changeZoom(d/pinchDistance);
+                pinchDistance=d;
+            }else if(event.type==SDL_FINGERUP && pinching && (event.tfinger.fingerId==finger||event.tfinger.fingerId==secondFinger)){
+                pinching=false;pointerDown=false;
+                if(event.tfinger.fingerId==finger)finger=secondFinger;
             }else if(event.type==SDL_FINGERMOTION && touchActive && event.tfinger.fingerId==finger){
+                firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 motion(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
             }else if(event.type==SDL_FINGERUP && touchActive && event.tfinger.fingerId==finger){
                 release(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));touchActive=false;
@@ -701,14 +731,16 @@ extern "C" int SDL_main(int, char**) {
             }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
                 release(event.button.x,event.button.y);
             }else if(event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
-                pointerDown=dragging=touchActive=false;
+                pointerDown=dragging=touchActive=pinching=false;
             }else if(event.type==SDL_KEYDOWN){
                 switch(event.key.keysym.sym){
                     case SDLK_LEFT:panCamera(40,0);break;
                     case SDLK_RIGHT:panCamera(-40,0);break;
                     case SDLK_UP:panCamera(0,40);break;
                     case SDLK_DOWN:panCamera(0,-40);break;
-                    case SDLK_HOME:cameraX=cameraY=0;break;
+                    case SDLK_HOME:cameraX=cameraY=0;zoom=1.f;break;
+                    case SDLK_EQUALS:if(world)changeZoom(1.15f);break;
+                    case SDLK_MINUS:if(world)changeZoom(0.87f);break;
                 }
             }
         }
@@ -758,7 +790,7 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        drawScene(renderer, selectedX, selectedY, taps);
+        drawScene(renderer, world, selectedX, selectedY, taps);
         // Diagnostic sprite is not part of the playable map.
         SDL_RenderPresent(renderer);
         SDL_Delay(16);
@@ -768,6 +800,7 @@ extern "C" int SDL_main(int, char**) {
     for(auto& tex:g_terrain) { if(tex) SDL_DestroyTexture(tex); tex=nullptr; }
     g_importedSprite=nullptr;
     clearSprites();
+    if(world)SDL_DestroyTexture(world);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
