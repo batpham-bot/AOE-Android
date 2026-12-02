@@ -11,17 +11,23 @@ def link(scenario, units, graphics, owner_civs):
         if key in catalog:
             raise ValueError("Duplicate unit slot")
         catalog[key] = row
-    sprites = {int(g["index"]): int(g["slp"]) for g in graphics}
+    sprites = {}
+    for g in graphics:
+        index = int(g['index'])
+        if index in sprites:
+            raise ValueError('Duplicate graphic slot')
+        sprites[index] = g
     result = []
     for obj in scenario["objects"]:
         owner = int(obj["owner"])
         civ = owner_civs.get(str(owner))
         unit = catalog.get((int(civ), int(obj["object_id"]))) if civ is not None else None
         graphic = int(unit["standing_graphic"]) if unit else None
-        slp = sprites.get(graphic)
+        record = sprites.get(graphic)
+        slp = int(record['slp']) if record is not None else None
         status = ("owner_unmapped" if civ is None else "unit_missing" if unit is None
                   else "graphic_missing" if slp is None or slp < 0 else "linked")
-        result.append(dict(object=obj, civilization=civ, unit=unit, slp=slp, status=status))
+        result.append(dict(object=obj, civilization=civ, unit=unit, graphic=record, slp=slp, status=status))
     return result
 
 if __name__ == "__main__":
@@ -33,5 +39,8 @@ if __name__ == "__main__":
         rows = list(csv.DictReader(stream))
     result = link(json.loads(a.scenario.read_text()), rows,
                   json.loads(a.graphics.read_text()), json.loads(a.owner_civs.read_text()))
+    from collections import Counter
+    report = dict(format="aoe-object-links-v1", counts=dict(Counter(r["status"] for r in result)), objects=result)
+    encoded = json.dumps(report, allow_nan=False)
     with a.output.open("x", encoding="utf-8") as stream:
-        json.dump(result, stream, allow_nan=False)
+        stream.write(encoded)
