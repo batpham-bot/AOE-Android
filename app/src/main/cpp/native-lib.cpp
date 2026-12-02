@@ -610,17 +610,17 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
     // Conservative name matching; ambiguous roles retain placeholder art.
     const std::array<std::vector<std::string>,15> aliases{{
-        {"villager idle","villager stand","villager standing"},
-        {"villager walk","villager walking"},
-        {"clubman idle","clubman stand"},
-        {"clubman walk","clubman walking"},
-        {"clubman idle","clubman stand"},
-        {"clubman walk","clubman walking"},
+        {"fidget basic"},
+        {"walk basic"},
+        {"fidget inf1"},
+        {"walk inf1"},
+        {"fidget inf1"},
+        {"walk inf1"},
         {"house"},
-        {"town center","town centre"},
-        {"clubman attack"}, {"clubman attack"},
-        {"villager chop","villager lumber"}, {"villager mine gold"},
-        {"villager mine stone"}, {"villager forage"}, {"barracks"}
+        {"towncentr1"},
+        {"battle inf1"}, {"battle inf1"},
+        {"man chop"}, {"man ore"},
+        {"man ore"}, {"man forager"}, {"barrack1"}
     }};
     for(std::size_t role=0;role<spriteSets.size();++role) {
         auto& set=spriteSets[role];
