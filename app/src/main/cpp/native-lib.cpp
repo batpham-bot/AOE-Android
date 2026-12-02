@@ -488,6 +488,25 @@ void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
         x+=4*scale;
     }
 }
+std::array<bool,kColumns*kRows> explored{},visible{};
+bool seenAt(float x,float y,bool current){
+    int tx=int(std::lround(x)),ty=int(std::lround(y));
+    if(tx<0||ty<0||tx>=kColumns||ty>=kRows)return false;
+    return (current?visible:explored)[ty*kColumns+tx];
+}
+void updateVision(){
+    visible.fill(false);
+    auto reveal=[](float x,float y,int radius){
+        for(int ty=0;ty<kRows;++ty)for(int tx=0;tx<kColumns;++tx)
+            if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius){
+                visible[ty*kColumns+tx]=true;explored[ty*kColumns+tx]=true;
+            }
+    };
+    reveal(townX,townY,5);
+    for(const auto& u:units)if(u.hp>0)reveal(u.x,u.y,u.soldier?5:4);
+    for(const auto& h:houses)if(h.progress>=1.f)reveal(h.x,h.y,3);
+    if(barracks)reveal(2,7,4);
+}
 void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int selectedY, int taps) {
     fill(renderer, 0, 0, kWidth, kHeight, {24, 29, 27, 255});
 
@@ -499,6 +518,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     fill(renderer, 470, 17, 125, 30, {63, 74, 56, 255});
     fill(renderer, 760, 17, 178, 30, {63, 74, 56, 255});
 
+    updateVision();
     // Isometric diagnostic map. Original terrain textures are not yet mapped.
     fill(renderer, 22, 82, 916, 406, {15, 19, 17, 255});
     SDL_Rect viewport{22,82,916,406};
@@ -509,7 +529,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         for (int x = 0; x < kColumns; ++x) {
             int px = 480+cameraX+ (x-y-8)*20;
             int py = 85+cameraY+ (x+y)*10;
-            Color c = tileColor(x,y);
+            Color c = seenAt(x,y,false)?tileColor(x,y):Color{8,10,9,255};
             SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);
             for(int dy=-10;dy<=10;++dy) {
                 int half=20-2*std::abs(dy);
@@ -517,9 +537,15 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
             }
             // Diagnostic texture mapping; exact terrain semantics require DAT parsing.
             unsigned index = (x>21 && y<5) ? 2u : ((x+y)%7==0 ? 1u : 0u);
-            if(g_terrain[index]) {
+            if(g_terrain[index] && seenAt(x,y,false)) {
                 SDL_Rect dst{px-20,py-10,41,21};
                 SDL_RenderCopy(renderer,g_terrain[index],nullptr,&dst);
+            }
+            if(seenAt(x,y,false)&&!seenAt(x,y,true)){
+                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(renderer,0,0,0,135);
+                for(int dy=-10;dy<=10;++dy){int half=20-2*std::abs(dy);SDL_RenderDrawLine(renderer,px-half,py+dy,px+half,py+dy);}
+                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_NONE);
             }
             if(x==selectedX && y==selectedY) {
                 SDL_SetRenderDrawColor(renderer,245,220,139,255);
@@ -537,14 +563,14 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         int px=480+cameraX+(2-7-8)*20,py=85+cameraY+(2+7)*10;
         if(!drawAsset(renderer,14,px,py,false))fill(renderer,px-18,py-24,36,24,{100,95,80,255});
     }
-    if(enemyTownHP>0) {
+    if(enemyTownHP>0 && seenAt(enemyTownX,enemyTownY,true)) {
         int px=480+cameraX+(enemyTownX-enemyTownY-8)*20,py=85+cameraY+(enemyTownX+enemyTownY)*10;
         fill(renderer,px-20,py-30,40,30,{145,60,40,255});
         fill(renderer,px-20,py-36,enemyTownHP*40/200,4,{210,80,60,255});
         for(int i=0;i<enemyHouses;++i) fill(renderer,px-45+i*13,py+10,11,12,{150,80,60,255});
         if(enemyBarracks) fill(renderer,px+24,py-20,25,20,{120,55,45,255});
     }
-    for(const auto& e:enemies) if(e.hp>0) {
+    for(const auto& e:enemies) if(e.hp>0 && seenAt(e.x,e.y,true)) {
         int px=int(480+cameraX+(e.x-e.y-8)*20),py=int(85+cameraY+(e.x+e.y)*10);
         if(!(e.attackTime>0 && drawAsset(renderer,9,px,py,true,e.facing)) && !drawAsset(renderer,e.next<e.route.size()?5:4,px,py,e.next<e.route.size(),e.facing)) fill(renderer,px-5,py-22,10,22,{190,45,40,255});
         fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
@@ -558,7 +584,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     }
     const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
     for(const auto& n:nodes) {
-        if(n.remaining<=0) continue;
+        if(n.remaining<=0 || !seenAt(n.x,n.y,true)) continue;
         int px=480+cameraX+(n.x-n.y-8)*20, py=85+cameraY+(n.x+n.y)*10;
         fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
     }
@@ -592,11 +618,15 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     // Minimap uses grid coordinates, independent of the isometric camera.
     fill(renderer,756,376,182,112,{28,31,25,255});
     for(int my=0;my<kRows;++my)for(int mx=0;mx<kColumns;++mx)
-        fill(renderer,762+mx*5,382+my*7,5,7,tileColor(mx,my));
+        {
+            Color c=seenAt(mx,my,false)?tileColor(mx,my):Color{8,10,9,255};
+            if(!seenAt(mx,my,true)){c.r/=2;c.g/=2;c.b/=2;}
+            fill(renderer,762+mx*5,382+my*7,5,7,c);
+        }
     for(const auto& u:units)if(u.hp>0)fill(renderer,762+int(u.x*5),382+int(u.y*7),4,4,{65,145,255,255});
-    for(const auto& e:enemies)if(e.hp>0)fill(renderer,762+int(e.x*5),382+int(e.y*7),4,4,{230,65,45,255});
+    for(const auto& e:enemies)if(e.hp>0 && seenAt(e.x,e.y,true))fill(renderer,762+int(e.x*5),382+int(e.y*7),4,4,{230,65,45,255});
     fill(renderer,762+townX*5,382+townY*7,6,6,{65,145,255,255});
-    if(enemyTownHP>0)fill(renderer,762+enemyTownX*5,382+enemyTownY*7,6,6,{230,65,45,255});
+    if(enemyTownHP>0 && seenAt(enemyTownX,enemyTownY,true))fill(renderer,762+enemyTownX*5,382+enemyTownY*7,6,6,{230,65,45,255});
     // Bottom command bar and touch targets.
     fill(renderer, 0, 500, kWidth, 40, {39, 43, 36, 255});
     fill(renderer, 22, 505, 150, 28, {104, 82, 48, 255});
