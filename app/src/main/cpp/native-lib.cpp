@@ -1,4 +1,5 @@
 #include <SDL.h>
+#include <array>
 #include "genie_resources.h"
 #include "pathfinding.h"
 #include <jni.h>
@@ -70,8 +71,32 @@ int populationLimit=4;
 float training=0;
 bool trainingSoldier=false;
 bool barracks=false;
-int enemyHP=100;
-float enemyX=15, enemyY=8;
+constexpr int enemyTownX=20,enemyTownY=10;
+int enemyTownHP=200;
+std::vector<Unit> enemies;
+int enemyFood=100,enemyWood=100,enemyWorkers=3,enemyHouses=0;
+bool enemyBarracks=false;
+float enemyEconomyClock=0;
+int livingPopulation(){return int(std::count_if(units.begin(),units.end(),[](const Unit& u){return u.hp>0;}));}
+void enemyEconomy(float dt) {
+    enemyEconomyClock+=dt;
+    if(enemyEconomyClock<5) return;
+    enemyEconomyClock-=5;
+    enemyFood+=enemyWorkers*5; enemyWood+=enemyWorkers*4;
+    int soldiers=int(std::count_if(enemies.begin(),enemies.end(),[](const Unit& u){return u.hp>0;}));
+    int cap=4+enemyHouses*4;
+    if(enemyWorkers+soldiers>=cap && enemyWood>=30 && enemyHouses<5){enemyWood-=30;++enemyHouses;cap+=4;}
+    if(enemyWorkers<6 && enemyFood>=50 && enemyWorkers+soldiers<cap){enemyFood-=50;++enemyWorkers;}
+    if(!enemyBarracks && enemyWood>=75){enemyWood-=75;enemyBarracks=true;}
+    if(enemyBarracks && enemyFood>=50 && enemyWorkers+soldiers<cap){
+        enemyFood-=50;Unit u;u.x=enemyTownX;u.y=enemyTownY;u.hp=40;u.soldier=true;enemies.push_back(u);
+    }
+    for(auto& e:enemies) if(e.hp>0) {
+        const Unit* target=nullptr;float best=1000;
+        for(const auto& u:units) if(u.hp>0){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<best){best=d;target=&u;}}
+        if(target && best>1.2f)e.command(int(std::lround(target->x)),int(std::lround(target->y)));
+    }
+}
 int matchResult=0;
 int age=1;
 float ageTimer=0;
@@ -79,7 +104,7 @@ float combatClock=0;
 std::vector<aoe::Cell> houses;
 bool placingHouse=false;
 void trainVillager() {
-    if(training>0 || units.size()>=static_cast<std::size_t>(populationLimit) || stock[3]<50) return;
+    if(training>0 || livingPopulation()>=populationLimit || stock[3]<50) return;
     stock[3]-=50; training=15; trainingSoldier=false;
 }
 void tickTraining(float dt) {
@@ -108,7 +133,7 @@ bool commandBar(int x,int y) {
     if(x>=272&&x<344) placingHouse=!placingHouse;
     if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
     if(x>=760&&x<938 && barracks && training<=0 && stock[3]>=50 &&
-       units.size()<static_cast<std::size_t>(populationLimit)) {
+       livingPopulation()<populationLimit) {
         stock[3]-=50; training=20; trainingSoldier=true;
     }
     return true;
@@ -377,10 +402,17 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
         int px=480+(2-7-8)*20,py=85+(2+7)*10;
         fill(renderer,px-18,py-24,36,24,{100,95,80,255});
     }
-    if(enemyHP>0) {
-        int px=int(480+(enemyX-enemyY-8)*20),py=int(85+(enemyX+enemyY)*10);
-        fill(renderer,px-8,py-24,16,24,{190,45,40,255});
-        fill(renderer,px-15,py-30,enemyHP*30/100,4,{210,80,60,255});
+    if(enemyTownHP>0) {
+        int px=480+(enemyTownX-enemyTownY-8)*20,py=85+(enemyTownX+enemyTownY)*10;
+        fill(renderer,px-20,py-30,40,30,{145,60,40,255});
+        fill(renderer,px-20,py-36,enemyTownHP*40/200,4,{210,80,60,255});
+        for(int i=0;i<enemyHouses;++i) fill(renderer,px-45+i*13,py+10,11,12,{150,80,60,255});
+        if(enemyBarracks) fill(renderer,px+24,py-20,25,20,{120,55,45,255});
+    }
+    for(const auto& e:enemies) if(e.hp>0) {
+        int px=int(480+(e.x-e.y-8)*20),py=int(85+(e.x+e.y)*10);
+        fill(renderer,px-5,py-22,10,22,{190,45,40,255});
+        fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
     }
     for(auto h:houses) {
         int px=480+(h.x-h.y-8)*20,py=85+(h.x+h.y)*10;
@@ -523,35 +555,30 @@ extern "C" int SDL_main(int, char**) {
         const float dt=std::min(0.1f,(now-lastTick)/1000.0f);
         if(!matchResult) {
             if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
-            int nearest=-1; float distance=1000;
-            for(std::size_t i=0;i<units.size();++i) {
-                auto& u=units[i];
-                if(u.hp<=0) continue;
-                float d=std::hypot(u.x-enemyX,u.y-enemyY);
-                if(d<distance){distance=d;nearest=int(i);}
-            }
-            if(nearest<0) matchResult=-1;
-            else if(enemyHP>0 && distance<6 && distance>0.8f) {
-                auto& u=units[nearest];
-                float step=std::min(distance-0.8f,dt*0.8f);
-                float nx=enemyX+(u.x-enemyX)*step/distance,ny=enemyY+(u.y-enemyY)*step/distance;
-                if(!((nx>21&&ny<5)||(nx>24&&ny<9))) {enemyX=nx;enemyY=ny;}
-            }
+            enemyEconomy(dt);
+            for(auto& e:enemies) if(e.hp>0)e.tick(dt*0.65f);
             combatClock+=dt;
             if(combatClock>=1.0f) {
                 combatClock-=1.0f;
-                for(auto& u:units) if(u.hp>0 && u.soldier && std::hypot(u.x-enemyX,u.y-enemyY)<=1.3f)
-                    enemyHP=std::max(0,enemyHP-5);
-                if(enemyHP==0) matchResult=1;
-                else if(nearest>=0 && distance<=1.3f) {
-                    auto& u=units[nearest]; u.hp=std::max(0,u.hp-3);
-                    if(u.hp==0){u.selected=false;if(activeUnit==nearest)activeUnit=-1;}
+                for(auto& u:units) if(u.hp>0 && u.soldier) {
+                    Unit* target=nullptr;float best=1.3f;
+                    for(auto& e:enemies) if(e.hp>0){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<=best){best=d;target=&e;}}
+                    if(target)target->hp=std::max(0,target->hp-5);
+                    else if(std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=1.3f)enemyTownHP=std::max(0,enemyTownHP-5);
                 }
+                for(auto& e:enemies) if(e.hp>0) {
+                    int target=-1;float best=1.3f;
+                    for(std::size_t i=0;i<units.size();++i) if(units[i].hp>0){float d=std::hypot(units[i].x-e.x,units[i].y-e.y);if(d<=best){best=d;target=int(i);}}
+                    if(target>=0){auto& u=units[target];u.hp=std::max(0,u.hp-3);if(!u.hp){u.selected=false;if(activeUnit==target)activeUnit=-1;}}
+                }
+                if(enemyTownHP==0)matchResult=1;
+                else if(livingPopulation()==0 && training<=0)matchResult=-1;
+                enemies.erase(std::remove_if(enemies.begin(),enemies.end(),[](const Unit& e){return e.hp<=0;}),enemies.end());
             }
         }
         lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
-        drawImportedSprite(renderer);
+        // Diagnostic sprite is not part of the playable map.
         SDL_RenderPresent(renderer);
         SDL_Delay(16);
     }
