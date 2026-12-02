@@ -732,11 +732,10 @@ void drawMapBrowser(SDL_Renderer* r){
     hudText(r,30,90,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
     if(previewMap.width&&previewMap.height){
         const auto& m=previewMap;
-        for(unsigned y=0;y<m.height;++y)for(unsigned x=0;x<m.width;++x){
+        for(unsigned py=0;py<360;++py)for(unsigned px=0;px<360;++px){
+            unsigned x=px*m.width/360,y=py*m.height/360;
             unsigned t=m.tiles[3*(y*m.width+x)],e=m.tiles[3*(y*m.width+x)+1];
-            int l=300+int(x*360/m.width),top=120+int(y*360/m.height);
-            int w=300+int((x+1)*360/m.width)-l,h=120+int((y+1)*360/m.height)-top;
-            fill(r,l,top,w,h,{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
+            fill(r,300+int(px),120+int(py),1,1,{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
         }
     }
     if(previewMap.width&&previewMap.height){
@@ -750,7 +749,7 @@ void drawMapBrowser(SDL_Renderer* r){
             int x=300+int(o.x*360/m.width),y=120+int(o.y*360/m.height);
             fill(r,x,y,1,1,colors[o.owner]);
         }
-        hudText(r,30,130,"OBJECTS "+std::to_string(m.objects.size()));
+        hudText(r,30,130,m.objectsValid?"OBJECTS "+std::to_string(m.objects.size()):"OBJECT DATA INVALID");
         for(unsigned i=0;i<9;++i){
             fill(r,30,160+int(i)*24,10,10,colors[i]);
             hudText(r,48,160+int(i)*24,std::to_string(i)+": "+std::to_string(counts[i]));
