@@ -87,7 +87,11 @@ bool findDrsResource(ByteView archive, const char* extension, std::uint32_t id,
         const std::uint64_t tableBytes = static_cast<std::uint64_t>(count) * 12;
         if (count > 10000000 || !rangeOk(archive.size, entriesOffset, tableBytes))
             return fail(error, "DRS resource table has invalid bounds");
-        if (ext != wanted) continue;
+        // Classic DRS stores four-character extensions in reverse byte order.
+        // Accept the raw spelling as well for existing callers.
+        std::string canonical = ext;
+        std::reverse(canonical.begin(), canonical.end());
+        if (ext != wanted && canonical != wanted) continue;
         for (std::uint32_t i = 0; i < count; ++i) {
             const std::uint8_t* entry = archive.data + entriesOffset + i * 12;
             const std::uint32_t resourceId = u32(entry);
