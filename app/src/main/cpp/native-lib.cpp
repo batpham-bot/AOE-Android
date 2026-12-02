@@ -52,18 +52,49 @@ struct Unit {
         else {x+=dx*step/d;y+=dy*step/d;}
     }
 };
-std::array<Unit,3> units{};
+std::vector<Unit> units(3);
 struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
 int activeUnit=-1;
 struct ResourceNode { int x,y,kind,remaining; };
 std::array<ResourceNode,4> nodes{{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}}};
-std::array<int,4> stock{{0,0,0,0}};
-std::array<int,3> gatherTarget{{-1,-1,-1}};
-std::array<float,3> gatherTime{};
-std::array<int,3> cargo{};
-std::array<int,3> cargoKind{{-1,-1,-1}};
-std::array<bool,3> returning{};
+std::array<int,4> stock{{100,0,0,100}};
+std::vector<int> gatherTarget(3,-1);
+std::vector<float> gatherTime(3,0);
+std::vector<int> cargo(3,0);
+std::vector<int> cargoKind(3,-1);
+std::vector<bool> returning(3,false);
 constexpr int townX=3,townY=5;
+int populationLimit=4;
+float training=0;
+std::vector<aoe::Cell> houses;
+bool placingHouse=false;
+void trainVillager() {
+    if(training>0 || units.size()>=static_cast<std::size_t>(populationLimit) || stock[3]<50) return;
+    stock[3]-=50; training=15;
+}
+void tickTraining(float dt) {
+    if(training<=0) return;
+    training-=dt;
+    if(training>0) return;
+    Unit u; u.x=townX+1; u.y=townY;
+    units.push_back(u); gatherTarget.push_back(-1); gatherTime.push_back(0);
+    cargo.push_back(0); cargoKind.push_back(-1); returning.push_back(false);
+    training=0;
+}
+bool placeHouse(int x,int y) {
+    if(stock[0]<30 || houses.size()>=20 || (x==townX&&y==townY) ||
+        (x>21&&y<5)||(x>24&&y<9)) return false;
+    for(auto h:houses) if(h.x==x&&h.y==y) return false;
+    for(auto n:nodes) if(n.x==x&&n.y==y&&n.remaining>0) return false;
+    for(auto& u:units) if(std::abs(u.x-x)<1 && std::abs(u.y-y)<1) return false;
+    stock[0]-=30; houses.push_back({x,y}); populationLimit+=4; return true;
+}
+bool commandBar(int x,int y) {
+    if(y<500 || y>=540) return false;
+    if(x>=190&&x<262) trainVillager();
+    if(x>=272&&x<344) placingHouse=!placingHouse;
+    return true;
+}
 void gatherTick(float dt) {
     for(std::size_t i=0;i<units.size();++i) {
         auto& u=units[i];
@@ -93,6 +124,7 @@ void gatherTick(float dt) {
     }
 }
 void commandTile(int x,int y) {
+    if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
     for(std::size_t i=0;i<units.size();++i) {
         if(std::abs(units[i].x-x)<0.7f && std::abs(units[i].y-y)<0.7f) {
             for(auto& u:units) u.selected=false;
@@ -320,6 +352,11 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
     fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
     fill(renderer,bx-4,by-13,8,13,{54,42,30,255});
+    for(auto h:houses) {
+        int px=480+(h.x-h.y-8)*20,py=85+(h.x+h.y)*10;
+        fill(renderer,px-10,py-16,20,16,{151,116,73,255});
+        fill(renderer,px-12,py-20,24,6,{96,62,37,255});
+    }
     const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
     for(const auto& n:nodes) {
         if(n.remaining<=0) continue;
@@ -404,6 +441,7 @@ extern "C" int SDL_main(int, char**) {
             } else if (event.type == SDL_FINGERDOWN) {
                 const int x = static_cast<int>(event.tfinger.x * kWidth);
                 const int y = static_cast<int>(event.tfinger.y * kHeight);
+                if (commandBar(x,y)) continue;
                 if (x >= 22 && x < 938 && y >= 82 && y < 488) {
                     const double a = (x-480)/20.0+8;
                     const double b = (y-85)/10.0;
@@ -416,6 +454,7 @@ extern "C" int SDL_main(int, char**) {
             } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.which != SDL_TOUCH_MOUSEID) {
                 const int x = event.button.x;
                 const int y = event.button.y;
+                if (commandBar(x,y)) continue;
                 if (x >= 22 && x < 938 && y >= 82 && y < 488) {
                     const double a = (x-480)/20.0+8;
                     const double b = (y-85)/10.0;
@@ -446,6 +485,7 @@ extern "C" int SDL_main(int, char**) {
         const Uint32 now=SDL_GetTicks();
         for(auto& unit:units) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
         gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
+        tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
         lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
         drawImportedSprite(renderer);
