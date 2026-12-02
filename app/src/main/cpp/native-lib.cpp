@@ -739,6 +739,23 @@ void drawMapBrowser(SDL_Renderer* r){
             fill(r,l,top,w,h,{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
         }
     }
+    if(previewMap.width&&previewMap.height){
+        const auto& m=previewMap;
+        const std::array<Color,9> colors{{{170,170,170,255},{70,130,255,255},{255,70,70,255},{240,220,70,255},{160,90,60,255},{70,220,200,255},{180,100,220,255},{255,150,50,255},{240,240,240,255}}};
+        std::array<unsigned,9> counts{};
+        for(const auto& o:m.objects){
+            if(o.owner>=9)continue;
+            ++counts[o.owner];
+            if(o.x<0||o.y<0||o.x>=m.width||o.y>=m.height)continue;
+            int x=300+int(o.x*360/m.width),y=120+int(o.y*360/m.height);
+            fill(r,x,y,1,1,colors[o.owner]);
+        }
+        hudText(r,30,130,"OBJECTS "+std::to_string(m.objects.size()));
+        for(unsigned i=0;i<9;++i){
+            fill(r,30,160+int(i)*24,10,10,colors[i]);
+            hudText(r,48,160+int(i)*24,std::to_string(i)+": "+std::to_string(counts[i]));
+        }
+    }else hudText(r,30,130,"MAP DECODE FAILED");
     hudText(r,30,505,"PREVIOUS",3);hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);hudText(r,800,505,"NEXT",3);
 }
 std::array<bool,kColumns*kRows> explored{},visible{};
