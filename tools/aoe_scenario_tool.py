@@ -42,16 +42,43 @@ def map_tiles(payload):
             width, height = struct.unpack_from("<II", payload, pos + 4)
             end = pos + 12 + 3 * width * height
             if 1 <= width <= 512 and 1 <= height <= 512 and end + 4 <= len(payload):
-                candidates.append((width, height, payload[pos+12:end]))
+                candidates.append((width, height, payload[pos+12:end], end))
         pos = payload.find(marker, pos + 4)
     if len(candidates) != 1:
         raise ValueError("Unsupported or ambiguous map layout")
     return candidates[0]
 
+def read_objects(payload, offset):
+    # Classic 1.11: nine owner groups, eight four-float resource records,
+    # 23-byte object records (no garrison field in this edition).
+    if offset + 132 > len(payload):
+        raise ValueError("Truncated resources")
+    groups, = struct.unpack_from("<I", payload, offset)
+    if groups != 9:
+        raise ValueError("Unsupported owner count")
+    pos = offset + 132
+    objects = []
+    for owner in range(groups):
+        if pos + 4 > len(payload):
+            raise ValueError("Truncated owner group")
+        count, = struct.unpack_from("<I", payload, pos)
+        pos += 4
+        if count > 100000 or pos + count * 23 > len(payload):
+            raise ValueError("Invalid object count")
+        for x, y, z, spawn, kind, state, rotation, frame in struct.iter_unpack(
+                "<fffIhBfh", payload[pos:pos + count * 23]):
+            objects.append(dict(owner=owner, x=x, y=y, z=z, spawn_id=spawn,
+                                object_id=kind, state=state, rotation=rotation, frame=frame))
+        pos += count * 23
+    if pos + 4 > len(payload) or struct.unpack_from("<I", payload, pos)[0] != groups:
+        raise ValueError("Unexpected player section")
+    return objects
+
 def describe(name, raw):
     payload = read_scenario(raw)
-    width, height, tiles = map_tiles(payload)
-    return dict(width=width, height=height, terrain_ids=sorted(set(tiles[::3])), elevation_levels=sorted(set(tiles[1::3])), name=name, sha256=hashlib.sha256(raw).hexdigest(), version="1.11", decoded_bytes=len(payload),
+    width, height, tiles, offset = map_tiles(payload)
+    objects = read_objects(payload, offset)
+    return dict(object_count=len(objects), owner_counts=[sum(o['owner']==i for o in objects) for i in range(9)], width=width, height=height, terrain_ids=sorted(set(tiles[::3])), elevation_levels=sorted(set(tiles[1::3])), name=name, sha256=hashlib.sha256(raw).hexdigest(), version="1.11", decoded_bytes=len(payload),
                 next_object_id=struct.unpack_from("<I", payload)[0],
                 data_version=struct.unpack_from("<f", payload, 4)[0])
 
