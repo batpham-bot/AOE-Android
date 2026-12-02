@@ -4,6 +4,8 @@ on:
     branches: [android-bootstrap]
     paths:
       - tools/aoe_unit_export.cpp
+      - 'tools/aoe_*.py'
+      - 'tools/test_aoe_*.py'
       - .github/workflows/dat-reader-check.yml
   workflow_dispatch:
 jobs:
@@ -12,6 +14,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Run Python resource regression tests
+        run: python3 -m unittest discover -s tools -p 'test_aoe_*.py' -v
       - name: Install host dependencies
         run: sudo apt-get update && sudo apt-get install -y libboost-iostreams-dev liblz4-dev zlib1g-dev
       - name: Fetch pinned parser
