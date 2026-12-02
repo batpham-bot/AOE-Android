@@ -907,16 +907,22 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
 
     // Minimap uses grid coordinates, independent of the isometric camera.
     fill(renderer,756,376,182,112,{28,31,25,255});
-    for(int my=0;my<kRows;++my)for(int mx=0;mx<kColumns;++mx)
-        {
-            Color c=seenAt(mx,my,false)?tileColor(mx,my):Color{8,10,9,255};
-            if(!seenAt(mx,my,true)){c.r/=2;c.g/=2;c.b/=2;}
-            fill(renderer,762+mx*5,382+my*7,5,7,c);
-        }
-    for(const auto& u:units)if(u.hp>0)fill(renderer,762+int(u.x*5),382+int(u.y*7),4,4,{65,145,255,255});
-    for(const auto& e:enemies)if(e.hp>0 && seenAt(e.x,e.y,true))fill(renderer,762+int(e.x*5),382+int(e.y*7),4,4,{230,65,45,255});
-    fill(renderer,762+townX*5,382+townY*7,6,6,{65,145,255,255});
-    if(enemyTownHP>0 && seenAt(enemyTownX,enemyTownY,true))fill(renderer,762+enemyTownX*5,382+enemyTownY*7,6,6,{230,65,45,255});
+    constexpr int miniW=170,miniH=100;
+    for(int py=0;py<miniH;++py)for(int px=0;px<miniW;++px){
+        int mx=px*kColumns/miniW,my=py*kRows/miniH;
+        Color c=seenAt(mx,my,false)?tileColor(mx,my):Color{8,10,9,255};
+        if(!seenAt(mx,my,true)){c.r/=2;c.g/=2;c.b/=2;}
+        fill(renderer,762+px,382+py,1,1,c);
+    }
+    auto miniDot=[&](float x,float y,Color c){
+        int px=std::clamp(int(x*miniW/kColumns),0,miniW-4);
+        int py=std::clamp(int(y*miniH/kRows),0,miniH-4);
+        fill(renderer,762+px,382+py,4,4,c);
+    };
+    for(const auto& u:units)if(u.hp>0)miniDot(u.x,u.y,{65,145,255,255});
+    for(const auto& e:enemies)if(e.hp>0&&seenAt(e.x,e.y,true))miniDot(e.x,e.y,{230,65,45,255});
+    miniDot(townX,townY,{65,145,255,255});
+    if(enemyTownHP>0&&seenAt(enemyTownX,enemyTownY,true))miniDot(enemyTownX,enemyTownY,{230,65,45,255});
     // Bottom command bar and touch targets.
     fill(renderer, 0, 500, kWidth, 40, {39, 43, 36, 255});
     fill(renderer, 22, 505, 150, 28, {104, 82, 48, 255});
@@ -1019,7 +1025,7 @@ extern "C" int SDL_main(int, char**) {
     auto tap=[&](int x,int y){
         if(commandBar(x,y))return;
         if(x>=756&&x<938&&y>=376&&y<488){
-            int tx=std::clamp((x-762)/5,0,kColumns-1),ty=std::clamp((y-382)/7,0,kRows-1);
+            int tx=std::clamp((x-762)*kColumns/170,0,kColumns-1),ty=std::clamp((y-382)*kRows/100,0,kRows-1);
             cameraX=std::clamp(-(tx-ty-8)*20,-440,300);
             cameraY=std::clamp(200-(tx+ty)*10,-320,180);
             return;
