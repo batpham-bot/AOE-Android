@@ -31,7 +31,9 @@ public final class MainActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (!getPreferences(MODE_PRIVATE).getBoolean(PREF_IMPORTED, false)) {
+            if (getPreferences(MODE_PRIVATE).getBoolean(PREF_IMPORTED, false) && hasArchives(new File(getFilesDir(), "game_data"))) {
+                nativeGameDataImported(new File(getFilesDir(), "game_data").getAbsolutePath());
+            } else {
                 new AlertDialog.Builder(this)
                     .setTitle("Import Age of Empires files")
                     .setMessage("Choose the folder containing your own Age of Empires installation (the folder containing data and data2, or its parent).")
@@ -71,7 +73,7 @@ public final class MainActivity extends SDLActivity {
                     destination, 0);
             final int count = copiedFiles;
             runOnUiThread(() -> {
-                if (ok && count > 0) {
+                if (ok && count > 0 && hasArchives(destination)) {
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
                     nativeGameDataImported(destination.getAbsolutePath());
                     Toast.makeText(this, "Imported " + count + " files. The app is loading a real game sprite.", Toast.LENGTH_LONG).show();
@@ -100,7 +102,7 @@ public final class MainActivity extends SDLActivity {
                 name = name.replace("/", "_").replace("\\", "_");
                 Uri childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    copyDirectory(treeUri, id, new File(target, name), depth + 1);
+                    if (!copyDirectory(treeUri, id, new File(target, name), depth + 1)) return false;
                 } else if (isGameFile(name)) {
                     File output = new File(target, name);
                     try (InputStream input = getContentResolver().openInputStream(childUri);
@@ -115,7 +117,8 @@ public final class MainActivity extends SDLActivity {
                         }
                         copiedFiles++;
                     } catch (Exception ignored) {
-                        // Ignore inaccessible files and continue importing the remaining data.
+                        output.delete();
+                        return false;
                     }
                 }
             }
@@ -123,6 +126,20 @@ public final class MainActivity extends SDLActivity {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static boolean hasArchives(File folder) {
+        File[] files = folder.listFiles();
+        if (files == null) return false;
+        boolean graphics = false, interfaceFile = false;
+        for (File f : files) {
+            if (f.isDirectory() && hasArchives(f)) return true;
+            if (f.isFile() && f.length() > 64) {
+                graphics |= f.getName().equalsIgnoreCase("graphics.drs");
+                interfaceFile |= f.getName().equalsIgnoreCase("interfac.drs");
+            }
+        }
+        return graphics && interfaceFile;
     }
 
     private static boolean isGameFile(String name) {
