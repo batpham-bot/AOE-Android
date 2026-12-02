@@ -2,6 +2,7 @@
 #include <array>
 #include "genie_resources.h"
 #include "pathfinding.h"
+#include "classic_scenario.h"
 #include <jni.h>
 #include <zlib.h>
 #include <cstring>
@@ -494,6 +495,30 @@ std::filesystem::path findGameFile(const std::filesystem::path& root, const std:
     std::sort(matches.begin(), matches.end(),
               [](const auto& a, const auto& b) { return a.string().size() < b.string().size(); });
     return matches.front();
+}
+
+struct OriginalScenario { std::filesystem::path path; unsigned width,height; };
+std::vector<OriginalScenario> originalScenarios;
+void scanOriginalScenarios(const std::filesystem::path& root) {
+    originalScenarios.clear();
+    std::error_code ec;
+    for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
+        if(ec){ec.clear();continue;}
+        if(!it->is_regular_file(ec))continue;
+        auto ext=it->path().extension().string();
+        std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
+        if(ext!=".scn"&&ext!=".scx")continue;
+        if(it->file_size(ec)>32u*1024u*1024u||ec)continue;
+        std::vector<uint8_t> bytes;
+        aoe::scenario::Map map;
+        if(readBinaryFile(it->path(),bytes)&&aoe::scenario::decode(bytes,map)){
+            originalScenarios.push_back({it->path(),map.width,map.height});
+            SDL_Log("Original scenario: %s (%u x %u)",it->path().filename().string().c_str(),map.width,map.height);
+        }else SDL_Log("Unsupported scenario: %s",it->path().filename().string().c_str());
+        if(originalScenarios.size()>=512)break;
+    }
+    std::sort(originalScenarios.begin(),originalScenarios.end(),[](const auto& a,const auto& b){return a.path<b.path;});
+    SDL_Log("Original scenarios available: %zu",originalScenarios.size());
 }
 
 struct DatGraphic { unsigned index; int slp; unsigned frames,angles; float seconds; std::string name; };
@@ -1042,7 +1067,7 @@ extern "C" int SDL_main(int, char**) {
                 g_importPending = false;
             }
         }
-        if (!importPath.empty()) loadImportedSprite(renderer, importPath);
+        if (!importPath.empty()) {loadImportedSprite(renderer, importPath);scanOriginalScenarios(importPath);}
 
         // Clear the complete drawable before drawing inside SDL's 16:9 logical
         // viewport. Without this, letterbox regions on taller displays can show
