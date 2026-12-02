@@ -93,6 +93,9 @@ std::vector<int> cargo(3,0);
 std::vector<int> cargoKind(3,-1);
 std::vector<bool> returning(3,false);
 constexpr int townX=3,townY=5;
+int townHP=300;
+int townRepairer=-1;
+float townRepairClock=0;
 int populationLimit=4;
 float training=0;
 bool trainingSoldier=false, trainingArcher=false, trainingCavalry=false, trainingSiege=false;
@@ -126,7 +129,9 @@ void enemyEconomy(float dt) {
         const Unit* target=nullptr;float best=1000;
         for(const auto& u:units) if(u.hp>0){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<best){best=d;target=&u;}}
         const HouseSite* house=nullptr;for(const auto& h:houses)if(h.hp>0){float d=std::hypot(h.x-e.x,h.y-e.y);if(d<best){best=d;house=&h;}}
-        if(house){if(best>1.2f)e.command(house->x,house->y);else{e.route.clear();e.next=0;}}
+        float td=std::hypot(e.x-townX,e.y-townY);
+        if(townHP>0&&td<best){if(td>1.2f)e.command(townX,townY);else{e.route.clear();e.next=0;}}
+        else if(house){if(best>1.2f)e.command(house->x,house->y);else{e.route.clear();e.next=0;}}
         else if(target && best>1.2f)e.command(int(std::lround(target->x)),int(std::lround(target->y)));
     }
 }
@@ -217,6 +222,7 @@ bool placeHouse(int x,int y) {
     return true;
 }
 void constructionTick(float dt) {
+    if(townRepairer>=0){auto& v=units[townRepairer];if(v.hp<=0||townHP>=300||townHP<=0||stock[0]<=0){townRepairer=-1;townRepairClock=0;}else if(v.next>=v.route.size()&&std::hypot(v.x-townX,v.y-townY)<0.1f){townRepairClock+=dt;if(townRepairClock>=1.f){townRepairClock-=1.f;--stock[0];townHP=std::min(300,townHP+10);}}}
     if(builder<0 || buildingSite<0)return;
     auto& u=units[builder]; auto& h=houses[buildingSite];
     if(u.hp<=0||h.hp<=0){builder=-1;buildingSite=-1;return;}
@@ -396,6 +402,7 @@ void commandTile(int x,int y) {
     }
     if(activeUnit>=0) {
         units[activeUnit].attackTarget=0;
+        if(activeUnit==townRepairer){townRepairer=-1;townRepairClock=0;}
         if(activeUnit==builder){builder=-1;buildingSite=-1;}
         if(!units[activeUnit].soldier)for(std::size_t j=0;j<houses.size();++j){
             auto& h=houses[j];if(h.hp>0&&h.x==x&&h.y==y&&(h.progress<1.f||h.hp<100)){
@@ -411,6 +418,7 @@ void commandTile(int x,int y) {
                 break;
             }
         }
+        if(x==townX&&y==townY&&townHP<300&&!units[activeUnit].soldier&&cargo[activeUnit]==0){townRepairer=activeUnit;townRepairClock=0;units[activeUnit].command(x,y);return;}
         if(acceptsDeposit(x,y,cargoKind[activeUnit])) returning[activeUnit]=true;
         units[activeUnit].command(x,y);
     }
@@ -728,6 +736,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         }
     }
     const int bx=480+cameraX+(townX-townY-8)*20, by=85+cameraY+(townX+townY)*10;
+    fill(renderer,bx-20,by-48,40,4,{90,40,40,255});fill(renderer,bx-20,by-48,40*townHP/300,4,{65,185,75,255});
     if(!drawAsset(renderer,7,bx,by,false)) {
     fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
     fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
@@ -1038,11 +1047,12 @@ extern "C" int SDL_main(int, char**) {
                     int target=-1;float best=1.3f;
                     for(std::size_t i=0;i<units.size();++i) if(units[i].hp>0){float d=std::hypot(units[i].x-e.x,units[i].y-e.y);if(d<=best){best=d;target=int(i);}}
                     HouseSite* house=nullptr;for(auto& h:houses)if(h.hp>0){float d=std::hypot(h.x-e.x,h.y-e.y);if(d<=best){best=d;house=&h;}}
-                    if(house){e.face(house->x,house->y);e.attackTime=0.7f;house->hp=std::max(0,house->hp-3);if(house->hp==0&&house->progress>=1.f)populationLimit=std::max(4,populationLimit-4);}
+                    if(townHP>0&&std::hypot(e.x-townX,e.y-townY)<=best){e.face(townX,townY);e.attackTime=0.7f;townHP=std::max(0,townHP-3);}
+                    else if(house){e.face(house->x,house->y);e.attackTime=0.7f;house->hp=std::max(0,house->hp-3);if(house->hp==0&&house->progress>=1.f)populationLimit=std::max(4,populationLimit-4);}
                     else if(target>=0){auto& u=units[target];e.face(u.x,u.y);e.attackTime=0.7f;u.hp=std::max(0,u.hp-std::max(1,3-(u.soldier?techLevel[1]:0)));if(!u.hp){u.selected=false;if(activeUnit==target)activeUnit=-1;}}
                 }
                 if(enemyTownHP==0)matchResult=1;
-                else if(livingPopulation()==0 && training<=0)matchResult=-1;
+                else if(townHP==0||(livingPopulation()==0 && training<=0))matchResult=-1;
                 enemies.erase(std::remove_if(enemies.begin(),enemies.end(),[](const Unit& e){return e.hp<=0;}),enemies.end());
             }
         }
