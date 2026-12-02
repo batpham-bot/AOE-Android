@@ -20,9 +20,10 @@ jobs:
           git clone https://github.com/Tapsa/genieutils.git "$RUNNER_TEMP/genie/genieutils"
           git -C "$RUNNER_TEMP/genie/genieutils" checkout 6c4a05ab307dd8137b08618bb8cf00596455f9ef
           # DAT parsing does not require the optional language-file reader.
+          sed -i 's/find_package(Iconv REQUIRED)/set(ICONV_FOUND FALSE)/' "$RUNNER_TEMP/genie/genieutils/CMakeLists.txt"
       - name: Compile exporter
         run: |
-          cmake -S "$RUNNER_TEMP/genie/genieutils" -B "$RUNNER_TEMP/genie/build" -DCMAKE_BUILD_TYPE=Release -DGUTILS_TOOLS=OFF -DGUTILS_TEST=OFF -DCMAKE_DISABLE_FIND_PACKAGE_Iconv=TRUE
+          cmake -S "$RUNNER_TEMP/genie/genieutils" -B "$RUNNER_TEMP/genie/build" -DCMAKE_BUILD_TYPE=Release -DGUTILS_TOOLS=OFF -DGUTILS_TEST=OFF
           cmake --build "$RUNNER_TEMP/genie/build" -j2
           c++ -std=c++17 -I"$RUNNER_TEMP/genie/genieutils/include" tools/aoe_unit_export.cpp -L"$RUNNER_TEMP/genie/build" -Wl,-rpath,"$RUNNER_TEMP/genie/build" -lgenieutils -o "$RUNNER_TEMP/aoe_unit_export"
       - name: Check argument validation
