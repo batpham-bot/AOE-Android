@@ -186,6 +186,9 @@ public final class MainActivity extends SDLActivity {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".drs") || lower.endsWith(".dat")
                 || lower.endsWith(".cpx") || lower.endsWith(".scn") || lower.endsWith(".scx")
-                || lower.endsWith(".ai") || lower.endsWith(".per") || lower.equals("sprites.txt");
+                || lower.endsWith(".ai") || lower.endsWith(".per")
+                || lower.endsWith(".wav") || lower.endsWith(".mid") || lower.endsWith(".midi")
+                || lower.endsWith(".mp3") || lower.endsWith(".ogg")
+                || lower.equals("sprites.txt");
     }
 }
