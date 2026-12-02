@@ -71,6 +71,10 @@ float training=0;
 bool trainingSoldier=false;
 bool barracks=false;
 int enemyHP=100;
+float enemyX=15, enemyY=8;
+int matchResult=0;
+int age=1;
+float ageTimer=0;
 float combatClock=0;
 std::vector<aoe::Cell> houses;
 bool placingHouse=false;
@@ -98,6 +102,8 @@ bool placeHouse(int x,int y) {
 }
 bool commandBar(int x,int y) {
     if(y<500 || y>=540) return false;
+    if(matchResult) return true;
+    if(x>=470&&x<620 && age<4 && ageTimer<=0 && stock[3]>=200*age) {stock[3]-=200*age; ageTimer=30;}
     if(x>=190&&x<262) trainVillager();
     if(x>=272&&x<344) placingHouse=!placingHouse;
     if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
@@ -110,6 +116,7 @@ bool commandBar(int x,int y) {
 void gatherTick(float dt) {
     for(std::size_t i=0;i<units.size();++i) {
         auto& u=units[i];
+        if(u.hp<=0) continue;
         int n=gatherTarget[i];
         if(returning[i]) {
             if(u.next<u.route.size() || std::abs(u.x-townX)+std::abs(u.y-townY)>0.1f) continue;
@@ -136,8 +143,10 @@ void gatherTick(float dt) {
     }
 }
 void commandTile(int x,int y) {
+    if(matchResult) return;
     if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
     for(std::size_t i=0;i<units.size();++i) {
+        if(units[i].hp<=0) continue;
         if(std::abs(units[i].x-x)<0.7f && std::abs(units[i].y-y)<0.7f) {
             for(auto& u:units) u.selected=false;
             activeUnit=static_cast<int>(i); units[i].selected=true; return;
@@ -369,7 +378,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
         fill(renderer,px-18,py-24,36,24,{100,95,80,255});
     }
     if(enemyHP>0) {
-        int px=480+(15-8-8)*20,py=85+(15+8)*10;
+        int px=int(480+(enemyX-enemyY-8)*20),py=int(85+(enemyX+enemyY)*10);
         fill(renderer,px-8,py-24,16,24,{190,45,40,255});
         fill(renderer,px-15,py-30,enemyHP*30/100,4,{210,80,60,255});
     }
@@ -385,6 +394,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
         fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
     }
     for(const auto& unit:units) {
+    if(unit.hp<=0) continue;
     const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
     const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
     if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
@@ -405,6 +415,9 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
         int width=std::min(110,stock[i]);
         fill(renderer,195+i*140,39,width,5,{188,157,91,255});
     }
+    fill(renderer,470,505,150,28,{70,79,58,255});
+    fill(renderer,480,512,age*25,10,{188,157,91,255});
+    if(matchResult) fill(renderer,350,65,260,14,matchResult>0?Color{40,170,80,255}:Color{190,50,40,255});
     // Small activity indicator: changes when the user taps the map.
     const int barWidth = std::min(160, std::max(0, taps) * 8);
     fill(renderer, 770, 24, barWidth, 16, {188, 157, 91, 255});
@@ -504,14 +517,37 @@ extern "C" int SDL_main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
-        for(auto& unit:units) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
-        gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
-        tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
-        combatClock+=std::min(0.1f,(now-lastTick)/1000.0f);
-        if(combatClock>=1.0f) {
-            combatClock-=1.0f;
-            for(auto& u:units) if(u.soldier && std::abs(u.x-15)+std::abs(u.y-8)<=1.0f)
-                enemyHP=std::max(0,enemyHP-5);
+        for(auto& unit:units) if(unit.hp>0 && !matchResult) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
+        if(!matchResult) gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
+        if(!matchResult) tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
+        const float dt=std::min(0.1f,(now-lastTick)/1000.0f);
+        if(!matchResult) {
+            if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
+            int nearest=-1; float distance=1000;
+            for(std::size_t i=0;i<units.size();++i) {
+                auto& u=units[i];
+                if(u.hp<=0) continue;
+                float d=std::hypot(u.x-enemyX,u.y-enemyY);
+                if(d<distance){distance=d;nearest=int(i);}
+            }
+            if(nearest<0) matchResult=-1;
+            else if(enemyHP>0 && distance<6 && distance>0.8f) {
+                auto& u=units[nearest];
+                float step=std::min(distance-0.8f,dt*0.8f);
+                float nx=enemyX+(u.x-enemyX)*step/distance,ny=enemyY+(u.y-enemyY)*step/distance;
+                if(!((nx>21&&ny<5)||(nx>24&&ny<9))) {enemyX=nx;enemyY=ny;}
+            }
+            combatClock+=dt;
+            if(combatClock>=1.0f) {
+                combatClock-=1.0f;
+                for(auto& u:units) if(u.hp>0 && u.soldier && std::hypot(u.x-enemyX,u.y-enemyY)<=1.3f)
+                    enemyHP=std::max(0,enemyHP-5);
+                if(enemyHP==0) matchResult=1;
+                else if(nearest>=0 && distance<=1.3f) {
+                    auto& u=units[nearest]; u.hp=std::max(0,u.hp-3);
+                    if(u.hp==0){u.selected=false;if(activeUnit==nearest)activeUnit=-1;}
+                }
+            }
         }
         lastTick=now;
         drawScene(renderer, selectedX, selectedY, taps);
