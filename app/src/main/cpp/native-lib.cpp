@@ -36,8 +36,8 @@ constexpr int kHeight = 540;
 constexpr int kTile = 30;
 constexpr int kMapX = 30;
 constexpr int kMapY = 90;
-constexpr int kColumns = 30;
-constexpr int kRows = 13;
+int kColumns = 30;
+int kRows = 13;
 int cameraX=0,cameraY=0;
 float zoom=1.f;
 void changeZoom(float factor){zoom=std::clamp(zoom*factor,0.75f,1.75f);}
@@ -757,16 +757,19 @@ void drawMapBrowser(SDL_Renderer* r){
     }else hudText(r,30,130,"MAP DECODE FAILED");
     hudText(r,30,505,"PREVIOUS",3);hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);hudText(r,800,505,"NEXT",3);
 }
-std::array<bool,kColumns*kRows> explored{},visible{};
+std::vector<uint8_t> explored(kColumns*kRows,0),visible(kColumns*kRows,0);
 bool seenAt(float x,float y,bool current){
     int tx=int(std::lround(x)),ty=int(std::lround(y));
     if(tx<0||ty<0||tx>=kColumns||ty>=kRows)return false;
     return (current?visible:explored)[ty*kColumns+tx];
 }
 void updateVision(){
-    visible.fill(false);
+    const auto cells=static_cast<size_t>(kColumns)*kRows;
+    if(explored.size()!=cells)explored.assign(cells,0);
+    visible.assign(cells,0);
     auto reveal=[](float x,float y,int radius){
-        for(int ty=0;ty<kRows;++ty)for(int tx=0;tx<kColumns;++tx)
+        for(int ty=std::max(0,int(std::floor(y))-radius);ty<std::min(kRows,int(std::ceil(y))+radius+1);++ty)
+            for(int tx=std::max(0,int(std::floor(x))-radius);tx<std::min(kColumns,int(std::ceil(x))+radius+1);++tx)
             if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius){
                 visible[ty*kColumns+tx]=true;explored[ty*kColumns+tx]=true;
             }
