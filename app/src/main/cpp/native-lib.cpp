@@ -140,6 +140,16 @@ void chaseTargets(float dt){
 int matchResult=0;
 int age=1;
 float ageTimer=0;
+std::array<int,3> techLevel{};
+int researchKind=-1;
+float researchTimer=0;
+void startResearch(int kind){
+    if(researchKind>=0||age<2||techLevel[kind]>=age-1)return;
+    int level=techLevel[kind]+1,food=60*level,gold=kind==2?0:40*level,wood=kind==2?50*level:0;
+    if(stock[3]<food||stock[1]<gold||stock[0]<wood)return;
+    stock[3]-=food;stock[1]-=gold;stock[0]-=wood;researchKind=kind;researchTimer=20.f+5.f*level;
+}
+void tickResearch(float dt){if(researchKind<0)return;researchTimer-=dt;if(researchTimer<=0){++techLevel[researchKind];researchKind=-1;researchTimer=0;}}
 float combatClock=0;
 struct HouseSite { int x,y; float progress; };
 std::vector<HouseSite> houses;
@@ -252,6 +262,7 @@ void routeDeposit(Unit& u,int kind){
 }
 bool commandBar(int x,int y) {
     if(matchResult)return true;
+    if(y>=65&&y<81&&x>=22&&x<382){startResearch((x-22)/120);return true;}
     if(y>=42&&y<64&&x>=480&&x<720){
         if(x<590){
             if(age>=2&&barracks&&!stable&&stock[0]>=150&&!structureBlocked(5,8)){
@@ -316,7 +327,7 @@ void gatherTick(float dt) {
         if(cargo[i]>0 && cargoKind[i]!=node.kind) {
             returning[i]=true; routeDeposit(u,cargoKind[i]); continue;
         }
-        gatherTime[i]+=dt;
+        gatherTime[i]+=dt*(1.f+0.15f*techLevel[2]);
         if(gatherTime[i]>=1.0f && node.remaining>0) {
             gatherTime[i]-=1.0f; --node.remaining; ++cargo[i]; cargoKind[i]=node.kind;
         }
@@ -799,6 +810,12 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     hudText(renderer,256,49,"RANGE 150",1);hudText(renderer,366,49,"ARCHER 40W 20F",1);
     fill(renderer,480,42,110,22,{70,79,58,255});fill(renderer,590,42,130,22,{70,79,58,255});
     hudText(renderer,486,49,"STABLE 150",1);hudText(renderer,596,49,"CAV 70F 80G",1);
+    const char* techNames[]={"ATTACK","ARMOR","GATHER"};
+    for(int i=0;i<3;++i){
+        fill(renderer,22+i*120,65,118,16,researchKind==i?Color{150,125,60,255}:Color{70,79,58,255});
+        hudText(renderer,27+i*120,70,std::string(techNames[i])+" "+std::to_string(techLevel[i]),1);
+    }
+    if(researchKind>=0)hudText(renderer,390,70,"RESEARCH "+std::to_string(int(std::ceil(researchTimer))),1);
     hudText(renderer,196,514,"VILLAGER",1);
     hudText(renderer,280,514,"HOUSE");
     hudText(renderer,360,514,"BARRACKS",1);
@@ -970,6 +987,7 @@ extern "C" int SDL_main(int, char**) {
         if(!matchResult) tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
         const float dt=std::min(0.1f,(now-lastTick)/1000.0f);
         if(!matchResult) {
+            tickResearch(dt);
             if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
             constructionTick(dt);
             enemyEconomy(dt);
@@ -982,13 +1000,13 @@ extern "C" int SDL_main(int, char**) {
                 for(auto& u:units) if(u.hp>0 && u.soldier) {
                     Unit* target=nullptr;float best=u.range();
                     for(auto& e:enemies) if(e.hp>0 && (u.attackTarget==0 || u.attackTarget==e.enemyId)){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<=best){best=d;target=&e;}}
-                    if(target){u.face(target->x,target->y);u.attackTime=0.7f;target->hp=std::max(0,target->hp-u.damage());}
-                    else if(u.attackTarget<=0 && std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=u.range()){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-u.damage());}
+                    if(target){u.face(target->x,target->y);u.attackTime=0.7f;target->hp=std::max(0,target->hp-u.damage()-techLevel[0]);}
+                    else if(u.attackTarget<=0 && std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=u.range()){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-u.damage()-techLevel[0]);}
                 }
                 for(auto& e:enemies) if(e.hp>0) {
                     int target=-1;float best=1.3f;
                     for(std::size_t i=0;i<units.size();++i) if(units[i].hp>0){float d=std::hypot(units[i].x-e.x,units[i].y-e.y);if(d<=best){best=d;target=int(i);}}
-                    if(target>=0){auto& u=units[target];e.face(u.x,u.y);e.attackTime=0.7f;u.hp=std::max(0,u.hp-3);if(!u.hp){u.selected=false;if(activeUnit==target)activeUnit=-1;}}
+                    if(target>=0){auto& u=units[target];e.face(u.x,u.y);e.attackTime=0.7f;u.hp=std::max(0,u.hp-std::max(1,3-(u.soldier?techLevel[1]:0)));if(!u.hp){u.selected=false;if(activeUnit==target)activeUnit=-1;}}
                 }
                 if(enemyTownHP==0)matchResult=1;
                 else if(livingPopulation()==0 && training<=0)matchResult=-1;
