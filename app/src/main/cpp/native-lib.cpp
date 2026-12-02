@@ -41,7 +41,8 @@ int kRows = 13;
 int cameraX=0,cameraY=0;
 float zoom=1.f;
 void changeZoom(float factor){zoom=std::clamp(zoom*factor,0.75f,1.75f);}
-void panCamera(int dx,int dy){cameraX=std::clamp(cameraX+dx,-440,300);cameraY=std::clamp(cameraY+dy,-320,180);}
+void clampCamera(){cameraX=std::clamp(cameraX,std::min(-440,-(kColumns-9)*20),std::max(300,(kRows+7)*20));cameraY=std::clamp(cameraY,std::min(-320,200-(kColumns+kRows-2)*10),200);}
+void panCamera(int dx,int dy){cameraX+=dx;cameraY+=dy;clampCamera();}
 
 bool structureBlocked(int x,int y);
 struct Unit {
@@ -802,6 +803,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         for (int x = 0; x < kColumns; ++x) {
             int px = 480+cameraX+ (x-y-8)*20;
             int py = 85+cameraY+ (x+y)*10;
+            if(px < -64 || px > kWidth+64 || py < -64 || py > kHeight+64)continue;
             Color c = seenAt(x,y,false)?tileColor(x,y):Color{8,10,9,255};
             SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);
             for(int dy=-10;dy<=10;++dy) {
@@ -1026,8 +1028,9 @@ extern "C" int SDL_main(int, char**) {
         if(commandBar(x,y))return;
         if(x>=756&&x<938&&y>=376&&y<488){
             int tx=std::clamp((x-762)*kColumns/170,0,kColumns-1),ty=std::clamp((y-382)*kRows/100,0,kRows-1);
-            cameraX=std::clamp(-(tx-ty-8)*20,-440,300);
-            cameraY=std::clamp(200-(tx+ty)*10,-320,180);
+            cameraX=-(tx-ty-8)*20;
+            cameraY=200-(tx+ty)*10;
+            clampCamera();
             return;
         }
         if(x<22||x>=938||y<82||y>=488)return;
