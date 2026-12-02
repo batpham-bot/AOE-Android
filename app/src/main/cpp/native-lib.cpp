@@ -42,6 +42,7 @@ float zoom=1.f;
 void changeZoom(float factor){zoom=std::clamp(zoom*factor,0.75f,1.75f);}
 void panCamera(int dx,int dy){cameraX=std::clamp(cameraX+dx,-440,300);cameraY=std::clamp(cameraY+dy,-320,180);}
 
+bool structureBlocked(int x,int y);
 struct Unit {
     float x=5, y=5;
     bool soldier=false;
@@ -57,7 +58,11 @@ struct Unit {
     void command(int tx,int ty) {
         std::vector<std::uint8_t> blocked(kColumns*kRows);
         for(int y=0;y<kRows;++y) for(int x=0;x<kColumns;++x)
-            blocked[y*kColumns+x]=(x>21&&y<5)||(x>24&&y<9);
+            blocked[y*kColumns+x]=(x>21&&y<5)||(x>24&&y<9)||structureBlocked(x,y);
+        int sx=int(std::lround(x)),sy=int(std::lround(y));
+        if(sx>=0&&sx<kColumns&&sy>=0&&sy<kRows)blocked[sy*kColumns+sx]=0;
+        // Allow explicit interaction destinations; intermediate structures remain blocked.
+        if(tx>=0&&tx<kColumns&&ty>=0&&ty<kRows&&structureBlocked(tx,ty))blocked[ty*kColumns+tx]=0;
         route=aoe::findPath(kColumns,kRows,blocked,{int(std::lround(x)),int(std::lround(y))},{tx,ty});
         next=0;
     }
@@ -134,6 +139,25 @@ float ageTimer=0;
 float combatClock=0;
 struct HouseSite { int x,y; float progress; };
 std::vector<HouseSite> houses;
+bool structureBlocked(int x,int y){
+    if((x==townX&&y==townY)||(enemyTownHP>0&&x==enemyTownX&&y==enemyTownY)||(barracks&&x==2&&y==7))return true;
+    for(const auto& h:houses)if(h.x==x&&h.y==y&&h.progress>=1.f)return true;
+    return false;
+}
+void separateIdleUnits(float dt){
+    // Soft separation only for idle soldiers; workers need exact interaction coordinates.
+    for(std::size_t i=0;i<units.size();++i)for(std::size_t j=i+1;j<units.size();++j){
+        auto& a=units[i];auto& b=units[j];
+        if(a.hp<=0||b.hp<=0||!a.soldier||!b.soldier||a.attackTarget||b.attackTarget||a.next<a.route.size()||b.next<b.route.size())continue;
+        float dx=b.x-a.x,dy=b.y-a.y,d=std::hypot(dx,dy);
+        if(d>=0.65f)continue;
+        if(d<0.001f){dx=1;dy=0;d=1;}else{dx/=d;dy/=d;}
+        float step=std::min(0.65f,dt*0.7f);
+        auto shift=[&](Unit& u,float sign){float x=u.x+sign*dx*step,y=u.y+sign*dy*step;int tx=int(std::lround(x)),ty=int(std::lround(y));
+            if(x>=0&&y>=0&&x<=kColumns-1&&y<=kRows-1&&!structureBlocked(tx,ty)&&!((tx>21&&ty<5)||(tx>24&&ty<9))){u.x=x;u.y=y;}};
+        shift(a,-1);shift(b,1);
+    }
+}
 int builder=-1, buildingSite=-1;
 bool placingHouse=false;
 void trainVillager() {
@@ -849,6 +873,7 @@ extern "C" int SDL_main(int, char**) {
             constructionTick(dt);
             enemyEconomy(dt);
             chaseTargets(dt);
+            separateIdleUnits(dt);
             for(auto& e:enemies) if(e.hp>0)e.tick(dt*0.65f);
             combatClock+=dt;
             if(combatClock>=1.0f) {
