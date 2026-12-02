@@ -20,6 +20,9 @@ namespace {
 std::mutex g_importMutex;
 std::string g_pendingImportPath;
 bool g_importPending = false;
+struct SpriteFrame { SDL_Texture* texture; int w,h,hx,hy; };
+std::array<std::vector<SpriteFrame>,8> spriteSets;
+void clearSprites(){for(auto& set:spriteSets){for(auto& f:set)SDL_DestroyTexture(f.texture);set.clear();}}
 SDL_Texture* g_importedSprite = nullptr;
 std::array<SDL_Texture*,4> g_terrain{};
 int g_spriteWidth = 0, g_spriteHeight = 0;
@@ -310,50 +313,37 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
             g_terrain[i]=tex;
         }
     }
-    if (!aoe::genie::findDrsResource(
-            {graphicsBytes.data(), graphicsBytes.size()}, "pls", 177,
-            spriteResource, &error)) {
-        SDL_Log("AOE sample SLP lookup failed: %s", error.c_str());
-        return false;
+    // Optional private asset mapping: eight roles, one SLP ID per line.
+    // Villager idle/walk, soldier idle/walk, enemy idle/walk, house, town.
+    clearSprites();
+    std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
+    for(auto& set:spriteSets) {
+        unsigned id=0;
+        if(!(mapping>>id)) break;
+        aoe::genie::ByteView slp;
+        if(!id || !aoe::genie::findDrsResource({graphicsBytes.data(),graphicsBytes.size()},"pls",id,slp,&error)) continue;
+        for(unsigned i=0;i<32;++i) {
+            aoe::genie::SlpFrame f;
+            if(!aoe::genie::decodeSlpFrame(slp,i,(&set==&spriteSets[4]||&set==&spriteSets[5])?2:1,palette,paletteSize,f,&error)) break;
+            if(f.width>512||f.height>512) break;
+            SDL_Surface* surf=SDL_CreateRGBSurfaceWithFormatFrom(f.rgba.data(),f.width,f.height,32,f.width*4,SDL_PIXELFORMAT_RGBA32);
+            if(!surf)break;
+            SDL_Texture* tex=SDL_CreateTextureFromSurface(renderer,surf);
+            SDL_FreeSurface(surf);
+            if(!tex)break;
+            SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);
+            set.push_back({tex,int(f.width),int(f.height),f.hotspotX,f.hotspotY});
+        }
     }
-    aoe::genie::SlpFrame frame;
-    if (!aoe::genie::decodeSlpFrame(spriteResource, 0, 1, palette, paletteSize, frame, &error)) {
-        SDL_Log("AOE SLP decode failed: %s", error.c_str());
-        return false;
-    }
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(
-        frame.rgba.data(), static_cast<int>(frame.width), static_cast<int>(frame.height),
-        32, static_cast<int>(frame.width * 4), SDL_PIXELFORMAT_RGBA32);
-    if (!surface) {
-        SDL_Log("AOE sprite surface failed: %s", SDL_GetError());
-        return false;
-    }
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-    SDL_FreeSurface(surface);
-    if (!texture) {
-        SDL_Log("AOE sprite texture failed: %s", SDL_GetError());
-        return false;
-    }
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
-    g_importedSprite = texture;
-    g_spriteWidth = static_cast<int>(frame.width);
-    g_spriteHeight = static_cast<int>(frame.height);
-    g_spriteHotspotX = frame.hotspotX;
-    g_spriteHotspotY = frame.hotspotY;
-    SDL_Log("AOE imported sprite 177 decoded: %dx%d hotspot %d,%d",
-            g_spriteWidth, g_spriteHeight, g_spriteHotspotX, g_spriteHotspotY);
     return true;
 }
-
-void drawImportedSprite(SDL_Renderer* renderer) {
-    if (!g_importedSprite || g_spriteWidth <= 0 || g_spriteHeight <= 0) return;
-    const float scale = std::min(3.0f, std::min(250.0f / g_spriteWidth, 250.0f / g_spriteHeight));
-    const int w = std::max(1, static_cast<int>(g_spriteWidth * scale));
-    const int h = std::max(1, static_cast<int>(g_spriteHeight * scale));
-    SDL_Rect dst{480 - static_cast<int>(g_spriteHotspotX * scale) - w / 2,
-                 285 - static_cast<int>(g_spriteHotspotY * scale) - h / 2, w, h};
-    SDL_RenderCopy(renderer, g_importedSprite, nullptr, &dst);
+bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate) {
+    auto& frames=spriteSets[role];
+    if(frames.empty())return false;
+    auto& f=frames[animate?(SDL_GetTicks()/120)%frames.size():0];
+    SDL_Rect dst{x-f.hx,y-f.hy,f.w,f.h};
+    SDL_RenderCopy(renderer,f.texture,nullptr,&dst);
+    return true;
 }
 
 void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
@@ -395,9 +385,10 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
         }
     }
     const int bx=480+(townX-townY-8)*20, by=85+(townX+townY)*10;
+    if(!drawAsset(renderer,7,bx,by,false)) {
     fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
     fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
-    fill(renderer,bx-4,by-13,8,13,{54,42,30,255});
+    fill(renderer,bx-4,by-13,8,13,{54,42,30,255}); }
     if(barracks) {
         int px=480+(2-7-8)*20,py=85+(2+7)*10;
         fill(renderer,px-18,py-24,36,24,{100,95,80,255});
@@ -411,13 +402,14 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     }
     for(const auto& e:enemies) if(e.hp>0) {
         int px=int(480+(e.x-e.y-8)*20),py=int(85+(e.x+e.y)*10);
-        fill(renderer,px-5,py-22,10,22,{190,45,40,255});
+        if(!drawAsset(renderer,e.next<e.route.size()?5:4,px,py,e.next<e.route.size())) fill(renderer,px-5,py-22,10,22,{190,45,40,255});
         fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
     }
     for(auto h:houses) {
         int px=480+(h.x-h.y-8)*20,py=85+(h.x+h.y)*10;
+        if(!drawAsset(renderer,6,px,py,false)) {
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
-        fill(renderer,px-12,py-20,24,6,{96,62,37,255});
+        fill(renderer,px-12,py-20,24,6,{96,62,37,255}); }
     }
     const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
     for(const auto& n:nodes) {
@@ -430,8 +422,10 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
     const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
     if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
+    bool moving=unit.next<unit.route.size();
+    if(!drawAsset(renderer,(unit.soldier?2:0)+(moving?1:0),ux,uy,moving)) {
     fill(renderer,ux-5,uy-20,10,18,unit.soldier?Color{110,115,140,255}:Color{42,105,230,255});
-    fill(renderer,ux-4,uy-26,8,7,{218,183,137,255});
+    fill(renderer,ux-4,uy-26,8,7,{218,183,137,255}); }
     }
     SDL_RenderSetClipRect(renderer,nullptr);
 
@@ -586,6 +580,7 @@ extern "C" int SDL_main(int, char**) {
     if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
     for(auto& tex:g_terrain) { if(tex) SDL_DestroyTexture(tex); tex=nullptr; }
     g_importedSprite=nullptr;
+    clearSprites();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
