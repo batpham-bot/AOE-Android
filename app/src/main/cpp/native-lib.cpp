@@ -70,6 +70,7 @@ struct Unit {
 std::vector<Unit> units(3);
 struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
 int activeUnit=-1;
+bool groupSelect=false;
 struct ResourceNode { int x,y,kind,remaining; };
 std::array<ResourceNode,4> nodes{{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}}};
 std::array<int,4> stock{{100,0,0,100}};
@@ -158,6 +159,10 @@ bool commandBar(int x,int y) {
     if(y<500 || y>=540) return false;
     if(matchResult) return true;
     if(x>=470&&x<620 && age<4 && ageTimer<=0 && stock[3]>=200*age) {stock[3]-=200*age; ageTimer=30;}
+    if(x>=22&&x<172){
+        groupSelect=!groupSelect;activeUnit=-1;
+        for(std::size_t i=0;i<units.size();++i){units[i].selected=groupSelect && units[i].hp>0 && units[i].soldier;if(units[i].selected && activeUnit<0)activeUnit=int(i);}
+    }
     if(x>=190&&x<262) trainVillager();
     if(x>=272&&x<344) placingHouse=!placingHouse;
     if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
@@ -202,9 +207,18 @@ void commandTile(int x,int y) {
     for(std::size_t i=0;i<units.size();++i) {
         if(units[i].hp<=0) continue;
         if(std::abs(units[i].x-x)<0.7f && std::abs(units[i].y-y)<0.7f) {
+            groupSelect=false;
             for(auto& u:units) u.selected=false;
             activeUnit=static_cast<int>(i); units[i].selected=true; return;
         }
+    }
+    if(groupSelect){
+        int slot=0;
+        for(auto& u:units)if(u.selected && u.hp>0 && u.soldier){
+            int tx=std::clamp(x+slot%3-1,0,kColumns-1),ty=std::clamp(y+slot/3,0,kRows-1);
+            u.command(tx,ty);if(u.route.empty())u.command(x,y);++slot;
+        }
+        return;
     }
     if(activeUnit>=0) {
         if(activeUnit==builder){builder=-1;buildingSite=-1;}
@@ -564,6 +578,14 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     }
     SDL_RenderSetClipRect(renderer,nullptr);
 
+    // Minimap uses grid coordinates, independent of the isometric camera.
+    fill(renderer,756,376,182,112,{28,31,25,255});
+    for(int my=0;my<kRows;++my)for(int mx=0;mx<kColumns;++mx)
+        fill(renderer,762+mx*5,382+my*7,5,7,tileColor(mx,my));
+    for(const auto& u:units)if(u.hp>0)fill(renderer,762+int(u.x*5),382+int(u.y*7),4,4,{65,145,255,255});
+    for(const auto& e:enemies)if(e.hp>0)fill(renderer,762+int(e.x*5),382+int(e.y*7),4,4,{230,65,45,255});
+    fill(renderer,762+townX*5,382+townY*7,6,6,{65,145,255,255});
+    if(enemyTownHP>0)fill(renderer,762+enemyTownX*5,382+enemyTownY*7,6,6,{230,65,45,255});
     // Bottom command bar and touch targets.
     fill(renderer, 0, 500, kWidth, 40, {39, 43, 36, 255});
     fill(renderer, 22, 505, 150, 28, {104, 82, 48, 255});
@@ -588,7 +610,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     hudText(renderer,360,514,"BARRACKS",1);
     hudText(renderer,488,520,"NEXT AGE",1);
     hudText(renderer,778,514,"SOLDIER");
-    hudText(renderer,28,514,placingHouse?"PLACE HOUSE":(builder>=0?"BUILDING":"SELECT UNIT"),1);
+    hudText(renderer,28,514,placingHouse?"PLACE HOUSE":(groupSelect?"ARMY SELECTED":"SELECT ARMY"),1);
     if(training>0)hudText(renderer,650,514,"TRAIN "+std::to_string(int(std::ceil(training))),1);
     if(matchResult)hudText(renderer,400,67,matchResult>0?"VICTORY":"DEFEAT",1);
 }
@@ -642,6 +664,12 @@ extern "C" int SDL_main(int, char**) {
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
         if(commandBar(x,y))return;
+        if(x>=756&&x<938&&y>=376&&y<488){
+            int tx=std::clamp((x-762)/5,0,kColumns-1),ty=std::clamp((y-382)/7,0,kRows-1);
+            cameraX=std::clamp(-(tx-ty-8)*20,-440,300);
+            cameraY=std::clamp(200-(tx+ty)*10,-320,180);
+            return;
+        }
         if(x<22||x>=938||y<82||y>=488)return;
         const double a=(x-480-cameraX)/20.0+8;
         const double b=(y-85-cameraY)/10.0;
