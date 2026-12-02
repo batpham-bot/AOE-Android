@@ -499,8 +499,12 @@ std::filesystem::path findGameFile(const std::filesystem::path& root, const std:
 
 struct OriginalScenario { std::filesystem::path path; unsigned width,height; };
 std::vector<OriginalScenario> originalScenarios;
+bool mapBrowser=false;
+size_t mapIndex=0;
+aoe::scenario::Map previewMap;
+void loadPreview(){previewMap={};if(mapIndex>=originalScenarios.size())return;std::vector<uint8_t> bytes;if(readBinaryFile(originalScenarios[mapIndex].path,bytes))aoe::scenario::decode(bytes,previewMap);}
 void scanOriginalScenarios(const std::filesystem::path& root) {
-    originalScenarios.clear();
+    originalScenarios.clear();mapIndex=0;previewMap={};
     std::error_code ec;
     for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
         if(ec){ec.clear();continue;}
@@ -716,6 +720,26 @@ void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
         if(p){unsigned bits=glyphs[p-alphabet];for(int j=0;j<15;++j)if(bits&(1u<<(14-j)))fill(r,x+(j%3)*scale,y+(j/3)*scale,scale,scale,{240,225,190,255});}
         x+=4*scale;
     }
+}
+void drawMapBrowser(SDL_Renderer* r){
+    fill(r,0,0,960,540,{24,29,27,255});
+    hudText(r,30,22,"ORIGINAL MAP PREVIEW",3);
+    hudText(r,820,22,"CLOSE",3);
+    if(originalScenarios.empty()){hudText(r,30,100,"NO SUPPORTED MAPS");return;}
+    auto name=originalScenarios[mapIndex].path.filename().string();
+    std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(std::toupper(c));});
+    hudText(r,30,65,name.substr(0,100));
+    hudText(r,30,90,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
+    if(previewMap.width&&previewMap.height){
+        const auto& m=previewMap;
+        for(unsigned y=0;y<m.height;++y)for(unsigned x=0;x<m.width;++x){
+            unsigned t=m.tiles[3*(y*m.width+x)],e=m.tiles[3*(y*m.width+x)+1];
+            int l=300+int(x*360/m.width),top=120+int(y*360/m.height);
+            int w=300+int((x+1)*360/m.width)-l,h=120+int((y+1)*360/m.height)-top;
+            fill(r,l,top,w,h,{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
+        }
+    }
+    hudText(r,30,505,"PREVIOUS",3);hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);hudText(r,800,505,"NEXT",3);
 }
 std::array<bool,kColumns*kRows> explored{},visible{};
 bool seenAt(float x,float y,bool current){
@@ -990,11 +1014,17 @@ extern "C" int SDL_main(int, char**) {
     };
     auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
     auto motion=[&](int x,int y){
-        if(!pointerDown||downY<82||downY>=488)return;
+        if(mapBrowser||!pointerDown||downY<82||downY>=488)return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
         if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
     auto release=[&](int x,int y){
+        if(pointerDown && mapBrowser){
+            if(y<55&&x>780)mapBrowser=false;
+            else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
+            pointerDown=dragging=false;return;
+        }
+        if(pointerDown && downY<17 && y<17 && x>760){mapBrowser=true;loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
             if(dragging && boxSelect){
@@ -1114,7 +1144,7 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        drawScene(renderer, world, selectedX, selectedY, taps);
+        if(mapBrowser)drawMapBrowser(renderer);else {drawScene(renderer, world, selectedX, selectedY, taps);hudText(renderer,770,2,"MAPS",2);}
         if(pointerDown&&dragging&&boxSelect){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{22,82,916,406};SDL_RenderSetClipRect(renderer,&clip);
