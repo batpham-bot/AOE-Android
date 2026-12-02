@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <cctype>
+#include <cmath>
 
 #include <algorithm>
 #include <cstdint>
@@ -164,34 +165,28 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     fill(renderer, 470, 17, 125, 30, {63, 74, 56, 255});
     fill(renderer, 760, 17, 178, 30, {63, 74, 56, 255});
 
-    // Terrain board.
+    // Isometric diagnostic map. Original terrain textures are not yet mapped.
     fill(renderer, 22, 82, 916, 406, {15, 19, 17, 255});
+    SDL_Rect viewport{22,82,916,406};
+    SDL_RenderSetClipRect(renderer, &viewport);
     for (int y = 0; y < kRows; ++y) {
         for (int x = 0; x < kColumns; ++x) {
-            const int px = kMapX + x * kTile;
-            const int py = kMapY + y * kTile;
-            fill(renderer, px, py, kTile - 1, kTile - 1, tileColor(x, y));
-
-            // A few small tree-like silhouettes as temporary map markers.
-            const std::uint32_t hash = static_cast<std::uint32_t>(
-                (x * 73856093u) ^ (y * 19349663u));
-            if (hash % 29u == 0u) {
-                fill(renderer, px + 9, py + 8, 12, 12, {42, 66, 38, 255});
-                fill(renderer, px + 13, py + 18, 4, 8, {89, 65, 42, 255});
+            int px = 480 + (x-y-8)*20;
+            int py = 85 + (x+y)*10;
+            Color c = tileColor(x,y);
+            SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);
+            for(int dy=-10;dy<=10;++dy) {
+                int half=20-2*std::abs(dy);
+                SDL_RenderDrawLine(renderer,px-half,py+dy,px+half,py+dy);
+            }
+            if(x==selectedX && y==selectedY) {
+                SDL_SetRenderDrawColor(renderer,245,220,139,255);
+                SDL_Point outline[]={{px,py-10},{px+20,py},{px,py+10},{px-20,py},{px,py-10}};
+                SDL_RenderDrawLines(renderer,outline,5);
             }
         }
     }
-
-    // Selection highlight.
-    if (selectedX >= 0 && selectedY >= 0) {
-        SDL_Rect selection{kMapX + selectedX * kTile, kMapY + selectedY * kTile,
-                           kTile - 1, kTile - 1};
-        SDL_SetRenderDrawColor(renderer, 245, 220, 139, 255);
-        SDL_RenderDrawRect(renderer, &selection);
-        SDL_Rect inner{selection.x + 2, selection.y + 2,
-                       selection.w - 4, selection.h - 4};
-        SDL_RenderDrawRect(renderer, &inner);
-    }
+    SDL_RenderSetClipRect(renderer,nullptr);
 
     // Bottom command bar and touch targets.
     fill(renderer, 0, 500, kWidth, 40, {39, 43, 36, 255});
@@ -257,20 +252,26 @@ extern "C" int SDL_main(int, char**) {
             } else if (event.type == SDL_FINGERDOWN) {
                 const int x = static_cast<int>(event.tfinger.x * kWidth);
                 const int y = static_cast<int>(event.tfinger.y * kHeight);
-                if (x >= kMapX && x < kMapX + kColumns * kTile &&
-                    y >= kMapY && y < kMapY + kRows * kTile) {
-                    selectedX = (x - kMapX) / kTile;
-                    selectedY = (y - kMapY) / kTile;
-                    ++taps;
+                if (x >= 22 && x < 938 && y >= 82 && y < 488) {
+                    const double a = (x-480)/20.0+8;
+                    const double b = (y-85)/10.0;
+                    int tx = static_cast<int>(std::lround((a+b)/2));
+                    int ty = static_cast<int>(std::lround((b-a)/2));
+                    if(tx>=0 && tx<kColumns && ty>=0 && ty<kRows) {
+                        selectedX=tx; selectedY=ty; ++taps;
+                    }
                 }
-            } else if (event.type == SDL_MOUSEBUTTONDOWN) {
+            } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.which != SDL_TOUCH_MOUSEID) {
                 const int x = event.button.x;
                 const int y = event.button.y;
-                if (x >= kMapX && x < kMapX + kColumns * kTile &&
-                    y >= kMapY && y < kMapY + kRows * kTile) {
-                    selectedX = (x - kMapX) / kTile;
-                    selectedY = (y - kMapY) / kTile;
-                    ++taps;
+                if (x >= 22 && x < 938 && y >= 82 && y < 488) {
+                    const double a = (x-480)/20.0+8;
+                    const double b = (y-85)/10.0;
+                    int tx = static_cast<int>(std::lround((a+b)/2));
+                    int ty = static_cast<int>(std::lround((b-a)/2));
+                    if(tx>=0 && tx<kColumns && ty>=0 && ty<kRows) {
+                        selectedX=tx; selectedY=ty; ++taps;
+                    }
                 }
             }
         }
