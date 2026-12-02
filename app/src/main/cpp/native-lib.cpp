@@ -60,17 +60,35 @@ std::array<ResourceNode,4> nodes{{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,
 std::array<int,4> stock{{0,0,0,0}};
 std::array<int,3> gatherTarget{{-1,-1,-1}};
 std::array<float,3> gatherTime{};
+std::array<int,3> cargo{};
+std::array<int,3> cargoKind{{-1,-1,-1}};
+std::array<bool,3> returning{};
+constexpr int townX=3,townY=5;
 void gatherTick(float dt) {
     for(std::size_t i=0;i<units.size();++i) {
+        auto& u=units[i];
         int n=gatherTarget[i];
+        if(returning[i]) {
+            if(u.next<u.route.size() || std::abs(u.x-townX)+std::abs(u.y-townY)>0.1f) continue;
+            if(cargoKind[i]>=0) stock[cargoKind[i]]+=cargo[i];
+            cargo[i]=0; cargoKind[i]=-1; returning[i]=false;
+            if(n>=0 && nodes[n].remaining>0) u.command(nodes[n].x,nodes[n].y);
+            else gatherTarget[i]=-1;
+            continue;
+        }
         if(n<0) continue;
         auto& node=nodes[n];
-        auto& u=units[i];
-        if(node.remaining<=0){gatherTarget[i]=-1;continue;}
-        if(std::abs(u.x-node.x)+std::abs(u.y-node.y)>1.01f || u.next<u.route.size()) continue;
+        if(u.next<u.route.size() || std::abs(u.x-node.x)+std::abs(u.y-node.y)>0.1f) continue;
+        if(cargo[i]>0 && cargoKind[i]!=node.kind) {
+            returning[i]=true; u.command(townX,townY); continue;
+        }
         gatherTime[i]+=dt;
-        while(gatherTime[i]>=1.0f && node.remaining>0) {
-            gatherTime[i]-=1.0f; --node.remaining; ++stock[node.kind];
+        if(gatherTime[i]>=1.0f && node.remaining>0) {
+            gatherTime[i]-=1.0f; --node.remaining; ++cargo[i]; cargoKind[i]=node.kind;
+        }
+        if(cargo[i]>=10 || node.remaining<=0) {
+            if(cargo[i]>0) { returning[i]=true; u.command(townX,townY); }
+            else gatherTarget[i]=-1;
         }
     }
 }
@@ -82,6 +100,7 @@ void commandTile(int x,int y) {
         }
     }
     if(activeUnit>=0) {
+        returning[activeUnit]=false;
         gatherTarget[activeUnit]=-1;
         gatherTime[activeUnit]=0;
         for(std::size_t n=0;n<nodes.size();++n) {
@@ -90,6 +109,7 @@ void commandTile(int x,int y) {
                 break;
             }
         }
+        if(x==townX && y==townY) returning[activeUnit]=true;
         units[activeUnit].command(x,y);
     }
 }
@@ -296,6 +316,10 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
             }
         }
     }
+    const int bx=480+(townX-townY-8)*20, by=85+(townX+townY)*10;
+    fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
+    fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
+    fill(renderer,bx-4,by-13,8,13,{54,42,30,255});
     const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
     for(const auto& n:nodes) {
         if(n.remaining<=0) continue;
