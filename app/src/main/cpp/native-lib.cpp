@@ -21,9 +21,9 @@ std::mutex g_importMutex;
 std::string g_pendingImportPath;
 bool g_importPending = false;
 struct SpriteFrame { SDL_Texture* texture; int w,h,hx,hy; };
-std::array<std::vector<SpriteFrame>,15> spriteSets;
-std::array<unsigned,15> spriteAngles{}, spriteStride{};
-std::array<unsigned,15> spriteFrameMs{};
+std::array<std::vector<SpriteFrame>,17> spriteSets;
+std::array<unsigned,17> spriteAngles{}, spriteStride{};
+std::array<unsigned,17> spriteFrameMs{};
 void clearSprites(){for(auto& set:spriteSets){for(auto& f:set)SDL_DestroyTexture(f.texture);set.clear();}}
 SDL_Texture* g_importedSprite = nullptr;
 std::array<SDL_Texture*,4> g_terrain{};
@@ -609,7 +609,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     clearSprites();
     std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
     // Conservative name matching; ambiguous roles retain placeholder art.
-    const std::array<std::vector<std::string>,15> aliases{{
+    const std::array<std::vector<std::string>,17> aliases{{
         {"fidget basic"},
         {"walk basic"},
         {"fidget inf1"},
@@ -620,7 +620,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         {"towncentr1"},
         {"battle inf1"}, {"battle inf1"},
         {"man chop"}, {"man ore"},
-        {"man ore"}, {"man forager"}, {"barrack1"}
+        {"man ore"}, {"man forager"}, {"barrack1"}, {"house constr"}, {"house dest"}
     }};
     for(std::size_t role=0;role<spriteSets.size();++role) {
         auto& set=spriteSets[role];
@@ -642,6 +642,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         }
         for(const auto& g:datGraphics)if(id && g.slp==int(id)){
             if(g.frames && g.frames<=32 && g.angles==8 && (role<6 || (role>=8 && role<=13))){spriteStride[role]=g.frames; spriteAngles[role]=8; frameLimit=g.frames*8;}
+            else if(role==15 && g.frames==1 && g.angles==4)frameLimit=4;
             else if(g.frames)frameLimit=std::min(32u,g.frames);
             if(std::isfinite(g.seconds)&&g.seconds>0) spriteFrameMs[role]=unsigned(std::clamp(g.seconds*1000.f,40.f,1000.f));
             break;
@@ -781,9 +782,9 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
     }
     for(auto h:houses) {
-        if(h.hp<=0)continue;
         int px=480+cameraX+(h.x-h.y-8)*20,py=85+cameraY+(h.x+h.y)*10;
-        if(h.progress<1.f){fill(renderer,px-12,py-8,24,8,{125,98,60,255});fill(renderer,px-12,py-14,int(24*h.progress),4,{220,190,90,255});continue;}
+        if(h.hp<=0){if(!structureBlocked(h.x,h.y))drawAsset(renderer,16,px,py,false);continue;}
+        if(h.progress<1.f){auto& stages=spriteSets[15];if(!stages.empty()){auto& f=stages[std::min(stages.size()-1,std::size_t(h.progress*stages.size()))];SDL_Rect dst{px-f.hx,py-f.hy,f.w,f.h};SDL_RenderCopy(renderer,f.texture,nullptr,&dst);}else fill(renderer,px-12,py-8,24,8,{125,98,60,255});fill(renderer,px-12,py-14,int(24*h.progress),4,{220,190,90,255});continue;}
         if(h.hp<100){fill(renderer,px-12,py-29,24,3,{90,40,40,255});fill(renderer,px-12,py-29,24*h.hp/100,3,{65,185,75,255});}
         if(!drawAsset(renderer,6,px,py,false)) {
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
