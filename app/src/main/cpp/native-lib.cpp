@@ -45,6 +45,8 @@ void panCamera(int dx,int dy){cameraX=std::clamp(cameraX+dx,-440,300);cameraY=st
 struct Unit {
     float x=5, y=5;
     bool soldier=false;
+    int enemyId=0, attackTarget=0; // -1 town, positive stable enemy ID
+    float chaseTimer=0;
     int facing=0;
     float attackTime=0;
     void face(float tx,float ty){if(std::abs(tx-x)+std::abs(ty-y)>0.001f) facing=(int(std::lround(std::atan2(ty-y,tx-x)*4/3.14159265f))+8)%8;}
@@ -89,6 +91,7 @@ bool barracks=false;
 constexpr int enemyTownX=20,enemyTownY=10;
 int enemyTownHP=200;
 std::vector<Unit> enemies;
+int nextEnemyId=1;
 int enemyFood=100,enemyWood=100,enemyWorkers=3,enemyHouses=0;
 bool enemyBarracks=false;
 float enemyEconomyClock=0;
@@ -104,12 +107,25 @@ void enemyEconomy(float dt) {
     if(enemyWorkers<6 && enemyFood>=50 && enemyWorkers+soldiers<cap){enemyFood-=50;++enemyWorkers;}
     if(!enemyBarracks && enemyWood>=75){enemyWood-=75;enemyBarracks=true;}
     if(enemyBarracks && enemyFood>=50 && enemyWorkers+soldiers<cap){
-        enemyFood-=50;Unit u;u.x=enemyTownX;u.y=enemyTownY;u.hp=40;u.soldier=true;enemies.push_back(u);
+        enemyFood-=50;Unit u;u.x=enemyTownX;u.y=enemyTownY;u.hp=40;u.soldier=true;u.enemyId=nextEnemyId++;enemies.push_back(u);
     }
     for(auto& e:enemies) if(e.hp>0) {
         const Unit* target=nullptr;float best=1000;
         for(const auto& u:units) if(u.hp>0){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<best){best=d;target=&u;}}
         if(target && best>1.2f)e.command(int(std::lround(target->x)),int(std::lround(target->y)));
+    }
+}
+void chaseTargets(float dt){
+    for(auto& u:units)if(u.hp>0&&u.soldier&&u.attackTarget){
+        float tx=enemyTownX,ty=enemyTownY;
+        if(u.attackTarget>0){
+            auto it=std::find_if(enemies.begin(),enemies.end(),[&](const Unit& e){return e.hp>0&&e.enemyId==u.attackTarget;});
+            if(it==enemies.end()){u.attackTarget=0;continue;}
+            tx=it->x;ty=it->y;
+        }else if(enemyTownHP<=0){u.attackTarget=0;continue;}
+        if(std::hypot(u.x-tx,u.y-ty)<=1.2f){u.route.clear();u.next=0;u.face(tx,ty);continue;}
+        u.chaseTimer-=dt;
+        if(u.chaseTimer<=0){u.command(int(std::lround(tx)),int(std::lround(ty)));u.chaseTimer=0.5f;}
     }
 }
 int matchResult=0;
@@ -204,6 +220,7 @@ void gatherTick(float dt) {
         }
     }
 }
+bool seenAt(float x,float y,bool current);
 void commandTile(int x,int y) {
     if(matchResult) return;
     if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
@@ -215,10 +232,19 @@ void commandTile(int x,int y) {
             activeUnit=static_cast<int>(i); units[i].selected=true; return;
         }
     }
+    int target=0;
+    for(const auto& e:enemies)if(e.hp>0&&seenAt(e.x,e.y,true)&&std::hypot(e.x-x,e.y-y)<0.8f){target=e.enemyId;break;}
+    if(!target&&enemyTownHP>0&&x==enemyTownX&&y==enemyTownY&&seenAt(x,y,true))target=-1;
+    if(target){
+        bool issued=false;
+        for(auto& u:units)if(u.selected&&u.hp>0&&u.soldier){u.attackTarget=target;u.chaseTimer=0;u.route.clear();u.next=0;issued=true;}
+        if(issued)return;
+    }
     if(groupSelect){
         int slot=0;
         for(std::size_t i=0;i<units.size();++i){auto& u=units[i];if(!u.selected||u.hp<=0)continue;
             if(int(i)==builder){builder=-1;buildingSite=-1;}
+            u.attackTarget=0;
             gatherTarget[i]=-1;returning[i]=false;gatherTime[i]=0;
             int tx=std::clamp(x+slot%3-1,0,kColumns-1),ty=std::clamp(y+slot/3,0,kRows-1);
             u.command(tx,ty);if(u.route.empty())u.command(x,y);++slot;
@@ -226,6 +252,7 @@ void commandTile(int x,int y) {
         return;
     }
     if(activeUnit>=0) {
+        units[activeUnit].attackTarget=0;
         if(activeUnit==builder){builder=-1;buildingSite=-1;}
         if(!units[activeUnit].soldier)for(std::size_t j=0;j<houses.size();++j){
             auto& h=houses[j];if(h.x==x&&h.y==y&&h.progress<1.f){
@@ -821,15 +848,16 @@ extern "C" int SDL_main(int, char**) {
             if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
             constructionTick(dt);
             enemyEconomy(dt);
+            chaseTargets(dt);
             for(auto& e:enemies) if(e.hp>0)e.tick(dt*0.65f);
             combatClock+=dt;
             if(combatClock>=1.0f) {
                 combatClock-=1.0f;
                 for(auto& u:units) if(u.hp>0 && u.soldier) {
                     Unit* target=nullptr;float best=1.3f;
-                    for(auto& e:enemies) if(e.hp>0){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<=best){best=d;target=&e;}}
+                    for(auto& e:enemies) if(e.hp>0 && (u.attackTarget==0 || u.attackTarget==e.enemyId)){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<=best){best=d;target=&e;}}
                     if(target){u.face(target->x,target->y);u.attackTime=0.7f;target->hp=std::max(0,target->hp-5);}
-                    else if(std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=1.3f){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-5);}
+                    else if(u.attackTarget<=0 && std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=1.3f){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-5);}
                 }
                 for(auto& e:enemies) if(e.hp>0) {
                     int target=-1;float best=1.3f;
