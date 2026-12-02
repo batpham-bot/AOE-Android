@@ -22,6 +22,7 @@ std::string g_pendingImportPath;
 bool g_importPending = false;
 struct SpriteFrame { SDL_Texture* texture; int w,h,hx,hy; };
 std::array<std::vector<SpriteFrame>,8> spriteSets;
+std::array<unsigned,8> spriteAngles{}, spriteStride{};
 std::array<unsigned,8> spriteFrameMs{{120,120,120,120,120,120,120,120}};
 void clearSprites(){for(auto& set:spriteSets){for(auto& f:set)SDL_DestroyTexture(f.texture);set.clear();}}
 SDL_Texture* g_importedSprite = nullptr;
@@ -40,6 +41,7 @@ constexpr int kRows = 13;
 struct Unit {
     float x=5, y=5;
     bool soldier=false;
+    int facing=0;
     int hp=25;
     std::vector<aoe::Cell> route;
     std::size_t next=0;
@@ -54,6 +56,7 @@ struct Unit {
     void tick(float dt) {
         if(next>=route.size()) return;
         float dx=route[next].x-x,dy=route[next].y-y;
+        if(std::abs(dx)+std::abs(dy)>0.001f) facing=(int(std::lround(std::atan2(dy,dx)*4/3.14159265f))+8)%8;
         float d=std::sqrt(dx*dx+dy*dy), step=2.5f*dt;
         if(d<=step){x=route[next].x;y=route[next].y;++next;}
         else {x+=dx*step/d;y+=dy*step/d;}
@@ -311,6 +314,7 @@ bool inspectDat(const std::filesystem::path& path) {
 }
 
 bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
+    datGraphics.clear();
     const auto dat=findGameFile(root,"empires.dat");
     if(!dat.empty() && !inspectDat(dat)) SDL_Log("AOE DAT validation failed");
     const auto interfacePath = findGameFile(root, "interfac.drs");
@@ -375,6 +379,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         auto& set=spriteSets[role];
         unsigned id=0, frameLimit=32;
         spriteFrameMs[role]=120;
+        spriteAngles[role]=1; spriteStride[role]=0;
         if(!(mapping>>id)) {
             const DatGraphic* match=nullptr;
             bool ambiguous=false;
@@ -389,7 +394,8 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
             if(match && !ambiguous)id=unsigned(match->slp);
         }
         for(const auto& g:datGraphics)if(id && g.slp==int(id)){
-            if(g.frames)frameLimit=std::min(32u,g.frames);
+            if(g.frames && g.frames<=32 && g.angles==8 && role<6){spriteStride[role]=g.frames; spriteAngles[role]=8; frameLimit=g.frames*8;}
+            else if(g.frames)frameLimit=std::min(32u,g.frames);
             if(std::isfinite(g.seconds)&&g.seconds>0) spriteFrameMs[role]=unsigned(std::clamp(g.seconds*1000.f,40.f,1000.f));
             break;
         }
@@ -411,10 +417,14 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     }
     return true;
 }
-bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate) {
+bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate,int facing=0) {
     auto& frames=spriteSets[role];
     if(frames.empty())return false;
-    auto& f=frames[animate?(SDL_GetTicks()/spriteFrameMs[role])%frames.size():0];
+    std::size_t stride=spriteStride[role], start=0, count=frames.size();
+    if(stride && frames.size()>=stride*spriteAngles[role]){
+        start=(unsigned(facing)%spriteAngles[role])*stride; count=stride;
+    } else if(stride) count=std::min(stride,frames.size());
+    auto& f=frames[start+(animate?(SDL_GetTicks()/spriteFrameMs[role])%count:0)];
     SDL_Rect dst{x-f.hx,y-f.hy,f.w,f.h};
     SDL_RenderCopy(renderer,f.texture,nullptr,&dst);
     return true;
@@ -476,7 +486,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     }
     for(const auto& e:enemies) if(e.hp>0) {
         int px=int(480+(e.x-e.y-8)*20),py=int(85+(e.x+e.y)*10);
-        if(!drawAsset(renderer,e.next<e.route.size()?5:4,px,py,e.next<e.route.size())) fill(renderer,px-5,py-22,10,22,{190,45,40,255});
+        if(!drawAsset(renderer,e.next<e.route.size()?5:4,px,py,e.next<e.route.size(),e.facing)) fill(renderer,px-5,py-22,10,22,{190,45,40,255});
         fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
     }
     for(auto h:houses) {
@@ -497,7 +507,7 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
     if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
     bool moving=unit.next<unit.route.size();
-    if(!drawAsset(renderer,(unit.soldier?2:0)+(moving?1:0),ux,uy,moving)) {
+    if(!drawAsset(renderer,(unit.soldier?2:0)+(moving?1:0),ux,uy,moving,unit.facing)) {
     fill(renderer,ux-5,uy-20,10,18,unit.soldier?Color{110,115,140,255}:Color{42,105,230,255});
     fill(renderer,ux-4,uy-26,8,7,{218,183,137,255}); }
     }
