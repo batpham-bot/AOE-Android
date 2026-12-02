@@ -106,6 +106,9 @@ int enemyFood=100,enemyWood=100,enemyWorkers=3,enemyHouses=0;
 bool enemyBarracks=false;
 float enemyEconomyClock=0;
 int livingPopulation(){return int(std::count_if(units.begin(),units.end(),[](const Unit& u){return u.hp>0;}));}
+struct HouseSite { int x,y; float progress; int hp=100; float repairClock=0; };
+std::vector<HouseSite> houses;
+
 void enemyEconomy(float dt) {
     enemyEconomyClock+=dt;
     if(enemyEconomyClock<5) return;
@@ -154,8 +157,7 @@ void startResearch(int kind){
 }
 void tickResearch(float dt){if(researchKind<0)return;researchTimer-=dt;if(researchTimer<=0){++techLevel[researchKind];researchKind=-1;researchTimer=0;}}
 float combatClock=0;
-struct HouseSite { int x,y; float progress; int hp=100; float repairClock=0; };
-std::vector<HouseSite> houses;
+
 struct Depot {int x,y;bool food;};
 std::vector<Depot> depots;
 int placingDepot=0;
