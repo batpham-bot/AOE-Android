@@ -37,6 +37,8 @@ constexpr int kMapX = 30;
 constexpr int kMapY = 90;
 constexpr int kColumns = 30;
 constexpr int kRows = 13;
+int cameraX=0,cameraY=0;
+void panCamera(int dx,int dy){cameraX=std::clamp(cameraX+dx,-440,300);cameraY=std::clamp(cameraY+dy,-320,180);}
 
 struct Unit {
     float x=5, y=5;
@@ -487,8 +489,8 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     SDL_RenderSetClipRect(renderer, &viewport);
     for (int y = 0; y < kRows; ++y) {
         for (int x = 0; x < kColumns; ++x) {
-            int px = 480 + (x-y-8)*20;
-            int py = 85 + (x+y)*10;
+            int px = 480+cameraX+ (x-y-8)*20;
+            int py = 85+cameraY+ (x+y)*10;
             Color c = tileColor(x,y);
             SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);
             for(int dy=-10;dy<=10;++dy) {
@@ -508,29 +510,29 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
             }
         }
     }
-    const int bx=480+(townX-townY-8)*20, by=85+(townX+townY)*10;
+    const int bx=480+cameraX+(townX-townY-8)*20, by=85+cameraY+(townX+townY)*10;
     if(!drawAsset(renderer,7,bx,by,false)) {
     fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
     fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
     fill(renderer,bx-4,by-13,8,13,{54,42,30,255}); }
     if(barracks) {
-        int px=480+(2-7-8)*20,py=85+(2+7)*10;
+        int px=480+cameraX+(2-7-8)*20,py=85+cameraY+(2+7)*10;
         if(!drawAsset(renderer,14,px,py,false))fill(renderer,px-18,py-24,36,24,{100,95,80,255});
     }
     if(enemyTownHP>0) {
-        int px=480+(enemyTownX-enemyTownY-8)*20,py=85+(enemyTownX+enemyTownY)*10;
+        int px=480+cameraX+(enemyTownX-enemyTownY-8)*20,py=85+cameraY+(enemyTownX+enemyTownY)*10;
         fill(renderer,px-20,py-30,40,30,{145,60,40,255});
         fill(renderer,px-20,py-36,enemyTownHP*40/200,4,{210,80,60,255});
         for(int i=0;i<enemyHouses;++i) fill(renderer,px-45+i*13,py+10,11,12,{150,80,60,255});
         if(enemyBarracks) fill(renderer,px+24,py-20,25,20,{120,55,45,255});
     }
     for(const auto& e:enemies) if(e.hp>0) {
-        int px=int(480+(e.x-e.y-8)*20),py=int(85+(e.x+e.y)*10);
+        int px=int(480+cameraX+(e.x-e.y-8)*20),py=int(85+cameraY+(e.x+e.y)*10);
         if(!(e.attackTime>0 && drawAsset(renderer,9,px,py,true,e.facing)) && !drawAsset(renderer,e.next<e.route.size()?5:4,px,py,e.next<e.route.size(),e.facing)) fill(renderer,px-5,py-22,10,22,{190,45,40,255});
         fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
     }
     for(auto h:houses) {
-        int px=480+(h.x-h.y-8)*20,py=85+(h.x+h.y)*10;
+        int px=480+cameraX+(h.x-h.y-8)*20,py=85+cameraY+(h.x+h.y)*10;
         if(h.progress<1.f){fill(renderer,px-12,py-8,24,8,{125,98,60,255});fill(renderer,px-12,py-14,int(24*h.progress),4,{220,190,90,255});continue;}
         if(!drawAsset(renderer,6,px,py,false)) {
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
@@ -539,14 +541,14 @@ void drawScene(SDL_Renderer* renderer, int selectedX, int selectedY, int taps) {
     const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
     for(const auto& n:nodes) {
         if(n.remaining<=0) continue;
-        int px=480+(n.x-n.y-8)*20, py=85+(n.x+n.y)*10;
+        int px=480+cameraX+(n.x-n.y-8)*20, py=85+cameraY+(n.x+n.y)*10;
         fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
     }
     for(std::size_t i=0;i<units.size();++i) {
     const auto& unit=units[i];
     if(unit.hp<=0) continue;
-    const int ux=static_cast<int>(480+(unit.x-unit.y-8)*20);
-    const int uy=static_cast<int>(85+(unit.x+unit.y)*10);
+    const int ux=static_cast<int>(480+cameraX+(unit.x-unit.y-8)*20);
+    const int uy=static_cast<int>(85+cameraY+(unit.x+unit.y)*10);
     if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
     bool moving=unit.next<unit.route.size();
     int action=-1;
@@ -635,36 +637,50 @@ extern "C" int SDL_main(int, char**) {
     int selectedY = -1;
     int taps = 0;
     Uint32 lastTick=SDL_GetTicks();
+    bool dragging=false, pointerDown=false, touchActive=false;
+    SDL_FingerID finger=0;
+    int downX=0,downY=0,lastX=0,lastY=0;
+    auto tap=[&](int x,int y){
+        if(commandBar(x,y))return;
+        if(x<22||x>=938||y<82||y>=488)return;
+        const double a=(x-480-cameraX)/20.0+8;
+        const double b=(y-85-cameraY)/10.0;
+        int tx=int(std::lround((a+b)/2)),ty=int(std::lround((b-a)/2));
+        if(tx>=0&&tx<kColumns&&ty>=0&&ty<kRows){selectedX=tx;selectedY=ty;++taps;commandTile(tx,ty);}
+    };
+    auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
+    auto motion=[&](int x,int y){
+        if(!pointerDown||downY<82||downY>=488)return;
+        if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
+        if(dragging){panCamera(x-lastX,y-lastY);lastX=x;lastY=y;}
+    };
+    auto release=[&](int x,int y){if(pointerDown){motion(x,y);if(!dragging)tap(x,y);}pointerDown=false;dragging=false;};
     while (running) {
         SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT) {
-                running = false;
-            } else if (event.type == SDL_FINGERDOWN) {
-                const int x = static_cast<int>(event.tfinger.x * kWidth);
-                const int y = static_cast<int>(event.tfinger.y * kHeight);
-                if (commandBar(x,y)) continue;
-                if (x >= 22 && x < 938 && y >= 82 && y < 488) {
-                    const double a = (x-480)/20.0+8;
-                    const double b = (y-85)/10.0;
-                    int tx = static_cast<int>(std::lround((a+b)/2));
-                    int ty = static_cast<int>(std::lround((b-a)/2));
-                    if(tx>=0 && tx<kColumns && ty>=0 && ty<kRows) {
-                        selectedX=tx; selectedY=ty; ++taps; commandTile(tx,ty);
-                    }
-                }
-            } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.which != SDL_TOUCH_MOUSEID) {
-                const int x = event.button.x;
-                const int y = event.button.y;
-                if (commandBar(x,y)) continue;
-                if (x >= 22 && x < 938 && y >= 82 && y < 488) {
-                    const double a = (x-480)/20.0+8;
-                    const double b = (y-85)/10.0;
-                    int tx = static_cast<int>(std::lround((a+b)/2));
-                    int ty = static_cast<int>(std::lround((b-a)/2));
-                    if(tx>=0 && tx<kColumns && ty>=0 && ty<kRows) {
-                        selectedX=tx; selectedY=ty; ++taps; commandTile(tx,ty);
-                    }
+        while(SDL_PollEvent(&event)){
+            if(event.type==SDL_QUIT)running=false;
+            else if(event.type==SDL_FINGERDOWN && !touchActive){
+                touchActive=true;finger=event.tfinger.fingerId;
+                begin(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
+            }else if(event.type==SDL_FINGERMOTION && touchActive && event.tfinger.fingerId==finger){
+                motion(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
+            }else if(event.type==SDL_FINGERUP && touchActive && event.tfinger.fingerId==finger){
+                release(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));touchActive=false;
+            }else if(event.type==SDL_MOUSEBUTTONDOWN && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
+                begin(event.button.x,event.button.y);
+            }else if(event.type==SDL_MOUSEMOTION && event.motion.which!=SDL_TOUCH_MOUSEID && !touchActive){
+                motion(event.motion.x,event.motion.y);
+            }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
+                release(event.button.x,event.button.y);
+            }else if(event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
+                pointerDown=dragging=touchActive=false;
+            }else if(event.type==SDL_KEYDOWN){
+                switch(event.key.keysym.sym){
+                    case SDLK_LEFT:panCamera(40,0);break;
+                    case SDLK_RIGHT:panCamera(-40,0);break;
+                    case SDLK_UP:panCamera(0,40);break;
+                    case SDLK_DOWN:panCamera(0,-40);break;
+                    case SDLK_HOME:cameraX=cameraY=0;break;
                 }
             }
         }
