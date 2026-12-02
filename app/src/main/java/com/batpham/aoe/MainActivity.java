@@ -169,17 +169,24 @@ public final class MainActivity extends SDLActivity {
     }
 
     private static boolean hasArchives(File folder) {
+        return archiveFlags(folder, 0) == 3;
+    }
+
+    // Base and expansion archives may be stored in separate directories.
+    private static int archiveFlags(File folder, int depth) {
+        if (depth > 32) return 0;
         File[] files = folder.listFiles();
-        if (files == null) return false;
-        boolean graphics = false, interfaceFile = false;
+        if (files == null) return 0;
+        int flags = 0;
         for (File f : files) {
-            if (f.isDirectory() && hasArchives(f)) return true;
-            if (f.isFile() && f.length() > 64) {
-                graphics |= f.getName().equalsIgnoreCase("graphics.drs");
-                interfaceFile |= f.getName().equalsIgnoreCase("interfac.drs");
+            if (f.isDirectory()) flags |= archiveFlags(f, depth + 1);
+            else if (f.isFile() && f.length() > 64) {
+                if (f.getName().equalsIgnoreCase("graphics.drs")) flags |= 1;
+                if (f.getName().equalsIgnoreCase("interfac.drs")) flags |= 2;
             }
+            if (flags == 3) return flags;
         }
-        return graphics && interfaceFile;
+        return flags;
     }
 
     private static boolean isGameFile(String name) {
