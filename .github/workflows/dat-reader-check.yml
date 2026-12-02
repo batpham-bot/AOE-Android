@@ -1,0 +1,33 @@
+name: DAT reader check
+on:
+  push:
+    branches: [android-bootstrap]
+    paths:
+      - tools/aoe_unit_export.cpp
+      - .github/workflows/dat-reader-check.yml
+  workflow_dispatch:
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host dependencies
+        run: sudo apt-get update && sudo apt-get install -y libboost-iostreams-dev liblz4-dev zlib1g-dev
+      - name: Fetch pinned parser
+        run: |
+          mkdir -p "$RUNNER_TEMP/genie"
+          git clone https://github.com/Tapsa/genieutils.git "$RUNNER_TEMP/genie/genieutils"
+          git -C "$RUNNER_TEMP/genie/genieutils" checkout 6c4a05ab307dd8137b08618bb8cf00596455f9ef
+          git -C "$RUNNER_TEMP/genie/genieutils" submodule update --init --recursive
+          ln -s "$RUNNER_TEMP/genie/genieutils/extern/pcrio" "$RUNNER_TEMP/genie/pcrio"
+      - name: Compile exporter
+        run: |
+          cmake -S "$RUNNER_TEMP/genie/genieutils" -B "$RUNNER_TEMP/genie/build" -DCMAKE_BUILD_TYPE=Release -DGUTILS_TOOLS=OFF -DGUTILS_TEST=OFF
+          cmake --build "$RUNNER_TEMP/genie/build" -j2
+          c++ -std=c++17 -I"$RUNNER_TEMP/genie/genieutils/include" tools/aoe_unit_export.cpp -L"$RUNNER_TEMP/genie/build" -Wl,-rpath,"$RUNNER_TEMP/genie/build" -lgenieutils -o "$RUNNER_TEMP/aoe_unit_export"
+      - name: Check argument validation
+        run: |
+          rc=0
+          "$RUNNER_TEMP/aoe_unit_export" || rc=$?
+          test "$rc" = 2
