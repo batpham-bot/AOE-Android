@@ -166,10 +166,14 @@ float combatClock=0;
 struct Depot {int x,y;bool food;};
 std::vector<Depot> depots;
 int placingDepot=0;
+struct Defense {int x,y;bool tower;int hp;};
+std::vector<Defense> defenses;
+int placingDefense=0;
 bool structureBlocked(int x,int y){
     if((x==townX&&y==townY)||(enemyTownHP>0&&x==enemyTownX&&y==enemyTownY)||(barracks&&x==2&&y==7))return true;
     for(const auto& h:houses)if(h.hp>0&&h.x==x&&h.y==y&&h.progress>=1.f)return true;
     for(const auto& d:depots)if(d.x==x&&d.y==y)return true;
+    for(const auto& d:defenses)if(d.hp>0&&d.x==x&&d.y==y)return true;
     if(archeryRange&&x==3&&y==8)return true;
     if(stable&&x==5&&y==8)return true;
     if(workshop&&x==7&&y==8)return true;
@@ -276,7 +280,21 @@ void routeDeposit(Unit& u,int kind){
     }
     u.route=std::move(best);u.next=0;
 }
+bool placeDefense(int x,int y){
+    if(age<2||activeUnit<0||groupSelect||units[activeUnit].hp<=0||units[activeUnit].soldier)return false;
+    bool tower=placingDefense==1;int cost=tower?150:5;
+    if(stock[2]<cost||x<0||y<0||x>=kColumns||y>=kRows||structureBlocked(x,y)||((x>21&&y<5)||(x>24&&y<9)))return false;
+    for(const auto& h:houses)if(h.hp>0&&h.x==x&&h.y==y)return false;
+    for(const auto& n:nodes)if(n.x==x&&n.y==y)return false;
+    for(const auto& u:units)if(u.hp>0&&std::hypot(u.x-x,u.y-y)<0.8f)return false;
+    for(const auto& e:enemies)if(e.hp>0&&std::hypot(e.x-x,e.y-y)<0.8f)return false;
+    Unit probe=units[activeUnit];probe.command(x,y);if(probe.route.empty())return false;
+    stock[2]-=cost;defenses.push_back({x,y,tower,tower?150:100});return true;
+}
 bool commandBar(int x,int y) {
+    if(matchResult)return true;
+    if(y>=65&&y<81&&x>=600&&x<840){int mode=x<720?1:2;placingDefense=placingDefense==mode?0:mode;placingDepot=0;placingHouse=placingFarm=boxSelect=false;return true;}
+    if((y>=42&&y<64)||y>=500)placingDefense=0;
     if(matchResult)return true;
     if(y>=65&&y<81&&x>=22&&x<382){startResearch((x-22)/120);return true;}
     if(y>=42&&y<64&&x>=730&&x<938){
@@ -370,6 +388,7 @@ void gatherTick(float dt) {
 bool seenAt(float x,float y,bool current);
 void commandTile(int x,int y) {
     if(matchResult) return;
+    if(placingDefense){if(placeDefense(x,y)&&placingDefense==1)placingDefense=0;return;}
     if(placingDepot){if(placeDepot(x,y))placingDepot=0;return;}
     if(placingFarm){if(placeFarm(x,y))placingFarm=false;return;}
     if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
@@ -684,6 +703,7 @@ void updateVision(){
             }
     };
     reveal(townX,townY,5);
+    for(const auto& d:defenses)if(d.hp>0&&d.tower)reveal(d.x,d.y,6);
     for(const auto& u:units)if(u.hp>0)reveal(u.x,u.y,u.soldier?5:4);
     for(const auto& h:houses)if(h.hp>0&&h.progress>=1.f)reveal(h.x,h.y,3);
     if(barracks)reveal(2,7,4);
@@ -769,6 +789,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         fill(renderer,px-10,py-16,20,16,{151,116,73,255});
         fill(renderer,px-12,py-20,24,6,{96,62,37,255}); }
     }
+    for(const auto& d:defenses)if(d.hp>0){int px=480+cameraX+(d.x-d.y-8)*20,py=85+cameraY+(d.x+d.y)*10;int h=d.tower?35:13;fill(renderer,px-10,py-h,20,h,{145,145,130,255});fill(renderer,px-12,py-h-5,24,5,{105,105,95,255});fill(renderer,px-10,py-h-10,20*d.hp/(d.tower?150:100),3,{65,185,75,255});}
     for(const auto& d:depots){int px=480+cameraX+(d.x-d.y-8)*20,py=85+cameraY+(d.x+d.y)*10;
         fill(renderer,px-13,py-19,26,19,d.food?Color{160,125,65,255}:Color{115,110,95,255});
         fill(renderer,px-15,py-23,30,5,{95,65,40,255});}
@@ -855,6 +876,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         hudText(renderer,27+i*120,70,std::string(techNames[i])+" "+std::to_string(techLevel[i]),1);
     }
     if(researchKind>=0)hudText(renderer,390,70,"RESEARCH "+std::to_string(int(std::ceil(researchTimer))),1);
+    fill(renderer,600,65,118,16,placingDefense==1?Color{150,125,60,255}:Color{70,79,58,255});fill(renderer,720,65,118,16,placingDefense==2?Color{150,125,60,255}:Color{70,79,58,255});hudText(renderer,605,70,"TOWER 150S",1);hudText(renderer,725,70,"WALL 5S",1);
     hudText(renderer,196,514,"VILLAGER",1);
     hudText(renderer,280,514,"HOUSE");
     hudText(renderer,360,514,"BARRACKS",1);
@@ -1036,6 +1058,7 @@ extern "C" int SDL_main(int, char**) {
             combatClock+=dt;
             if(combatClock>=1.0f) {
                 combatClock-=1.0f;
+                for(const auto& d:defenses)if(d.hp>0&&d.tower){Unit* t=nullptr;float best=5.f;for(auto& e:enemies)if(e.hp>0){float dist=std::hypot(e.x-d.x,e.y-d.y);if(dist<=best){best=dist;t=&e;}}if(t)t->hp=std::max(0,t->hp-5);}
                 for(auto& u:units) if(u.hp>0 && u.soldier) {
                     if(u.cooldown>0){u.cooldown-=1;continue;}
                     Unit* target=nullptr;float best=u.range();
@@ -1047,7 +1070,9 @@ extern "C" int SDL_main(int, char**) {
                     int target=-1;float best=1.3f;
                     for(std::size_t i=0;i<units.size();++i) if(units[i].hp>0){float d=std::hypot(units[i].x-e.x,units[i].y-e.y);if(d<=best){best=d;target=int(i);}}
                     HouseSite* house=nullptr;for(auto& h:houses)if(h.hp>0){float d=std::hypot(h.x-e.x,h.y-e.y);if(d<=best){best=d;house=&h;}}
+                    Defense* defense=nullptr;for(auto& d:defenses)if(d.hp>0){float dist=std::hypot(e.x-d.x,e.y-d.y);if(dist<=best){best=dist;defense=&d;}}
                     if(townHP>0&&std::hypot(e.x-townX,e.y-townY)<=best){e.face(townX,townY);e.attackTime=0.7f;townHP=std::max(0,townHP-3);}
+                    else if(defense){e.face(defense->x,defense->y);e.attackTime=0.7f;defense->hp=std::max(0,defense->hp-3);}
                     else if(house){e.face(house->x,house->y);e.attackTime=0.7f;house->hp=std::max(0,house->hp-3);if(house->hp==0&&house->progress>=1.f)populationLimit=std::max(4,populationLimit-4);}
                     else if(target>=0){auto& u=units[target];e.face(u.x,u.y);e.attackTime=0.7f;u.hp=std::max(0,u.hp-std::max(1,3-(u.soldier?techLevel[1]:0)));if(!u.hp){u.selected=false;if(activeUnit==target)activeUnit=-1;}}
                 }
