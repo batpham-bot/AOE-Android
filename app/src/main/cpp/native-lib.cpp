@@ -21,9 +21,9 @@ std::mutex g_importMutex;
 std::string g_pendingImportPath;
 bool g_importPending = false;
 struct SpriteFrame { SDL_Texture* texture; int w,h,hx,hy; };
-std::array<std::vector<SpriteFrame>,17> spriteSets;
-std::array<unsigned,17> spriteAngles{}, spriteStride{};
-std::array<unsigned,17> spriteFrameMs{};
+std::array<std::vector<SpriteFrame>,21> spriteSets;
+std::array<unsigned,21> spriteAngles{}, spriteStride{};
+std::array<unsigned,21> spriteFrameMs{};
 void clearSprites(){for(auto& set:spriteSets){for(auto& f:set)SDL_DestroyTexture(f.texture);set.clear();}}
 SDL_Texture* g_importedSprite = nullptr;
 std::array<SDL_Texture*,4> g_terrain{};
@@ -609,7 +609,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     clearSprites();
     std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
     // Conservative name matching; ambiguous roles retain placeholder art.
-    const std::array<std::vector<std::string>,17> aliases{{
+    const std::array<std::vector<std::string>,21> aliases{{
         {"fidget basic"},
         {"walk basic"},
         {"fidget inf1"},
@@ -620,7 +620,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         {"towncentr1"},
         {"battle inf1"}, {"battle inf1"},
         {"man chop"}, {"man ore"},
-        {"man ore"}, {"man forager"}, {"barrack1"}, {"house constr"}, {"house dest"}
+        {"man ore"}, {"man forager"}, {"barrack1"}, {"house constr"}, {"house dest"}, {"tree01"}, {"mine-gold"}, {"mine-stone"}, {"forage-berry"}
     }};
     for(std::size_t role=0;role<spriteSets.size();++role) {
         auto& set=spriteSets[role];
@@ -799,7 +799,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         if(n.remaining<=0 || !seenAt(n.x,n.y,true)) continue;
         int px=480+cameraX+(n.x-n.y-8)*20, py=85+cameraY+(n.x+n.y)*10;
         if(n.farm){fill(renderer,px-14,py-8,28,16,{130,94,47,255});for(int row=0;row<4;++row)fill(renderer,px-12,py-7+row*4,24,2,{160,180,65,255});}
-        else fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
+        else if(!drawAsset(renderer,17+n.kind,px,py,false))fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
     }
     for(std::size_t i=0;i<units.size();++i) {
     const auto& unit=units[i];
