@@ -27,9 +27,31 @@ def read_scenario(raw):
         raise ValueError("Truncated scenario")
     return payload
 
+def map_tiles(payload):
+    """Locate classic 1.15 map section using the four section separators.
+    Reject unfamiliar layouts rather than guessing terrain offsets.
+    """
+    marker = b"\x9d\xff\xff\xff"
+    candidates = []
+    pos = payload.find(marker)
+    while pos >= 0:
+        if (pos >= 1424 and payload[pos-1424:pos-1420] == marker
+                and pos >= 14012 and payload[pos-14012:pos-14008] == marker
+                and pos >= 14272 and payload[pos-14272:pos-14268] == marker
+                and pos + 12 <= len(payload)):
+            width, height = struct.unpack_from("<II", payload, pos + 4)
+            end = pos + 12 + 3 * width * height
+            if 1 <= width <= 512 and 1 <= height <= 512 and end + 4 <= len(payload):
+                candidates.append((width, height, payload[pos+12:end]))
+        pos = payload.find(marker, pos + 4)
+    if len(candidates) != 1:
+        raise ValueError("Unsupported or ambiguous map layout")
+    return candidates[0]
+
 def describe(name, raw):
     payload = read_scenario(raw)
-    return dict(name=name, sha256=hashlib.sha256(raw).hexdigest(), version="1.11", decoded_bytes=len(payload),
+    width, height, tiles = map_tiles(payload)
+    return dict(width=width, height=height, terrain_ids=sorted(set(tiles[::3])), elevation_levels=sorted(set(tiles[1::3])), name=name, sha256=hashlib.sha256(raw).hexdigest(), version="1.11", decoded_bytes=len(payload),
                 next_object_id=struct.unpack_from("<I", payload)[0],
                 data_version=struct.unpack_from("<f", payload, 4)[0])
 
