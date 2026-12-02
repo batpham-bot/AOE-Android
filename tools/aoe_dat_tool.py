@@ -31,7 +31,7 @@ def inspect_dat(path):
 def graphics_catalog(data):
     """Read classic VER 3.7 graphic records, not unit definitions.
     Layout reference: https://github.com/Tapsa/genieutils (LGPL-3.0-or-later).
-    Verified against privately supplied base and expansion DAT files.
+    Layout requires validation against actual base and expansion DAT files.
     """
     def take(n):
         nonlocal p
@@ -60,7 +60,7 @@ def graphics_catalog(data):
     for index, pointer in enumerate(pointers):
         if not pointer: continue
         start=take(77)
-        name=data[start:start+21].split(b"\\0")[0].decode("ascii",errors="replace")
+        name=data[start:start+21].split(b"\0")[0].decode("ascii",errors="replace")
         slp=struct.unpack_from("<i",data,start+34)[0]
         deltas=struct.unpack_from("<H",data,start+52)[0]
         frames,angles=struct.unpack_from("<HH",data,start+57)
