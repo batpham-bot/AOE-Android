@@ -5,6 +5,7 @@ import struct
 import zlib
 import zipfile
 import hashlib
+import math
 from pathlib import Path
 
 LIMIT = 32 * 1024 * 1024
@@ -65,10 +66,12 @@ def read_objects(payload, offset):
         pos += 4
         if count > 100000 or pos + count * 23 > len(payload):
             raise ValueError("Invalid object count")
-        for x, y, z, spawn, kind, state, rotation, frame in struct.iter_unpack(
-                "<fffIhBfh", payload[pos:pos + count * 23]):
+        for x, y, z, spawn, kind, state, rotation in struct.iter_unpack(
+                "<fffIhBf", payload[pos:pos + count * 23]):
+            if not all(math.isfinite(v) for v in (x, y, z, rotation)):
+                raise ValueError("Invalid object coordinates")
             objects.append(dict(owner=owner, x=x, y=y, z=z, spawn_id=spawn,
-                                object_id=kind, state=state, rotation=rotation, frame=frame))
+                                object_id=kind, state=state, rotation=rotation, frame=0))
         pos += count * 23
     if pos + 4 > len(payload) or struct.unpack_from("<I", payload, pos)[0] != groups:
         raise ValueError("Unexpected player section")
