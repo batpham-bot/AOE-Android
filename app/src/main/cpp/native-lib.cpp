@@ -425,14 +425,18 @@ void commandTile(int x,int y,rts::Id hitId=0){
     if(auto* b=field.buildingAt(to);b&&b->owner==0){
         bool ok=false;
         const auto target=b->id;
+        if(rts::Match::dropSite(*b,0)){
+            const auto delivery=eco::deliverSelectedTo(field,0,selection,target);
+            if(delivery.eligible){
+                tell(delivery.result);
+                if(delivery.assigned)fieldStatus="Chuyển hàng đến "+std::string(rts::spec(b->kind).name)+" - "+std::to_string(delivery.assigned)+"/"+std::to_string(delivery.eligible);
+                return;
+            }
+        }
         const bool repair=!b->complete()||b->hp<rts::spec(b->kind).hp;
         if(repair){
             for(auto id:selection)ok|=field.workAt(id,target)==rts::Result::Ok;
             if(ok){tell(rts::Result::Ok);return;}
-        }
-        if(b->kind==rts::BuildingKind::Core||b->kind==rts::BuildingKind::Depot){
-            for(auto id:selection)ok|=field.deliver(id)==rts::Result::Ok;
-            if(ok){fieldStatus="Đang chuyển hàng";return;}
         }
         if(b->kind!=rts::BuildingKind::Garden||field.nodeAt(to)<0){
             selection.clear();selectedBuilding=b->id;fieldStatus=rts::spec(b->kind).name;
@@ -1246,7 +1250,7 @@ void updateVision(){
             for(int tx=std::max(0,int(std::floor(x))-radius);tx<std::min(kColumns,int(std::ceil(x))+radius+1);++tx)
                 if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius)visible[ty*kColumns+tx]=explored[ty*kColumns+tx]=1;
     };
-    for(auto& u:field.units)if(u.owner==0&&u.hp>0)reveal(u.x,u.y,u.kind==rts::UnitKind::Crew?5:6);
+    for(auto& u:field.units)if(u.owner==0&&u.hp>0)reveal(u.x,u.y,u.kind==rts::UnitKind::Crew?rts::crewSight:6);
     for(auto& b:field.buildings)if(b.owner==0&&b.complete())reveal(float(b.cell.x),float(b.cell.y),4);
 }
 void centerField(){

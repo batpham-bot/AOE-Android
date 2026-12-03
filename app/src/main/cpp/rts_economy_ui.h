@@ -15,18 +15,11 @@ struct Summary {
 // The overview reports only currently visible resource sites (not hidden map
 // contents), stock and work orders belonging to the inspected team.
 template<class Visible> bool known(const Match& m,int owner,int i,const Visible& visible){
-    if(!m.available(i))return false;
-    const auto& n=m.nodes[std::size_t(i)];
-    if(n.kind>=4||!visible(n.cell))return false;
-    if(n.garden){
-        const auto* b=m.building(n.garden);
-        if(!b||!b->complete()||b->owner!=owner)return false;
-    }
-    return true;
+    return m.harvestable(owner,i)&&visible(m.nodes[std::size_t(i)].cell);
 }
 inline int workNode(const Match& m,const Unit& u){
     const int n=u.order==Order::Gather?u.node:u.order==Order::Deliver?u.resumeNode:-1;
-    return m.available(n)?n:-1;
+    return m.harvestable(u.owner,n)?n:-1;
 }
 template<class Visible> Summary summarize(const Match& m,int owner,const Visible& visible){
     Summary s;
@@ -53,6 +46,23 @@ inline std::vector<Id> workers(const Match& m,int owner,Scope scope,const std::v
         ids.push_back(u.id);
     std::sort(ids.begin(),ids.end());
     return ids;
+}
+struct DeliveryReport {int eligible=0,assigned=0;Result result=Result::NoSelection;};
+inline DeliveryReport deliverSelectedTo(Match& m,int owner,const std::vector<Id>& selected,Id target){
+    DeliveryReport report;
+    for(auto id:workers(m,owner,Scope::Selected,selected)){
+        const auto* u=m.unit(id);
+        if(!u||u->cargo<=0)continue;
+        ++report.eligible;
+        // An explicit drop-off resumes an existing harvest task afterwards,
+        // while workers carrying cargo from unrelated commands remain idle.
+        const int resume=u->order==Order::Gather?u->node:u->order==Order::Deliver?u->resumeNode:-1;
+        const auto result=m.deliverTo(id,target,resume);
+        if(result==Result::Ok)++report.assigned;
+        report.result=result;
+    }
+    if(report.assigned)report.result=Result::Ok;
+    return report;
 }
 struct Assignment {int eligible=0,assigned=0,sites=0;};
 // Use the normal gather/delivery rules; never generate resources, alter enemy

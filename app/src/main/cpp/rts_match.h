@@ -10,7 +10,7 @@
 
 namespace aoe::rts {
 // Original test rules and fixed board; no imported game definitions or levels.
-inline constexpr int width=30,height=18,hz=20;
+inline constexpr int width=30,height=18,hz=20,crewSight=5;
 inline constexpr float step=1.f/hz;
 using Id=std::uint32_t;
 using Stock=std::array<int,4>; // timber, metal, stone, provisions
@@ -200,6 +200,15 @@ struct Match {
     bool available(int n)const{
         return n>=0&&std::size_t(n)<nodes.size()&&nodes[n].remaining>0&&(!nodes[n].garden||building(nodes[n].garden));
     }
+    bool harvestable(int owner,int n)const{
+        if(!available(n)||nodes[n].kind>=4)return false;
+        if(!nodes[n].garden)return true;
+        const auto* b=building(nodes[n].garden);
+        return b&&b->owner==owner&&b->complete()&&b->kind==BuildingKind::Garden;
+    }
+    static bool dropSite(const Building& b,int owner){
+        return b.owner==owner&&b.complete()&&(b.kind==BuildingKind::Core||b.kind==BuildingKind::Depot);
+    }
     int population(int owner)const{
         return int(std::count_if(units.begin(),units.end(),[&](auto& u){return u.owner==owner&&u.hp>0;}));
     }
@@ -334,13 +343,22 @@ struct Match {
     }
     Result patrolGroup(const std::vector<Id>& ids,Cell to){return moveGroup(ids,to,true,true);}
     Result stop(Id id){auto* u=unit(id);if(!u)return Result::NoSelection;idle(*u);return Result::Ok;}
+    Result deliverTo(Id id,Id target,int resume=-1){
+        auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew||u->cargo<=0)return Result::Invalid;
+        const auto* b=building(target);
+        if(!b||!dropSite(*b,u->owner))return Result::Invalid;
+        auto route=routeFor(*u,b->cell,true);
+        if(route.empty())return Result::Blocked;
+        idle(*u);u->order=Order::Deliver;u->target=target;u->resumeNode=resume;
+        setPath(*u,std::move(route));return Result::Ok;
+    }
     Result deliver(Id id,int resume=-1){
         auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew||u->cargo<=0)return Result::Invalid;
         std::vector<Cell> best;Id target=0;
         // Try all depots with a free approach before settling for a
         // crowded one. A shorter but blocked depot should not stall cargo.
         for(bool crowd:{true,false}){
-            for(auto& b:buildings)if(b.owner==u->owner&&b.complete()&&(b.kind==BuildingKind::Core||b.kind==BuildingKind::Depot)){
+            for(auto& b:buildings)if(dropSite(b,u->owner)){
                 auto route=path(*u,b.cell,true,crowd);
                 if(!route.empty()&&(best.empty()||route.size()<best.size())){best=std::move(route);target=b.id;}
             }
@@ -351,10 +369,40 @@ struct Match {
     }
     Result gather(Id id,int n){
         auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
-        if(!available(n))return Result::Invalid;
+        if(!harvestable(u->owner,n))return Result::Invalid;
         if(u->cargo>=8||(u->cargo>0&&u->cargoKind!=int(nodes[n].kind)))return deliver(id,n);
         auto p=routeFor(*u,nodes[n].cell,true);if(p.empty())return Result::Blocked;
         idle(*u);u->order=Order::Gather;u->node=n;setPath(*u,std::move(p));return Result::Ok;
+    }
+    // Retarget only to the same material currently within this worker's
+    // own sight. Do not pick distant resources just because the map knows them.
+    int nearbyReplacement(const Unit& u,int previous)const{
+        if(previous<0||std::size_t(previous)>=nodes.size())return -1;
+        const auto kind=nodes[previous].kind;
+        int chosen=-1,best=std::numeric_limits<int>::max();
+        for(std::size_t i=0;i<nodes.size();++i){
+            const int n=int(i);const auto& node=nodes[i];
+            if(n==previous||node.kind!=kind||!harvestable(u.owner,n)||
+               distance(u.x,u.y,float(node.cell.x),float(node.cell.y))>crewSight)continue;
+            auto route=path(u,node.cell,true,false);
+            if(route.empty())continue;
+            int busy=0;
+            for(const auto& worker:units)if(worker.hp>0&&worker.owner==u.owner&&worker.id!=u.id&&worker.kind==UnitKind::Crew&&
+                ((worker.order==Order::Gather&&worker.node==n)||(worker.order==Order::Deliver&&worker.resumeNode==n)))++busy;
+            const int score=int(route.size())+4*busy;
+            if(score<best){best=score;chosen=n;}
+        }
+        return chosen;
+    }
+    bool resumeHarvest(Unit& u,int previous){
+        if(harvestable(u.owner,previous)&&gather(u.id,previous)==Result::Ok)return true;
+        const int n=nearbyReplacement(u,previous);
+        return n>=0&&gather(u.id,n)==Result::Ok;
+    }
+    void recoverHarvest(Unit& u,int previous){
+        if(resumeHarvest(u,previous))return;
+        if(u.cargo>0&&deliver(u.id,previous)==Result::Ok)return;
+        idle(u);
     }
     Result workAt(Id id,Id target){
         auto* u=unit(id);auto* b=building(target);
@@ -488,7 +536,7 @@ struct Match {
         if((elapsed+u.id)%8)return;
         Cell goal=u.goal;bool adjacent=false;
         if(u.order==Order::Gather){
-            if(!available(u.node))return;
+            if(!harvestable(u.owner,u.node))return;
             goal=nodes[u.node].cell;adjacent=true;
         }else if(u.order==Order::Attack||u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
             float x=0,y=0;if(!targetPosition(u.target,x,y))return;
@@ -587,28 +635,41 @@ struct Match {
         }
         if(u.order==Order::Gather){
             const int n=u.node;
-            if(!available(n)){if(u.cargo>0){if(deliver(u.id)!=Result::Ok)idle(u);}else idle(u);return;}
+            if(!harvestable(u.owner,n)){recoverHarvest(u,n);return;}
             auto& node=nodes[n];
             if(near(u,node.cell)){
                 clearPath(u);
                 if(++u.work>=std::max(4,10-teams[u.owner].logistics*2)){
                     u.work=0;--node.remaining;++u.cargo;u.cargoKind=int(node.kind);
-                    if(u.cargo>=8||node.remaining==0){if(deliver(u.id,n)!=Result::Ok)idle(u);}
+                    if(u.cargo>=8){
+                        const int next=node.remaining==0?nearbyReplacement(u,n):-1;
+                        if(deliver(u.id,next>=0?next:n)!=Result::Ok)idle(u);
+                    }else if(node.remaining==0)recoverHarvest(u,n);
                 }
-            }else if(!moving(u)&&!u.retry){setPath(u,routeFor(u,node.cell,true));u.retry=10;}
+            }else if(!moving(u)&&!u.retry){
+                auto route=routeFor(u,node.cell,true);
+                if(route.empty())recoverHarvest(u,n);
+                else{setPath(u,std::move(route));u.retry=10;}
+            }
             return;
         }
         if(u.order==Order::Deliver){
             auto* b=building(u.target);
-            if(!b||!b->complete()){
+            if(!b||!dropSite(*b,u.owner)){
                 int resume=u.resumeNode;if(deliver(u.id,resume)!=Result::Ok)idle(u);return;
             }
             if(near(u,b->cell)){
                 int n=u.resumeNode;
                 if(u.cargo>0&&u.cargoKind>=0){teams[u.owner].stock[u.cargoKind]+=u.cargo;}
                 u.cargo=0;u.cargoKind=-1;idle(u);
-                if(available(n))gather(u.id,n);
-            }else if(!moving(u)&&!u.retry){setPath(u,routeFor(u,b->cell,true));u.retry=10;}
+                if(n>=0)resumeHarvest(u,n);
+            }else if(!moving(u)&&!u.retry){
+                auto route=routeFor(u,b->cell,true);
+                if(route.empty()){
+                    const int resume=u.resumeNode;
+                    if(deliver(u.id,resume)!=Result::Ok)idle(u);
+                }else{setPath(u,std::move(route));u.retry=10;}
+            }
             return;
         }
         if(u.order==Order::Build||u.order==Order::Repair){
@@ -782,7 +843,7 @@ struct Match {
             if(u.cargo>0&&deliver(u.id)==Result::Ok)continue;
             int n=-1;float best=std::numeric_limits<float>::max();
             for(bool crowd:{true,false}){
-                for(std::size_t i=0;i<nodes.size();++i)if(available(int(i))){
+                for(std::size_t i=0;i<nodes.size();++i)if(harvestable(owner,int(i))){
                     const auto& v=nodes[i];float d=distance(u.x,u.y,v.cell.x,v.cell.y)+(v.kind==unsigned(preferred)?0.f:9.f);
                     if(d<best&&!path(u,v.cell,true,crowd).empty()){best=d;n=int(i);}
                 }

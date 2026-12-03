@@ -45,6 +45,15 @@ random generators or copies of any historical campaign.
 
 Select a crew member and tap a resource to collect material. Workers deliver
 limited cargo to a reachable depot or core before adding it to the stockpile.
+Workers with exhausted or unreachable targets try a reachable same-kind
+resource within their own five-tile sight radius. They preserve cargo and
+the intended work after delivery; hidden distant sources and enemy gardens
+are not automatically selected. Select cargo-carrying workers and tap a
+completed friendly core/depot to explicitly use that drop-off, even if it
+is damaged. Existing gathering resumes afterward; unrelated work is not
+automatically started. A lost or statically blocked depot falls back to
+another reachable drop-off. Cargo is retained if none is reachable.
+Mệnh lệnh > Trả hàng still selects a reachable depot automatically.
 Choose a building in ECONOMY or BUILD, select a site and confirm it;
 workers must reach it and finish it. Select a worker and tap a friendly
 unfinished or damaged structure to build or repair it. TRAIN reserves

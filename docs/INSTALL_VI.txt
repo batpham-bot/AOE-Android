@@ -33,6 +33,11 @@ CÀI ĐẶT APK ARM64
    tài nguyên cần lấy. Trận tạm dừng khi xem bảng. Chọn dân rảnh chọn
    toàn bộ công nhân rảnh và đưa camera tới nhóm. Mệnh lệnh > Bỏ chọn
    không dừng công việc; chạm nguồn tài nguyên để xem lượng còn lại.
+   Khi nguồn cạn/bị chắn, công nhân tìm nguồn cùng loại trong tầm nhìn
+   của mình; không lấy vườn của địch. Chọn dân mang hàng và chạm căn cứ
+   hoặc kho hoàn chỉnh để chỉ định nơi giao hàng, rồi tiếp tục việc lấy
+   tài nguyên trước đó. Nếu kho bị phá/chặn, dân tìm nơi giao khác;
+   nếu không có đường đến kho nào, hàng vẫn được giữ.
    Đội quân > Lập đội 1/2/3 lưu
    nhóm đang chọn; Chọn đội 1/2/3 chọn lại và đưa camera tới nhóm.
    Nút Chọn đội hiển thị số quân còn sống. Lưu trận v5 giữ các đội,
