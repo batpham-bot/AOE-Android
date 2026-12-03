@@ -587,6 +587,17 @@ void scanOriginalScenarios(const std::filesystem::path& root) {
 
 struct DatGraphic { unsigned index; int slp; unsigned frames,angles; float seconds; std::string name; };
 std::vector<DatGraphic> datGraphics;
+
+// Runtime counters describe the latest resource-loading attempt, not gameplay readiness.
+struct ResourceDiagnostics {
+    const char* status = "NO IMPORT PATH";
+    std::size_t datGraphics = 0;
+    std::size_t graphicsLayers = 0, interfaceLayers = 0;
+    std::size_t paletteColors = 0;
+    std::size_t spriteRoles = 0, spriteFrames = 0;
+    std::size_t flatTerrainFrames = 0, otherTerrainShapes = 0;
+};
+ResourceDiagnostics resourceDiagnostics;
 bool parseGraphicCatalog(const std::vector<std::uint8_t>& d) {
     std::size_t p=8;
     auto skip=[&](std::size_t n){if(p>d.size()||n>d.size()-p)throw 1;p+=n;};
@@ -649,6 +660,8 @@ bool inspectDat(const std::filesystem::path& path) {
 }
 
 bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
+    resourceDiagnostics = {};
+    resourceDiagnostics.status = "IMPORT STARTED";
     datGraphics.clear();
     bool preferExpansion = false;
     for (const auto& dat : findGameFiles(root, "empires.dat", true)) {
@@ -660,7 +673,11 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     }
     const auto interfaceLayers = loadArchiveLayers(root, "interfac.drs", preferExpansion);
     const auto graphicsLayers = loadArchiveLayers(root, "graphics.drs", preferExpansion);
+    resourceDiagnostics.datGraphics = datGraphics.size();
+    resourceDiagnostics.graphicsLayers = graphicsLayers.size();
+    resourceDiagnostics.interfaceLayers = interfaceLayers.size();
     if (interfaceLayers.empty() || graphicsLayers.empty()) {
+        resourceDiagnostics.status = "ARCHIVES MISSING";
         SDL_Log("AOE import: readable interface or graphics archives were not found.");
         return false;
     }
@@ -675,7 +692,9 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
             aoe::genie::parseJascPalette(paletteResource, palette, paletteSize, &error)) break;
         paletteSize = 0;
     }
+    resourceDiagnostics.paletteColors = paletteSize;
     if (!paletteSize) {
+        resourceDiagnostics.status = "PALETTE INVALID";
         SDL_Log("AOE palette lookup or parse failed: %s", error.c_str());
         return false;
     }
@@ -705,6 +724,8 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
                 SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);
                 g_terrain[i].push_back(tex);
             }
+            resourceDiagnostics.flatTerrainFrames += g_terrain[i].size();
+            resourceDiagnostics.otherTerrainShapes += incompatibleFrames;
             SDL_Log("Flat terrain bank %u: %zu loaded, %u incompatible dimensions skipped",
                     i,g_terrain[i].size(),incompatibleFrames);
         }
@@ -770,6 +791,11 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     }
     const auto loadedRoles = std::count_if(spriteSets.begin(), spriteSets.end(),
                                            [](const auto& set) { return !set.empty(); });
+    resourceDiagnostics.spriteRoles = static_cast<std::size_t>(loadedRoles);
+    for (const auto& set : spriteSets) resourceDiagnostics.spriteFrames += set.size();
+    resourceDiagnostics.status =
+        resourceDiagnostics.datGraphics && resourceDiagnostics.spriteRoles == spriteSets.size()
+        && resourceDiagnostics.flatTerrainFrames ? "DATA DECODED" : "PARTIAL DATA";
     SDL_Log("AOE sprite roles loaded: %zu/%zu",static_cast<std::size_t>(loadedRoles),spriteSets.size());
     return true;
 }
@@ -797,6 +823,24 @@ void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
         x+=4*scale;
     }
 }
+// Keep this panel separate from the map preview and avoid showing resource IDs.
+void drawResourceDiagnostics(SDL_Renderer* r) {
+    const auto& d = resourceDiagnostics;
+    constexpr int x = 710;
+    hudText(r,x,120,"DATA STATUS");
+    hudText(r,x,150,d.status);
+    hudText(r,x,184,"DAT GRAPHICS "+std::to_string(d.datGraphics));
+    hudText(r,x,206,"GRAPHICS DRS "+std::to_string(d.graphicsLayers));
+    hudText(r,x,228,"INTERFACE DRS "+std::to_string(d.interfaceLayers));
+    hudText(r,x,250,"PALETTE "+std::to_string(d.paletteColors));
+    hudText(r,x,272,"SPRITE ROLES "+std::to_string(d.spriteRoles)+"/"+std::to_string(spriteSets.size()));
+    hudText(r,x,294,"SPRITE FRAMES "+std::to_string(d.spriteFrames));
+    hudText(r,x,316,"FLAT TILES "+std::to_string(d.flatTerrainFrames));
+    hudText(r,x,338,"OTHER SHAPES "+std::to_string(d.otherTerrainShapes));
+    hudText(r,x,360,"SCENARIOS "+std::to_string(originalScenarios.size()));
+    hudText(r,x,400,"PREVIEW ONLY");
+}
+
 bool isoPreview=false;
 void drawMapBrowser(SDL_Renderer* r){
     fill(r,0,0,960,540,{24,29,27,255});
@@ -804,6 +848,7 @@ void drawMapBrowser(SDL_Renderer* r){
     hudText(r,390,22,"EXPLORE",2);
     hudText(r,570,22,isoPreview?"TOP VIEW":"ISO VIEW",2);
     hudText(r,820,22,"CLOSE",3);
+    drawResourceDiagnostics(r);
     if(originalScenarios.empty()){hudText(r,30,100,"NO SUPPORTED MAPS");return;}
     auto name=originalScenarios[mapIndex].path.filename().string();
     std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(std::toupper(c));});
