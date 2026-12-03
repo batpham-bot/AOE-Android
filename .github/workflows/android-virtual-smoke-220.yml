@@ -1,0 +1,153 @@
+name: Android virtual smoke test - ARM64 APK 220
+
+on:
+  push:
+    branches: [android-smoke-220]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Download existing ARM64 APK from build 220
+        uses: actions/download-artifact@v4
+        with:
+          name: aoe-android-arm64-debug-apk
+          run-id: 47070918767
+          github-token: ${{ github.token }}
+          path: apk
+
+      - name: Verify APK contains only ARM64 native libraries
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('apk/app-debug.apk') as z:
+              abis = {n.split('/')[1] for n in z.namelist()
+                      if n.startswith('lib/') and n.endswith('.so')}
+          print('APK native ABIs:', sorted(abis))
+          assert abis == {'arm64-v8a'}, abis
+          PY
+
+      - name: Prepare Android 11 virtual device with native bridge
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-output
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name aoe-smoke --package "system-images;android-30;google_apis;x86_64"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd aoe-smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 > smoke-output/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          deadline=$((SECONDS+300))
+          while [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]]; do
+            if (( SECONDS > deadline )); then echo "Android boot timeout"; exit 1; fi
+            sleep 5
+          done
+          adb shell input keyevent 82
+          adb shell getprop ro.build.version.release | tee smoke-output/android-version.txt
+          adb shell getprop ro.product.cpu.abilist | tee smoke-output/abis.txt
+          grep -q 'arm64-v8a' smoke-output/abis.txt
+          adb shell getprop ro.dalvik.vm.native.bridge | tee smoke-output/native-bridge.txt
+
+      - name: Install and smoke test exact ARM64 APK without game data
+        run: |
+          set -euo pipefail
+          pkg=com.batpham.aoe.debug
+          adb install --abi arm64-v8a apk/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n "$pkg/com.batpham.aoe.MainActivity" | tee smoke-output/launch-clean.txt
+          sleep 12
+          adb shell pidof "$pkg" | tee smoke-output/pid-clean.txt
+          test -s smoke-output/pid-clean.txt
+          adb shell dumpsys activity activities > smoke-output/activity-clean.txt
+          adb logcat -d > smoke-output/logcat-clean.txt
+          grep -F 'AOE Android SDL2 prototype started.' smoke-output/logcat-clean.txt
+          adb exec-out screencap -p > smoke-output/01-clean-launch.png
+          adb shell am force-stop "$pkg"
+
+      - name: Generate wholly synthetic format fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p fixture
+          python3 - <<'PY'
+          import struct, zlib
+          from pathlib import Path
+          def drs(path, extension, rid, payload):
+              header=bytearray(64)
+              struct.pack_into('<II',header,56,1,88)
+              path.write_bytes(header + extension + struct.pack('<IIIII',76,1,rid,88,len(payload)) + payload)
+          drs(Path('fixture/graphics.drs'),b'test',1,b'generated test payload')
+          pal=('JASC-PAL\n0100\n256\n'+''.join(f'{i} {i} {i}\n' for i in range(256))).encode()
+          drs(Path('fixture/interfac.drs'),b'anib',50500,pal)
+          data=bytearray(14272+12)
+          for p in (0,260,12848,14272):
+              struct.pack_into('<I',data,p,0xffffff9d)
+          w,h=10,8
+          struct.pack_into('<II',data,14276,w,h)
+          for y in range(h):
+              for x in range(w):
+                  data.extend(((x//3+y//3)%5,0,0))
+          data.extend(struct.pack('<I',9)+bytes(128)+bytes(36)+struct.pack('<I',9))
+          raw=zlib.compressobj(wbits=-15)
+          header=bytearray(28)
+          struct.pack_into('<II',header,0,0x31312e31,20)
+          Path('fixture/synthetic.scn').write_bytes(header+raw.compress(data)+raw.flush())
+          PY
+
+      - name: Test installed data startup and map library
+        run: |
+          set -euo pipefail
+          pkg=com.batpham.aoe.debug
+          adb shell run-as "$pkg" mkdir -p files/game_data
+          for f in graphics.drs interfac.drs synthetic.scn; do
+            adb shell -T "run-as $pkg sh -c 'cat > files/game_data/$f'" < "fixture/$f"
+          done
+          adb logcat -c
+          adb shell am start -W -n "$pkg/com.batpham.aoe.MainActivity" | tee smoke-output/launch-fixture.txt
+          deadline=$((SECONDS+45))
+          while ! adb logcat -d | grep -F 'Original scenarios available: 1' >/dev/null; do
+            if (( SECONDS > deadline )); then adb logcat -d > smoke-output/logcat-fixture.txt; echo "Synthetic map did not load"; exit 1; fi
+            sleep 3
+          done
+          sleep 3
+          adb shell pidof "$pkg" | tee smoke-output/pid-fixture.txt
+          test -s smoke-output/pid-fixture.txt
+          adb logcat -d > smoke-output/logcat-fixture.txt
+          grep -F 'Original scenarios available: 1' smoke-output/logcat-fixture.txt
+          adb exec-out screencap -p > smoke-output/02-synthetic-map-library.png
+          # Tap FIELD TEST then the BUILD tab using the screenshot's dimensions.
+          python3 - <<'PY'
+          import struct, subprocess, time
+          from pathlib import Path
+          image=Path('smoke-output/02-synthetic-map-library.png').read_bytes()
+          assert image[:8]==b'\x89PNG\r\n\x1a\n'
+          w,h=struct.unpack('>II',image[16:24])
+          assert w>h,(w,h)
+          scale=min(w/960,h/540)
+          def tap(x,y):
+              px=round((w-960*scale)/2+x*scale)
+              py=round((h-540*scale)/2+y*scale)
+              subprocess.check_call(['adb','shell','input','tap',str(px),str(py)])
+          tap(865,25)
+          time.sleep(2)
+          tap(470,470)
+          time.sleep(2)
+          PY
+          adb exec-out screencap -p > smoke-output/03-field-test.png
+          adb shell pidof "$pkg" | tee smoke-output/pid-after-taps.txt
+          test -s smoke-output/pid-after-taps.txt
+          adb logcat -d > smoke-output/logcat-final.txt
+          if grep -E 'FATAL EXCEPTION|Fatal signal [0-9]+' smoke-output/logcat-final.txt; then exit 1; fi
+          echo "ARM64 APK installed, renderer started, synthetic scenario parsed, and process remained alive."
+      - name: Upload screenshots and logs (synthetic data only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-220-evidence
+          path: smoke-output/
+          if-no-files-found: warn
+          retention-days: 7
