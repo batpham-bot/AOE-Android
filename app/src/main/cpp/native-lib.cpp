@@ -687,18 +687,26 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         for (unsigned i=0; i<g_terrain.size(); ++i) {
             aoe::genie::ByteView tile;
             if (!findLayeredResource(terrainLayers, "pls",15000+i,tile,&error)) continue;
-            for(unsigned frame=0;frame<25;++frame){
-            aoe::genie::SlpFrame f;
-            if(!aoe::genie::decodeSlpFrame(tile,frame,1,palette,paletteSize,f,&error))break;
-            if(f.width!=65||f.height!=33)break;
-            SDL_Surface* surf=SDL_CreateRGBSurfaceWithFormatFrom(f.rgba.data(),f.width,f.height,32,f.width*4,SDL_PIXELFORMAT_RGBA32);
-            if (!surf) continue;
-            SDL_Texture* tex=SDL_CreateTextureFromSurface(renderer,surf);
-            SDL_FreeSurface(surf);
-            if (!tex) continue;
-            SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);
-            g_terrain[i].push_back(tex);
+            unsigned incompatibleFrames = 0;
+            for(unsigned frame=0;frame<25;++frame) {
+                aoe::genie::SlpFrame f;
+                if(!aoe::genie::decodeSlpFrame(tile,frame,1,palette,paletteSize,f,&error)) break;
+                // The current flat-tile renderer accepts only this footprint.
+                // Other dimensions may occur between valid flat variants.
+                if(f.width!=65||f.height!=33) {
+                    ++incompatibleFrames;
+                    continue;
+                }
+                SDL_Surface* surf=SDL_CreateRGBSurfaceWithFormatFrom(f.rgba.data(),f.width,f.height,32,f.width*4,SDL_PIXELFORMAT_RGBA32);
+                if (!surf) continue;
+                SDL_Texture* tex=SDL_CreateTextureFromSurface(renderer,surf);
+                SDL_FreeSurface(surf);
+                if (!tex) continue;
+                SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND);
+                g_terrain[i].push_back(tex);
             }
+            SDL_Log("Flat terrain bank %u: %zu loaded, %u incompatible dimensions skipped",
+                    i,g_terrain[i].size(),incompatibleFrames);
         }
     }
     // Optional private asset mapping: eight roles, one SLP ID per line.
