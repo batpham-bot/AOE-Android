@@ -114,5 +114,5 @@ int main(){
     for(auto id:ids)assert(m.unit(id)->order==Order::Patrol);
     a.match=m;assert(save::decode(save::encode(a),b));
     for(int i=0;i<300;++i){advance(a.match,1);b.match.tick();assert(save::encode(a)==save::encode(b));}
-    std::cout<<"Formation: ranks/files, four directions, distinct slots, obstacles, bounds, owner/crew filtering and v4 route/patrol continuation passed\n";
+    std::cout<<"Formation: ranks/files, four directions, distinct slots, obstacles, bounds, owner/crew filtering and v5 route/patrol continuation passed\n";
 }

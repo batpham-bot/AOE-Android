@@ -2,6 +2,7 @@
 #include "prototype_ui.h"
 #include "rts_match.h"
 #include "rts_formation.h"
+#include "rts_groups.h"
 #include "rts_command_ui.h"
 #include <zlib.h>
 #include <cassert>
@@ -44,6 +45,7 @@ int main(){
     }
     for(auto formation:{rts::Formation::Compact,rts::Formation::Line,rts::Formation::Column})
         assert(vi::width(rts::formationButtonLabel(formation),1)<=actionRect(6,commands(Page::Squads).count).w-10);
+    for(unsigned slot=0;slot<3;++slot)assert(vi::width(rts::groupRecallLabel(slot,60),1)<=actionRect(slot*2+1,commands(Page::Squads).count).w-10);
     for(const auto& p:guidePages){
         assert(vi::width(p.title,3)<=520);
         for(const auto* line:p.lines)assert(vi::width(line,2)<=636);

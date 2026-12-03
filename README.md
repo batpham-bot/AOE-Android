@@ -86,9 +86,10 @@ Chọn dân rảnh selects all idle workers and centers the camera. ORDERS > B�
 clears the selection without stopping workers; tap a visible resource site
 to inspect its actual remaining amount and workforce. No new save fields.
 SQUADS has
-three temporary control groups: SET stores the current selection; SELECT
+three persistent control groups: SET stores the current selection; SELECT
 recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same
-functions; Space toggles pause. Control groups reset on new or loaded matches.
+functions; Space toggles pause. Recall buttons show the number of surviving
+units in each group. Groups reset on a new match, but restore from v5 saves.
 The **Đội quân > ĐH** button cycles compact (previous behavior), line
 (up to five abreast) and column (up to five deep). Multi-unit movement,
 attack-move and patrol orient destination slots along the direction of
@@ -96,8 +97,8 @@ travel. Blocked/out-of-bounds slots seek nearby reachable cells without
 taking an assigned ideal slot; the HUD reports the accepted/eligible count.
 Crew are excluded from combat orders. Actual movement remains independent
 and collision-aware, not a synchronized march. Active routes and patrol
-endpoints are saved with the existing v4 format; the formation preference
-is session-local and starts compact after relaunch.
+endpoints and the current formation preference are saved with the v5 format.
+Earlier saves restore compact formation and no selection or groups.
 Selected
 units show the explored portion of their route. Each mission has a distinct
 terrain palette, coherent grass/earth patches, surface texture, fog and
@@ -118,7 +119,11 @@ synthesized feedback effects, independent of all imported media.
 
 The separate, app-private manual and automatic save slots use a versioned
 little-endian format with a checksum, bounded decoding and temporary-file
-replacement. Version 4 also records active patrol endpoints. Version 3
+replacement. Version 5 also records the three control groups, selected owned
+units or building, and formation; stale/dead unit IDs are omitted on write.
+Pending touch targeting modes are cleared on load to avoid stray commands.
+Older APKs cannot read v5 saves after those slots are updated.
+Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field
 for the map library, on app background/quit, and at match completion.

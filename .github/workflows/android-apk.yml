@@ -45,6 +45,8 @@ jobs:
           "$RUNNER_TEMP/test-rts-match"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o "$RUNNER_TEMP/test-rts-save"
           "$RUNNER_TEMP/test-rts-save" "$(mktemp -d)"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_control_save.cpp -o "$RUNNER_TEMP/test-rts-control-save"
+          "$RUNNER_TEMP/test-rts-control-save" "$(mktemp -d)"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_missions.cpp -o "$RUNNER_TEMP/test-rts-missions"
           "$RUNNER_TEMP/test-rts-missions"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_ai.cpp -o "$RUNNER_TEMP/test-rts-ai"

@@ -1,4 +1,5 @@
 #include "rts_save.h"
+#include "rts_save_test_utils.h"
 #include <cassert>
 #include <iostream>
 #include <set>
@@ -93,13 +94,14 @@ int main(){
     assert(!save::decode(save::encode(a),b)&&save::encode(b)==valid);
     m.unit(id)->patrolOther={14,2};
     assert(!save::decode(save::encode(a),b)&&save::encode(b)==valid);
-    auto falseLegacy=valid;falseLegacy[4]=3;checksum(falseLegacy);
+    m.unit(id)->patrolOther={2,2};
+    auto falseLegacy=save::test::v4Fixture(a);falseLegacy[4]=3;checksum(falseLegacy);
     assert(!save::decode(falseLegacy,b));
 
     // Non-patrol v3 layout has identical fields and retains difficulty.
     save::Snapshot old;old.match.reset(Mission::HoldRelay,Difficulty::Veteran);
     for(int t=0;t<150;++t)old.match.tick();
-    const auto modern=save::encode(old);auto v3=modern;v3[4]=3;checksum(v3);
+    const auto modern=save::encode(old);auto v3=save::test::v4Fixture(old);v3[4]=3;checksum(v3);
     assert(save::decode(v3,b)&&save::encode(b)==modern);
     // Prices shown by the HUD match the actual deductions at every level.
     for(int tier=1;tier<=3;++tier)for(unsigned index=1;index<=4;++index){
@@ -111,5 +113,5 @@ int main(){
         assert(p.teams[0].researchRemaining==Match::researchDuration(research));
         for(unsigned i=0;i<4;++i)assert(p.teams[0].stock[i]==before[i]-price[i]);
     }
-    std::cout<<"Patrol: "<<turns<<" single turns, "<<groupTurns<<" group turns; combat, save v3/v4, retry, stop and research prices passed\n";
+    std::cout<<"Patrol: "<<turns<<" single turns, "<<groupTurns<<" group turns; combat, save v3/v5, retry, stop and research prices passed\n";
 }

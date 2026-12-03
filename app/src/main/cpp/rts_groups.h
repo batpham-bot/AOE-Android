@@ -1,5 +1,6 @@
 #pragma once
 #include "rts_match.h"
+#include <string>
 
 namespace aoe::rts {
 struct ControlGroups {
@@ -23,6 +24,9 @@ struct ControlGroups {
         groups[slot]=live(m,owner,groups[slot]);return groups[slot];
     }
 };
+inline std::string groupRecallLabel(unsigned slot,std::size_t count){
+    return "Chọn đội "+std::to_string(slot+1)+" ("+std::to_string(count)+")";
+}
 inline Id nextIdleCrew(const Match& m,int owner,Id after){
     Id first=0,next=0;
     for(const auto& u:m.units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew&&u.order==Order::Idle){

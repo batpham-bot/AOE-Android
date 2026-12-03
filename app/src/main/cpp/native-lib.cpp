@@ -1274,6 +1274,7 @@ void initSaveSlots(){
 bool saveField(bool automatic){
     if(automatic&&!autoSaveEnabled)return false;
     rts::save::Snapshot s;s.match=field;s.cameraX=cameraX;s.cameraY=cameraY;s.zoom=zoom;s.sounds=fieldSounds;
+    s.squads=squads;s.formation=formation;s.selection=selection;s.selectedBuilding=selectedBuilding;
     updateVision();std::copy(explored.begin(),explored.end(),s.explored.begin());
     const bool ok=rts::save::write(automatic?autoSlot:manualSlot,s);
     if(!ok&&automatic){autoSaveEnabled=false;SDL_Log("Local autosave unavailable");}
@@ -1282,9 +1283,9 @@ bool saveField(bool automatic){
 bool loadField(bool automatic){
     rts::save::Snapshot s;
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
-    field=std::move(s.match);missionMenu=guideOpen=producerOpen=economyOpen=false;inspectedNode=-1;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
+    field=std::move(s.match);missionMenu=guideOpen=producerOpen=economyOpen=false;inspectedNode=-1;squads=std::move(s.squads);formation=s.formation;cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
-    selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
+    selection=std::move(s.selection);selectedBuilding=s.selectedBuilding;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
     fieldStatus="Đã tải trận - chạm Tiếp tục";commandPage=ui::Page::Match;
     return true;
 }
@@ -1464,7 +1465,11 @@ void drawPrototypeHud(SDL_Renderer* r){
         auto rect=ui::actionRect(i,commands.count);
         const auto& c=commands.data[i];const auto price=actionCost(c.action);
         const auto offer=commandOffer(c.action);
-        const auto label=c.action==ui::Action::Formation?rts::formationButtonLabel(formation):c.action==ui::Action::Pause&&fieldPaused?"Tiếp tục":c.action==ui::Action::Sound?(fieldSounds?"Bật âm thanh":"Tắt âm thanh"):c.label;
+        std::string label=c.action==ui::Action::Formation?rts::formationButtonLabel(formation):c.action==ui::Action::Pause&&fieldPaused?"Tiếp tục":c.action==ui::Action::Sound?(fieldSounds?"Bật âm thanh":"Tắt âm thanh"):c.label;
+        if(c.action==ui::Action::Recall1||c.action==ui::Action::Recall2||c.action==ui::Action::Recall3){
+            const auto slot=(static_cast<unsigned>(c.action)-static_cast<unsigned>(ui::Action::Recall1))/2;
+            label=rts::groupRecallLabel(slot,rts::ControlGroups::live(field,0,squads.groups[slot]).size());
+        }
         if(!offer){drawUiButton(r,rect,label,commandActive(c));continue;}
         const bool ready=offer->result==rts::Result::Ok;
         drawUiButton(r,{rect.x,rect.y,rect.w,20},label,commandActive(c));

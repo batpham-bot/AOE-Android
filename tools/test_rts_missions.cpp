@@ -1,4 +1,5 @@
 #include "rts_save.h"
+#include "rts_save_test_utils.h"
 #include <cassert>
 #include <iostream>
 #include <set>
@@ -74,12 +75,11 @@ int main(){
         }
     }
     assert(defended.result==1&&defended.elapsed==relaySeconds*hz);
-    // The previously published v1 format is byte-for-byte the same except for
-    // the version, mission and difficulty words. Decode to standard Outpost.
+    // Published v1 has no mission, difficulty or v5 control-state extension. Decode to standard Outpost.
     save::Snapshot legacy;legacy.match.gather(legacy.match.units[0].id,0);
     for(int i=0;i<43;++i)legacy.match.tick();
     legacy.sounds=false;legacy.explored[12]=1;
-    const auto modern=save::encode(legacy);auto old=modern;
+    const auto modern=save::encode(legacy);auto old=save::test::v4Fixture(legacy);
     old.erase(old.begin()+8,old.begin()+16);old[4]=1;
     const auto hash=save::checksum(old,old.size()-4);
     for(unsigned i=0;i<4;++i)old[old.size()-4+i]=std::uint8_t(hash>>(8*i));

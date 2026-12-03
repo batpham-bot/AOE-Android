@@ -1,5 +1,7 @@
 #pragma once
 #include "rts_match.h"
+#include "rts_groups.h"
+#include "rts_formation.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -9,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=4;
+inline constexpr std::uint32_t magic=0x5354524f,version=5;
 using Bytes=std::vector<std::uint8_t>;
 struct Snapshot {
     Match match;
@@ -17,6 +19,10 @@ struct Snapshot {
     int cameraX=0,cameraY=0;
     float zoom=1;
     bool sounds=true;
+    ControlGroups squads;
+    Formation formation=Formation::Compact;
+    std::vector<Id> selection;
+    Id selectedBuilding=0;
 };
 inline std::uint32_t checksum(const Bytes& bytes,std::size_t n){
     std::uint32_t h=2166136261u;
@@ -52,6 +58,23 @@ struct Reader{
     Cell cell(){return {range(0,width-1),range(0,height-1)};}
     template<class E>E enumeration(unsigned max){return static_cast<E>(count(max));}
 };
+// Selection and control groups may reference recent casualties in the live UI.
+// Canonicalize them on write, but reject malformed references on read.
+inline void writeOwnedIds(Writer& w,const Match& m,const std::vector<Id>& ids){
+    auto live=ControlGroups::live(m,0,ids);
+    w.number(static_cast<std::uint32_t>(live.size()));
+    for(auto id:live)w.number(id);
+}
+inline bool readOwnedIds(Reader& r,const Match& m,std::vector<Id>& ids){
+    const auto n=r.count(60);
+    for(unsigned i=0;i<n&&r.ok;++i){
+        const auto id=r.number();
+        const auto* u=m.unit(id);
+        if(!r.ok||!u||u->owner!=0||std::find(ids.begin(),ids.end(),id)!=ids.end())return false;
+        ids.push_back(id);
+    }
+    return r.ok;
+}
 inline Bytes encode(const Snapshot& s){
     Writer w;const auto& m=s.match;
     w.number(magic);w.number(version);w.enumeration(m.mission);w.enumeration(m.difficulty);
@@ -81,6 +104,13 @@ inline Bytes encode(const Snapshot& s){
     w.number(m.nodes.size());
     for(auto& n:m.nodes){w.cell(n.cell);w.number(n.kind);w.integer(n.remaining);w.number(n.garden);}
     w.integer(s.cameraX);w.integer(s.cameraY);w.real(s.zoom);w.number(s.sounds);
+    w.enumeration(s.formation);
+    for(const auto& group:s.squads.groups)writeOwnedIds(w,m,group);
+    const auto chosen=ControlGroups::live(m,0,s.selection);
+    w.number(static_cast<std::uint32_t>(chosen.size()));
+    for(auto id:chosen)w.number(id);
+    const auto* b=m.building(s.selectedBuilding);
+    w.number(chosen.empty()&&b&&b->owner==0?b->id:0);
     for(auto v:s.explored)w.bytes.push_back(v);
     w.number(checksum(w.bytes,w.bytes.size()));return w.bytes;
 }
@@ -173,6 +203,16 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         if(auto* b=m.building(u.target);b&&(u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver)&&b->owner!=u.owner)return false;
     }
     s.cameraX=r.range(-1000,1000);s.cameraY=r.range(-1000,1000);s.zoom=r.real(.75f,1.75f);s.sounds=r.count(1);
+    if(fileVersion>=5){
+        s.formation=r.enumeration<Formation>(2);
+        for(auto& group:s.squads.groups)if(!readOwnedIds(r,m,group))return false;
+        if(!readOwnedIds(r,m,s.selection))return false;
+        s.selectedBuilding=r.number();
+        if(s.selectedBuilding){
+            const auto* b=m.building(s.selectedBuilding);
+            if(!b||b->owner!=0||!s.selection.empty())return false;
+        }
+    }
     if(!r.ok||r.pos>r.end||r.end-r.pos!=s.explored.size())return false;
     for(auto& v:s.explored){v=bytes[r.pos++];if(v>1)return false;}
     out=std::move(s);return true;

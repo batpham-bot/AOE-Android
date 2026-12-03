@@ -1,0 +1,28 @@
+#pragma once
+#include "rts_save.h"
+#include <cassert>
+
+namespace aoe::rts::save::test {
+inline void repairChecksum(Bytes& bytes){
+    const auto h=checksum(bytes,bytes.size()-4);
+    for(unsigned i=0;i<4;++i)bytes[bytes.size()-4+i]=std::uint8_t(h>>(8*i));
+}
+// Versions 1-4 share the pre-v5 body (subject to their original header and
+// patrol differences). Strip the new empty control-state extension to create
+// a synthetic v4 fixture; check every removed byte rather than guess offsets.
+inline Bytes v4Fixture(Snapshot snapshot){
+    snapshot.squads.clear();
+    snapshot.formation=Formation::Compact;
+    snapshot.selection.clear();
+    snapshot.selectedBuilding=0;
+    auto bytes=encode(snapshot);
+    constexpr auto extension=4*(1+ControlGroups::count+1+1);
+    const auto end=bytes.end()-4-snapshot.explored.size();
+    const auto start=end-extension;
+    assert(std::all_of(start,end,[](auto v){return v==0;}));
+    bytes.erase(start,end);
+    bytes[4]=4;
+    repairChecksum(bytes);
+    return bytes;
+}
+}

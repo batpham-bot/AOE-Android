@@ -1,4 +1,5 @@
 #include "rts_save.h"
+#include "rts_save_test_utils.h"
 #include <cassert>
 #include <iostream>
 using namespace aoe::rts;
@@ -90,7 +91,7 @@ int main(){
     save::Snapshot old,b;old.match.reset(Mission::SupplyCrossing);
     for(int t=0;t<43;++t)old.match.tick();
     const auto modern=save::encode(old);
-    auto v2=modern;v2.erase(v2.begin()+12,v2.begin()+16);v2[4]=2;checksum(v2);
+    auto v2=save::test::v4Fixture(old);v2.erase(v2.begin()+12,v2.begin()+16);v2[4]=2;checksum(v2);
     assert(save::decode(v2,b)&&save::encode(b)==modern);
     auto bad=modern;bad[12]=99;checksum(bad);
     assert(!save::decode(bad,b)&&save::encode(b)==modern);
