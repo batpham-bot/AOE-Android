@@ -190,13 +190,14 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
         if (left == 0x8000 || right == 0x8000) continue;
         if (static_cast<std::uint32_t>(left) + right > width)
             return fail(error, "SLP edge row exceeds frame width");
+        const std::uint32_t rowEnd = width - right;
         std::uint32_t x = left;
         std::size_t pos = u32(slp.data + commandTable + static_cast<std::size_t>(y) * 4);
         if (pos >= slp.size) return fail(error, "SLP command offset is outside resource");
         bool ended = false;
         std::uint32_t steps = 0;
         auto put = [&](std::uint16_t index) {
-            if (x < width && index < paletteSize) {
+            if (x < rowEnd && index < paletteSize) {
                 const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4;
                 output.rgba[at] = palette[index].r;
                 output.rgba[at + 1] = palette[index].g;
@@ -277,8 +278,9 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
             } else {
                 return fail(error, "Unsupported SLP drawing command");
             }
-            if (x > width) return fail(error, "SLP drawing command exceeds row width");
+            if (x > rowEnd) return fail(error, "SLP drawing command exceeds row outline");
         }
+        if (x != rowEnd) return fail(error, "SLP row ended before its outline");
     }
     return true;
 }
