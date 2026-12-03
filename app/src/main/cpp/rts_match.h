@@ -196,17 +196,42 @@ struct Match {
     }
     Cell cell(const Unit& u)const{return {int(std::lround(u.x)),int(std::lround(u.y))};}
     static std::array<Cell,4> neighbors(Cell p){return {{{p.x+1,p.y},{p.x,p.y+1},{p.x-1,p.y},{p.x,p.y-1}}};}
-    std::vector<Cell> path(const Unit& u,Cell to,bool adjacent=false)const{
+    // Fixed obstacle grid plus optional live crowd occupancy. The latter is
+    // advisory for planning; continuous-space checks in walk enforce spacing.
+    std::vector<Cell> path(const Unit& u,Cell to,bool adjacent=false,bool crowd=false)const{
         if(!inside(to))return {};
-        auto start=cell(u);
-        if(!inside(start))return {};
+        const auto start=cell(u);if(!inside(start))return {};
         std::vector<std::uint8_t> grid(width*height);
-        for(int y=0;y<height;++y)for(int x=0;x<width;++x)grid[y*width+x]=blocked({x,y});
-        if(adjacent&&!same(start,to))grid[to.y*width+to.x]=1;
+        auto mark=[&](Cell p){if(inside(p))grid[p.y*width+p.x]=1;};
+        for(int y=0;y<height;++y)for(int x=0;x<width;++x)if(water({x,y}))mark({x,y});
+        for(const auto& b:buildings)if(b.hp>0)mark(b.cell);
+        for(std::size_t i=0;i<nodes.size();++i)if(available(int(i)))mark(nodes[i].cell);
+        if(crowd)for(const auto& e:units)if(e.hp>0&&e.id!=u.id){
+            const auto c=cell(e);mark(c);
+            // A unit between two cell centers can obstruct both centers.
+            for(auto n:neighbors(c))if(distance(e.x,e.y,float(n.x),float(n.y))<separation)mark(n);
+        }
+        if(crowd){
+            // Two approaching units may round to the same cell. Reject
+            // first edges aimed straight through the other unit instead of
+            // repeatedly selecting the same impossible edge.
+            for(auto n:neighbors(start))if(inside(n)){
+                float d=distance(u.x,u.y,float(n.x),float(n.y));
+                if(d>.0001f){
+                    const float length=std::min(d,spec(u.kind).speed*step);
+                    if(!clearStep(u,u.x+(n.x-u.x)*length/d,u.y+(n.y-u.y)*length/d))mark(n);
+                }
+            }
+        }
+        if(adjacent&&!same(start,to))mark(to);
         grid[start.y*width+start.x]=0;
         std::vector<Cell> best;
         auto tryGoal=[&](Cell p){
             if(!inside(p)||grid[p.y*width+p.x])return;
+            // Other units already travelling here have first claim to the
+            // interaction slot. They do not block the entire approach route.
+            if(crowd&&!same(p,start))for(const auto& e:units)
+                if(e.hp>0&&e.id!=u.id&&e.next<e.route.size()&&same(e.route.back(),p))return;
             auto route=aoe::findPath(width,height,grid,start,p);
             if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
         };
@@ -214,8 +239,26 @@ struct Match {
         else tryGoal(to);
         return best;
     }
+    std::vector<Cell> routeFor(const Unit& u,Cell to,bool adjacent=false)const{
+        auto route=path(u,to,adjacent,true);
+        // A temporarily occupied passage is still reachable. Keep the order
+        // and wait/replan rather than discard it or charge resources twice.
+        if(route.empty())route=path(u,to,adjacent,false);
+        return route;
+    }
+    bool goalFree(const Unit& u,Cell p)const{
+        if(blocked(p))return false;
+        for(const auto& e:units)if(e.hp>0&&e.id!=u.id){
+            if(distance(e.x,e.y,float(p.x),float(p.y))<.75f)return false;
+            if(e.next<e.route.size()&&same(e.route.back(),p))return false;
+        }
+        return true;
+    }
     void setPath(Unit& u,std::vector<Cell> route){
         u.route=std::move(route);u.next=0;
+        // A replan starts at the cell containing the unit, not its precise
+        // center. Avoid stepping backwards into another unit to align first.
+        if(u.route.size()>1&&same(u.route.front(),cell(u)))u.next=1;
     }
     void clearPath(Unit& u){u.route.clear();u.next=0;}
     void idle(Unit& u){
@@ -227,13 +270,20 @@ struct Match {
         auto* u=unit(id);if(!u)return Result::NoSelection;
         if(engage&&u->kind==UnitKind::Crew)return Result::Invalid;
         if(blocked(to))return Result::Blocked;
-        auto p=path(*u,to);if(p.empty())return Result::Blocked;
+        auto p=routeFor(*u,to);if(p.empty())return Result::Blocked;
         idle(*u);u->order=engage?Order::AttackMove:Order::Move;u->goal=to;setPath(*u,std::move(p));return Result::Ok;
     }
     Result moveGroup(const std::vector<Id>& ids,Cell to,bool engage=false){
         if(!inside(to))return Result::Blocked;
         std::vector<Cell> used;
-        for(auto id:ids){
+        std::vector<Id> sorted;
+        for(auto id:ids)if(unit(id)&&std::find(sorted.begin(),sorted.end(),id)==sorted.end())sorted.push_back(id);
+        std::sort(sorted.begin(),sorted.end(),[&](Id a,Id b){
+            const auto* u=unit(a);const auto* v=unit(b);
+            const float da=distance(u->x,u->y,float(to.x),float(to.y)),db=distance(v->x,v->y,float(to.x),float(to.y));
+            return da==db?a<b:da<db;
+        });
+        for(auto id:sorted){
             auto* u=unit(id);if(!u||(engage&&u->kind==UnitKind::Crew))continue;
             bool assigned=false;
             for(int radius=0;radius<=6&&!assigned;++radius)
@@ -241,7 +291,7 @@ struct Match {
                     for(int dx=-radius;dx<=radius&&!assigned;++dx){
                         if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
                         Cell p{to.x+dx,to.y+dy};
-                        if(blocked(p)||std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
+                        if(!goalFree(*u,p)||std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
                         if(move(id,p,engage)==Result::Ok){used.push_back(p);assigned=true;}
                     }
         }
@@ -251,9 +301,14 @@ struct Match {
     Result deliver(Id id,int resume=-1){
         auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew||u->cargo<=0)return Result::Invalid;
         std::vector<Cell> best;Id target=0;
-        for(auto& b:buildings)if(b.owner==u->owner&&b.complete()&&(b.kind==BuildingKind::Core||b.kind==BuildingKind::Depot)){
-            auto route=path(*u,b.cell,true);
-            if(!route.empty()&&(best.empty()||route.size()<best.size())){best=std::move(route);target=b.id;}
+        // Try all depots with a free approach before settling for a
+        // crowded one. A shorter but blocked depot should not stall cargo.
+        for(bool crowd:{true,false}){
+            for(auto& b:buildings)if(b.owner==u->owner&&b.complete()&&(b.kind==BuildingKind::Core||b.kind==BuildingKind::Depot)){
+                auto route=path(*u,b.cell,true,crowd);
+                if(!route.empty()&&(best.empty()||route.size()<best.size())){best=std::move(route);target=b.id;}
+            }
+            if(target)break;
         }
         if(!target)return Result::Blocked;
         idle(*u);u->order=Order::Deliver;u->target=target;u->resumeNode=resume;setPath(*u,std::move(best));return Result::Ok;
@@ -262,14 +317,14 @@ struct Match {
         auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
         if(!available(n))return Result::Invalid;
         if(u->cargo>=8||(u->cargo>0&&u->cargoKind!=int(nodes[n].kind)))return deliver(id,n);
-        auto p=path(*u,nodes[n].cell,true);if(p.empty())return Result::Blocked;
+        auto p=routeFor(*u,nodes[n].cell,true);if(p.empty())return Result::Blocked;
         idle(*u);u->order=Order::Gather;u->node=n;setPath(*u,std::move(p));return Result::Ok;
     }
     Result workAt(Id id,Id target){
         auto* u=unit(id);auto* b=building(target);
         if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
         if(!b||b->owner!=u->owner||(b->complete()&&b->hp>=spec(b->kind).hp))return Result::Invalid;
-        auto p=path(*u,b->cell,true);if(p.empty())return Result::Blocked;
+        auto p=routeFor(*u,b->cell,true);if(p.empty())return Result::Blocked;
         idle(*u);u->order=b->complete()?Order::Repair:Order::Build;u->target=target;setPath(*u,std::move(p));return Result::Ok;
     }
     Result construct(Id id,BuildingKind kind,Cell to){
@@ -282,7 +337,7 @@ struct Match {
             [](const auto& b){return b.hp>0&&b.kind==BuildingKind::Garden&&!b.complete();})>=512)return Result::Invalid;
         // Check the actual route to a free adjacent construction position
         // with the future footprint blocked before charging the resources.
-        auto p=path(*u,to,true);
+        auto p=routeFor(*u,to,true);
         if(p.empty())return Result::Blocked;
         // Prevent the route going through the soon-to-be-occupied footprint.
         if(std::any_of(p.begin(),p.end(),[&](Cell q){return same(q,to);})){
@@ -354,14 +409,46 @@ struct Match {
         if(auto* b=building(id)){x=float(b->cell.x);y=float(b->cell.y);return true;}
         return false;
     }
+    static constexpr float separation=.58f;
+    bool clearStep(const Unit& u,float x,float y)const{
+        for(const auto& e:units)if(e.hp>0&&e.id!=u.id){
+            const float before=distance(u.x,u.y,e.x,e.y),after=distance(x,y,e.x,e.y);
+            // Old saves can have overlapping units. Permit them to separate
+            // without allowing any new overlap or making the overlap worse.
+            if(after<separation&&after<before+0.00001f)return false;
+        }
+        return true;
+    }
+    void replanCrowd(Unit& u){
+        if((elapsed+u.id)%8)return;
+        Cell goal=u.goal;bool adjacent=false;
+        if(u.order==Order::Gather){
+            if(!available(u.node))return;
+            goal=nodes[u.node].cell;adjacent=true;
+        }else if(u.order==Order::Attack||u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
+            float x=0,y=0;if(!targetPosition(u.target,x,y))return;
+            goal={int(std::lround(x)),int(std::lround(y))};adjacent=true;
+        }
+        auto route=path(u,goal,adjacent,true);
+        if(!route.empty())setPath(u,std::move(route));
+    }
     void walk(Unit& u){
         float budget=spec(u.kind).speed*step;
         while(moving(u)&&budget>0.0001f){
             const auto p=u.route[u.next];
             if(blocked(p)&&!same(p,cell(u))){clearPath(u);u.retry=0;break;}
             float d=distance(u.x,u.y,float(p.x),float(p.y));
-            if(d<=budget){u.x=float(p.x);u.y=float(p.y);budget-=d;++u.next;}
-            else{u.x+=(p.x-u.x)*budget/d;u.y+=(p.y-u.y)*budget/d;break;}
+            if(d<.0001f){++u.next;continue;}
+            const float stepLength=std::min(d,budget);
+            const float nx=d<=budget?float(p.x):u.x+(p.x-u.x)*stepLength/d;
+            const float ny=d<=budget?float(p.y):u.y+(p.y-u.y)*stepLength/d;
+            const Cell stepCell{int(std::lround(nx)),int(std::lround(ny))};
+            if((blocked(stepCell)&&!same(stepCell,cell(u)))||!clearStep(u,nx,ny)){
+                replanCrowd(u);
+                break;
+            }
+            u.x=nx;u.y=ny;budget-=stepLength;
+            if(d<=stepLength)++u.next;else break;
         }
     }
     void attackTick(Unit& u,Id target){
@@ -372,7 +459,7 @@ struct Match {
             if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
         }else if(!u.retry){
             const Cell to{int(std::lround(x)),int(std::lround(y))};
-            auto p=path(u,to,true);setPath(u,std::move(p));u.retry=10;
+            auto p=routeFor(u,to,true);setPath(u,std::move(p));u.retry=10;
         }
     }
     void completeBuilding(Building& b){
@@ -414,7 +501,7 @@ struct Match {
             if(!moving(u)){
                 if(same(cell(u),u.goal)){idle(u);}
                 else if(!u.retry){
-                    auto p=path(u,u.goal);if(p.empty())idle(u);else setPath(u,std::move(p));
+                    auto p=routeFor(u,u.goal);if(p.empty())idle(u);else setPath(u,std::move(p));
                 }
             }
             return;
@@ -429,7 +516,7 @@ struct Match {
                     u.work=0;--node.remaining;++u.cargo;u.cargoKind=int(node.kind);
                     if(u.cargo>=8||node.remaining==0){if(deliver(u.id,n)!=Result::Ok)idle(u);}
                 }
-            }else if(!moving(u)&&!u.retry){setPath(u,path(u,node.cell,true));u.retry=10;}
+            }else if(!moving(u)&&!u.retry){setPath(u,routeFor(u,node.cell,true));u.retry=10;}
             return;
         }
         if(u.order==Order::Deliver){
@@ -442,13 +529,13 @@ struct Match {
                 if(u.cargo>0&&u.cargoKind>=0){teams[u.owner].stock[u.cargoKind]+=u.cargo;}
                 u.cargo=0;u.cargoKind=-1;idle(u);
                 if(available(n))gather(u.id,n);
-            }else if(!moving(u)&&!u.retry){setPath(u,path(u,b->cell,true));u.retry=10;}
+            }else if(!moving(u)&&!u.retry){setPath(u,routeFor(u,b->cell,true));u.retry=10;}
             return;
         }
         if(u.order==Order::Build||u.order==Order::Repair){
             auto* b=building(u.target);
             if(!b){idle(u);return;}
-            if(!near(u,b->cell)){if(!moving(u)&&!u.retry){setPath(u,path(u,b->cell,true));u.retry=10;}return;}
+            if(!near(u,b->cell)){if(!moving(u)&&!u.retry){setPath(u,routeFor(u,b->cell,true));u.retry=10;}return;}
             clearPath(u);
             const auto& s=spec(b->kind);
             if(u.order==Order::Build){
@@ -478,7 +565,7 @@ struct Match {
         if(b.trainRemaining>0||population(b.owner)>=capacity(b.owner))return;
         for(auto p:neighbors(b.cell))if(!blocked(p)&&!occupied(p)){
             const Id spawned=addUnit(b.owner,b.queue.front(),p);b.queue.pop_front();if(b.owner==0)events|=Completed;
-            if(b.hasRally)move(spawned,b.rally);
+            if(b.hasRally)moveGroup({spawned},b.rally);
             b.trainRemaining=b.queue.empty()?0:spec(b.queue.front()).train;return;
         }
         // Keep the finished job reserved until a spawn tile becomes free.
@@ -557,9 +644,12 @@ struct Match {
             if(u.order!=Order::Idle)continue;
             if(u.cargo>0&&deliver(u.id)==Result::Ok)continue;
             int n=-1;float best=std::numeric_limits<float>::max();
-            for(std::size_t i=0;i<nodes.size();++i)if(available(int(i))){
-                const auto& v=nodes[i];float d=distance(u.x,u.y,v.cell.x,v.cell.y)+(v.kind==unsigned(preferred)?0.f:9.f);
-                if(d<best&&!path(u,v.cell,true).empty()){best=d;n=int(i);}
+            for(bool crowd:{true,false}){
+                for(std::size_t i=0;i<nodes.size();++i)if(available(int(i))){
+                    const auto& v=nodes[i];float d=distance(u.x,u.y,v.cell.x,v.cell.y)+(v.kind==unsigned(preferred)?0.f:9.f);
+                    if(d<best&&!path(u,v.cell,true,crowd).empty()){best=d;n=int(i);}
+                }
+                if(n>=0)break;
             }
             if(n>=0)gather(u.id,n);
         }

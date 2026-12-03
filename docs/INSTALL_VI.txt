@@ -13,6 +13,9 @@ CÀI ĐẶT APK ARM64
    Supply Crossing (2 kho + 140 tiếp tế), Hold Relay (bảo vệ căn cứ
    150 giây). Sau khi đổi nhiệm vụ chọn RESUME để bắt đầu. NEXT MISSION
    xuất hiện khi thắng nhiệm vụ trước. Bản lưu từ build 230 vẫn đọc được.
+7. ECONOMY > IDLE CREW để tìm công nhân rảnh. SQUADS > SET 1/2/3 lưu
+   nhóm đang chọn; SELECT 1/2/3 chọn lại và đưa camera tới nhóm.
+   Nhóm tạm thời được xóa khi bắt đầu hoặc tải lại trận.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 

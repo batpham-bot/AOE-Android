@@ -2,6 +2,7 @@
 #include <array>
 #include "genie_resources.h"
 #include "rts_match.h"
+#include "rts_groups.h"
 #include "rts_save.h"
 #include "rts_audio.h"
 #include "rts_visual.h"
@@ -61,6 +62,7 @@ void panCamera(int dx,int dy){cameraX+=dx;cameraY+=dy;clampCamera();}
 // Imported data remains a separate read-only inspection path.
 rts::Match field;
 std::vector<rts::Id> selection;
+rts::ControlGroups squads;
 rts::Id selectedBuilding=0;bool rallyMode=false;
 bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,missionMenu=false;
 rts::Mission pendingMission=rts::Mission::Outpost;
@@ -140,6 +142,22 @@ std::string costLabel(const rts::Stock& cost){
     for(unsigned i=0;i<4;++i)if(cost[i]){if(!out.empty())out+=" ";out+=std::to_string(cost[i])+abbrev[i];}
     return out;
 }
+void focusSelection(){
+    float x=0,y=0;unsigned n=0;
+    for(auto id:selection)if(const auto* u=field.unit(id)){x+=u->x;y+=u->y;++n;}
+    if(n){x/=n;y/=n;cameraX=int(-(x-y-8)*20);cameraY=int(200-(x+y)*10);clampCamera();}
+}
+void groupCommand(unsigned slot,bool assign){
+    pruneSelection();
+    if(assign){
+        fieldStatus=squads.assign(field,0,slot,selection)?"SQUAD "+std::to_string(slot+1)+" ASSIGNED":"SELECT UNITS FIRST";
+    }else{
+        auto group=squads.recall(field,0,slot);
+        if(group.empty()){fieldStatus="SQUAD EMPTY";return;}
+        selection=std::move(group);selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=boxSelect=false;
+        focusSelection();fieldStatus="SQUAD "+std::to_string(slot+1)+" SELECTED";
+    }
+}
 void commandAction(ui::Action action){
     pruneSelection();
     if(action==ui::Action::Missions){missionMenu=true;stopFieldAudio();return;}
@@ -158,6 +176,16 @@ void commandAction(ui::Action action){
         fieldStatus=fieldSounds?"SOUND ON":"SOUND OFF";saveField(true);return;
     }
     if(field.result)return;
+    if(action>=ui::Action::Set1&&action<=ui::Action::Recall3){
+        const auto index=static_cast<unsigned>(action)-static_cast<unsigned>(ui::Action::Set1);
+        groupCommand(index/2,index%2==0);return;
+    }
+    if(action==ui::Action::IdleCrew){
+        const auto id=rts::nextIdleCrew(field,0,selection.size()==1?selection.front():0);
+        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=boxSelect=false;focusSelection();fieldStatus="IDLE CREW SELECTED";}
+        else fieldStatus="NO IDLE CREW";
+        return;
+    }
     if(action==ui::Action::Pause){fieldPaused=!fieldPaused;fieldStatus=fieldPaused?"PAUSED":"RESUMED";if(fieldPaused)stopFieldAudio();return;}
     if(action!=ui::Action::AttackMove)attackMoveMode=false;
     if(action!=ui::Action::Rally)rallyMode=false;
@@ -1046,7 +1074,7 @@ void centerField(){
     zoom=1.25f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost){
-    field.reset(mission);missionMenu=false;selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=false;
+    field.reset(mission);missionMenu=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=false;
     fieldStatus=rts::missionGoal(mission);commandPage=ui::Page::Economy;
     std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
     centerField();updateVision();
@@ -1072,13 +1100,17 @@ bool saveField(bool automatic){
 bool loadField(bool automatic){
     rts::save::Snapshot s;
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
-    field=std::move(s.match);missionMenu=false;cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
+    field=std::move(s.match);missionMenu=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
     selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=false;fieldPaused=true;
     fieldStatus="MATCH LOADED - PRESS RESUME";commandPage=ui::Page::Match;
     return true;
 }
 bool commandActive(const ui::Command& c){
+    if(c.action>=ui::Action::Set1&&c.action<=ui::Action::Recall3){
+        const auto index=static_cast<unsigned>(c.action)-static_cast<unsigned>(ui::Action::Set1);
+        return index%2!=0&&!rts::ControlGroups::live(field,0,squads.groups[index/2]).empty();
+    }
     if(c.action==ui::Action::Box)return boxSelect;
     if(c.action==ui::Action::AttackMove)return attackMoveMode;
     if(c.action==ui::Action::Sound)return fieldSounds;
@@ -1545,6 +1577,11 @@ extern "C" int SDL_main(int, char**) {
                 saveField(true);
                 accumulator=0.f;pointerDown=dragging=touchActive=pinching=false;
             }else if(event.type==SDL_KEYDOWN){
+                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!field.result){
+                    if(event.key.keysym.sym>=SDLK_1&&event.key.keysym.sym<=SDLK_3&&!event.key.repeat)
+                        groupCommand(unsigned(event.key.keysym.sym-SDLK_1),(event.key.keysym.mod&KMOD_CTRL)!=0);
+                    else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat)commandAction(ui::Action::Pause);
+                }
                 switch(event.key.keysym.sym){
                     case SDLK_LEFT:panCamera(40,0);break;
                     case SDLK_RIGHT:panCamera(-40,0);break;

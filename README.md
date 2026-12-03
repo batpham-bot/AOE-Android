@@ -39,7 +39,12 @@ Tap a friendly producer to select it; TRAIN > RALLY sets the destination for
 new units, and CANCEL LAST refunds the last queued job. Tap a hostile target with
 combat units selected to attack. Destroy the opposing core to win. The
 opponent collects resources and builds and trains using the same rules.
-Drag to pan, pinch to zoom, or use box selection and the minimap. Selected
+Drag to pan, pinch to zoom, or use box selection and the minimap. In ECONOMY,
+IDLE CREW cycles between available workers and centers the camera. SQUADS has
+three temporary control groups: SET stores the current selection; SELECT
+recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same
+functions; Space toggles pause. Control groups reset on new or loaded matches.
+Selected
 units show the explored portion of their route. Each mission has a distinct
 terrain palette, shaded tiles, fog and shore details. Building, resource and
 unit silhouettes are drawn from original vector geometry, with construction
@@ -61,8 +66,15 @@ or starts a new match. Manual saves are never changed by autosave. Temporary
 file replacement protects against partial writes; power-loss durability
 is not guaranteed.
 
-This is a playable **prototype**, not a complete RTS: unit-to-unit collision,
-richer AI, branching campaigns, balance and real-device usability
+Units plan around live occupancy and maintain minimum center spacing.
+Group moves reserve distinct goal cells, new units rally to available nearby
+cells, and workers prefer reachable free delivery approaches. Temporarily
+blocked routes wait and replan; tightly packed dead ends can still require
+manual routing. Legacy saves containing overlapping units can be opened and
+the units separate when moved. Save format remains unchanged.
+
+This is a playable **prototype**, not a complete RTS: more advanced crowd
+coordination, richer AI, branching campaigns, balance and real-device usability
 testing remain incomplete. No classic assets or historical scenarios are used
 as gameplay content.
 
@@ -148,7 +160,11 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_matc
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o /tmp/test-rts-save
 /tmp/test-rts-save "$(mktemp -d)"
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_missions.cpp -o /tmp/test-rts-missions
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_crowd.cpp -o /tmp/test-rts-crowd
+/tmp/test-rts-crowd
 /tmp/test-rts-missions
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_crowd.cpp -o /tmp/test-rts-crowd
+/tmp/test-rts-crowd
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o /tmp/test-rts-visual
 /tmp/test-rts-visual
 ```
