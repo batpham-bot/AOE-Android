@@ -35,7 +35,7 @@ random generators or copies of any historical campaign.
 
 Select a crew member and tap a resource to collect material. Workers deliver
 limited cargo to a reachable depot or core before adding it to the stockpile.
-Choose a building in ECONOMY or BUILD and tap free ground to place construction;
+Choose a building in ECONOMY or BUILD, select a site and confirm it;
 workers must reach it and finish it. Select a worker and tap a friendly
 unfinished or damaged structure to build or repair it. TRAIN reserves
 population and pays resources, then queues the job at an appropriate building.
@@ -50,7 +50,15 @@ Tap a friendly producer to select it; TRAIN > RALLY sets the destination for
 new units, and CANCEL LAST refunds the last queued job. Tap a hostile target with
 combat units selected to attack. Destroy the opposing core to win. The
 opponent collects resources and builds and trains using the same rules.
-Drag to pan, pinch to zoom, or use box selection and the minimap. In ECONOMY,
+Drag to pan and pinch to zoom around the point between your fingers. Tap or
+drag the minimap to move the camera; its outlined area shows the current view.
+To build, select a crew and building type, tap the proposed site, and confirm
+in the placement panel. A green outline means the visible site passes the
+initial occupancy, stock and tier checks; a red outline shows a rejection.
+The confirmation checks the actual route and charges only on success. CANCEL
+leaves resources and worker orders unchanged. Box selection only starts in
+the unobstructed battlefield; dragging across controls does not issue orders.
+In ECONOMY,
 IDLE CREW cycles between available workers and centers the camera. SQUADS has
 three temporary control groups: SET stores the current selection; SELECT
 recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same

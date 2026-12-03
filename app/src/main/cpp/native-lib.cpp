@@ -9,6 +9,7 @@
 #include <optional>
 #include "classic_scenario.h"
 #include "prototype_ui.h"
+#include "field_interaction.h"
 #include "library_ui.h"
 #include "terrain_tile.h"
 #include "resource_inventory.h"
@@ -31,6 +32,7 @@
 
 namespace {
 namespace ui = aoe::prototype_ui;
+namespace fui = aoe::field_ui;
 namespace rts = aoe::rts;
 namespace libui = aoe::library_ui;
 ui::Page commandPage=ui::Page::Economy;
@@ -57,8 +59,10 @@ constexpr int kColumns=rts::width;
 constexpr int kRows=rts::height;
 int cameraX=0,cameraY=0;
 float zoom=1.f;
-void changeZoom(float factor){zoom=std::clamp(zoom*factor,0.75f,1.75f);}
-void clampCamera(){cameraX=std::clamp(cameraX,std::min(-440,-(kColumns-9)*20),std::max(300,(kRows+7)*20));cameraY=std::clamp(cameraY,std::min(-320,200-(kColumns+kRows-2)*10),200);}
+fui::Camera camera(bool scaled=true){return {cameraX,cameraY,scaled?zoom:1.f};}
+void applyCamera(fui::Camera c){c=fui::clamp(c);cameraX=c.x;cameraY=c.y;zoom=c.zoom;}
+void changeZoom(float factor){zoom=fui::fitZoom(zoom*factor);}
+void clampCamera(){applyCamera(camera());}
 void panCamera(int dx,int dy){cameraX+=dx;cameraY+=dy;clampCamera();}
 
 // The playable sandbox uses original, deterministic rules and geometric art.
@@ -102,6 +106,7 @@ bool saveField(bool automatic);
 bool loadField(bool automatic);
 void initSaveSlots();
 std::optional<rts::BuildingKind> placing;
+std::optional<aoe::Cell> placementSite;
 std::string fieldStatus="SELECT A CREW OR GUARD";
 bool selected(rts::Id id){return std::find(selection.begin(),selection.end(),id)!=selection.end();}
 void pruneSelection(){
@@ -205,10 +210,11 @@ void commandAction(ui::Action action){
     }
     if(action==ui::Action::CancelQueue){tell(field.cancelLast(0,selectedBuilding));return;}
     if(auto kind=buildAction(action)){
+        placementSite.reset();
         bool crew=false;for(auto id:selection)if(auto* u=field.unit(id))crew|=u->kind==rts::UnitKind::Crew;
         if(!crew){tell(rts::Result::NoSelection);return;}
         if(placing&&*placing==*kind){placing.reset();fieldStatus="PLACEMENT CANCELED";}
-        else{placing=kind;boxSelect=false;fieldStatus=std::string("PLACE ")+rts::spec(*kind).name+" "+costLabel(rts::spec(*kind).cost);}
+        else{placing=kind;boxSelect=false;fieldStatus=std::string("CHOOSE SITE FOR ")+rts::spec(*kind).name;}
         return;
     }
     placing.reset();
@@ -246,6 +252,28 @@ void commandAction(ui::Action action){
     }
 }
 bool seenAt(float x,float y,bool current);
+void confirmPlacement(){
+    if(!placing||field.result)return;
+    if(!placementSite){fieldStatus="TAP LAND FIRST";return;}
+    pruneSelection();
+    const auto site=*placementSite;
+    if(!fui::placementReady(field,selection,*placing,site,seenAt(site.x,site.y,true))){
+        fieldStatus=fui::placementMessage(field,selection,*placing,site,seenAt(site.x,site.y,true));
+        cue(rts::audio::Cue::Rejected);return;
+    }
+    auto result=rts::Result::NoSelection;
+    for(auto id:selection){
+        auto* u=field.unit(id);if(!u||u->kind!=rts::UnitKind::Crew)continue;
+        result=field.construct(id,*placing,site);
+        if(result==rts::Result::Ok){
+            const auto* b=field.buildingAt(site);
+            if(b)for(auto other:selection)if(other!=id)field.workAt(other,b->id);
+            placing.reset();placementSite.reset();break;
+        }
+    }
+    tell(result);
+}
+void cancelPlacement(){placing.reset();placementSite.reset();fieldStatus="PLACEMENT CANCELED";}
 void commandTile(int x,int y,rts::Id hitId=0){
     if(field.result)return;
     pruneSelection();
@@ -268,20 +296,11 @@ void commandTile(int x,int y,rts::Id hitId=0){
         tell(result);if(result==rts::Result::Ok)attackMoveMode=false;return;
     }
     if(placing){
-        if(!seenAt(x,y,true)){fieldStatus="EXPLORE SITE FIRST";return;}
-        auto kind=*placing;
-        auto result=rts::Result::NoSelection;
-        for(auto id:selection){
-            auto* u=field.unit(id);if(!u||u->kind!=rts::UnitKind::Crew)continue;
-            result=field.construct(id,kind,to);
-            if(result==rts::Result::Ok){
-                const auto* b=field.buildingAt(to);
-                if(b)for(auto other:selection)if(other!=id)field.workAt(other,b->id);
-                placing.reset();break;
-            }
-        }
-        tell(result);return;
+        placementSite=to;
+        fieldStatus=fui::placementMessage(field,selection,*placing,to,seenAt(x,y,true));
+        return;
     }
+    if(boxSelect){fieldStatus="DRAG A BOX AROUND YOUR UNITS";return;}
     for(auto& u:field.units)if(u.owner==0&&u.hp>0&&(hitId?u.id==hitId:rts::distance(u.x,u.y,float(x),float(y))<0.72f)){
         selection={u.id};selectedBuilding=0;fieldStatus=rts::spec(u.kind).name;return;
     }
@@ -335,7 +354,7 @@ Color tileColor(int x,int y) {
 }
 SDL_Color sdlColor(Color c){return {c.r,c.g,c.b,c.a};}
 SDL_Point fieldScreen(float x,float y){
-    return {int(480+cameraX+(x-y-8)*20),int(85+cameraY+(x+y)*10)};
+    const auto q=fui::world(camera(false),x,y);return {int(q.x),int(q.y)};
 }
 struct FieldHit {aoe::Cell cell{};rts::Id id=0;float depth=-1;};
 std::optional<FieldHit> fieldObjectHit(float px,float py){
@@ -1134,7 +1153,7 @@ void centerField(){
     zoom=1.4f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
-    field.reset(mission,difficulty);missionMenu=guideOpen=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
+    field.reset(mission,difficulty);missionMenu=guideOpen=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
     centerField();updateVision();
@@ -1162,7 +1181,7 @@ bool loadField(bool automatic){
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
     field=std::move(s.match);missionMenu=guideOpen=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
-    selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
+    selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
     fieldStatus="MATCH LOADED - PRESS RESUME";commandPage=ui::Page::Match;
     return true;
 }
@@ -1301,6 +1320,17 @@ void drawPrototypeHud(SDL_Renderer* r){
     else if(field.mission==rts::Mission::HoldRelay)
         objective="HOLD "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" SEC";
     hudText(r,620,48,objective,2);
+    if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen){
+        const auto p=ui::placementPanel;
+        fill(r,p.x,p.y,p.w,p.h,{18,33,44,255});
+        const auto kind=*placing;
+        hudText(r,p.x+8,p.y+5,std::string("PLACE ")+rts::spec(kind).name+" / "+costLabel(rts::spec(kind).cost),2);
+        const bool visibleSite=placementSite&&seenAt(placementSite->x,placementSite->y,true);
+        const bool ready=placementSite&&fui::placementReady(field,selection,kind,*placementSite,visibleSite);
+        hudText(r,p.x+8,p.y+20,placementSite?fui::placementMessage(field,selection,kind,*placementSite,visibleSite):"TAP LAND TO PREVIEW",2);
+        drawUiButton(r,ui::placementConfirm,ready?"CONFIRM SITE":"CHECK SITE",ready);
+        drawUiButton(r,ui::placementCancel,"CANCEL");
+    }
     if(field.result||restartPrompt){
         fill(r,285,194,390,143,{18,33,44,255});
         fill(r,285,194,390,4,{91,181,164,255});
@@ -1399,9 +1429,9 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
             diamond(renderer,p.x,p.y,20,10,c);
         }
     }
-    if(rts::inside({selectedX,selectedY})){
+    if(!placing&&rts::inside({selectedX,selectedY})){
         auto p=screen(float(selectedX),float(selectedY));
-        SDL_SetRenderDrawColor(renderer,placing?99:230,placing?220:211,145,255);
+        SDL_SetRenderDrawColor(renderer,230,211,145,255);
         SDL_Point points[]={{p.x,p.y-10},{p.x+20,p.y},{p.x,p.y+10},{p.x-20,p.y},{p.x,p.y-10}};
         SDL_RenderDrawLines(renderer,points,5);
     }
@@ -1477,6 +1507,14 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
             if(u.cargo>0&&u.cargoKind>=0)fill(renderer,p.x+8,p.y-13,5,5,resources[u.cargoKind]);
         }
     }
+    if(placing&&placementSite){
+        const auto site=*placementSite;auto p=screen(float(site.x),float(site.y));
+        const bool ready=fui::placementReady(field,selection,*placing,site,seenAt(site.x,site.y,true));
+        SDL_SetRenderDrawColor(renderer,ready?108:244,ready?224:106,ready?159:97,255);
+        SDL_Point outer[]={{p.x,p.y-10},{p.x+20,p.y},{p.x,p.y+10},{p.x-20,p.y},{p.x,p.y-10}};
+        SDL_Point inner[]={{p.x,p.y-8},{p.x+16,p.y},{p.x,p.y+8},{p.x-16,p.y},{p.x,p.y-8}};
+        SDL_RenderDrawLines(renderer,outer,5);SDL_RenderDrawLines(renderer,inner,5);
+    }
     // Feedback is tied to the last actual simulation hit, not an invented
     // projectile trajectory or an imported animation. Never reveal fog targets.
     rts::visual::Mesh feedback;
@@ -1513,11 +1551,28 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         fill(renderer,ui::minimap.x+6+l,ui::minimap.y+6+t,(x+1)*miniW/kColumns-l,(y+1)*miniH/kRows-t,c);
     }
     auto dot=[&](float x,float y,Color c){
-        int px=std::clamp(int(x*miniW/kColumns),0,miniW-4),py=std::clamp(int(y*miniH/kRows),0,miniH-4);
-        fill(renderer,ui::minimap.x+6+px,ui::minimap.y+6+py,4,4,c);
+        const auto p=fui::minimapPoint({x,y});
+        int px=std::clamp(int(p.x)-2,fui::miniContent.x,fui::miniContent.x+miniW-4);
+        int py=std::clamp(int(p.y)-2,fui::miniContent.y,fui::miniContent.y+miniH-4);
+        fill(renderer,px,py,4,4,c);
     };
     for(auto& b:field.buildings)if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))dot(b.cell.x,b.cell.y,teams[b.owner]);
     for(auto& u:field.units)if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))dot(u.x,u.y,teams[u.owner]);
+    // Draw the camera's actual projected viewport onto the map, clipped to
+    // the map interior (does not expose any hidden resource or entity).
+    SDL_Rect miniClip{fui::miniContent.x,fui::miniContent.y,fui::miniContent.w,fui::miniContent.h};
+    SDL_RenderSetClipRect(renderer,&miniClip);
+    const auto cv=camera(offscreen);
+    const auto v=ui::viewport;
+    const std::array<fui::Point,4> corners{{{float(v.x),float(v.y)},{float(v.x+v.w),float(v.y)},
+        {float(v.x+v.w),float(v.y+v.h)},{float(v.x),float(v.y+v.h)}}};
+    SDL_Point outline[5];
+    for(unsigned i=0;i<corners.size();++i){
+        auto p=fui::minimapPoint(fui::unproject(cv,corners[i]));outline[i]={int(std::lround(p.x)),int(std::lround(p.y))};
+    }
+    outline[4]=outline[0];
+    SDL_SetRenderDrawColor(renderer,224,221,163,255);SDL_RenderDrawLines(renderer,outline,5);
+    SDL_RenderSetClipRect(renderer,nullptr);
     drawPrototypeHud(renderer);
 }
 
@@ -1577,26 +1632,33 @@ extern "C" int SDL_main(int, char**) {
     bool dragging=false, pointerDown=false, touchActive=false, pinching=false;
     SDL_FingerID secondFinger=0;
     float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
+    fui::Camera gestureCamera{};
+    fui::Point pinchStart{};
+    auto interactiveField=[&]{return !mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result;};
+    auto jumpMinimap=[&](int x,int y){
+        const auto tile=fui::minimapCell({float(x),float(y)});
+        applyCamera(fui::center(camera(),{float(tile.x),float(tile.y)}));
+    };
     SDL_FingerID finger=0;
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
+        auto hit=[&](ui::Rect rect){return fui::sameTarget(rect,downX,downY,x,y);};
         if(guideOpen){
-            auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
             if(hit(ui::guideClose))guideOpen=false;
             else if(hit(ui::guidePrev)||hit(ui::guideNext))guidePage=ui::guideNavigate(guidePage,x,y);
             return;
         }
         if(missionMenu){
-            if(ui::missionCancel.contains(x,y))missionMenu=false;
-            else if(const int level=ui::difficultyHit(x,y);level>=0)pendingDifficulty=static_cast<rts::Difficulty>(level);
-            else if(const int chosen=ui::missionHit(x,y);chosen>=0){
+            if(hit(ui::missionCancel))missionMenu=false;
+            else if(const int level=ui::difficultyHit(x,y);level>=0&&hit(ui::difficultyRect(unsigned(level))))pendingDifficulty=static_cast<rts::Difficulty>(level);
+            else if(const int chosen=ui::missionHit(x,y);chosen>=0&&hit(ui::missionRow(unsigned(chosen)))){
                 pendingMission=static_cast<rts::Mission>(chosen);missionMenu=false;
                 confirmLoad=false;restartPrompt=true;
             }
             return;
         }
         if(restartPrompt){
-            if(ui::restartYes.contains(x,y)){
+            if(hit(ui::restartYes)){
                 if(confirmLoad){
                     if(loadField(false)){autoSaveEnabled=true;saveField(true);}
                     else{restartPrompt=confirmLoad=false;fieldStatus="NO VALID SAVED MATCH";}
@@ -1607,18 +1669,18 @@ extern "C" int SDL_main(int, char**) {
                 }
                 selectedX=selectedY=-1;taps=0;accumulator=0.f;
             }
-            else if(ui::restartNo.contains(x,y))restartPrompt=confirmLoad=false;
+            else if(hit(ui::restartNo))restartPrompt=confirmLoad=false;
             return;
         }
         if(ui::commandPanel.contains(x,y)){
             const int tab=ui::tabHit(x,y);
-            if(tab>=0)commandPage=static_cast<ui::Page>(tab);
-            else if(const auto* cmd=ui::actionHit(commandPage,x,y))commandAction(cmd->action);
+            if(tab>=0&&hit(ui::tabRect(unsigned(tab))))commandPage=static_cast<ui::Page>(tab);
+            else if(const auto* cmd=ui::actionHit(commandPage,x,y);cmd&&cmd==ui::actionHit(commandPage,downX,downY))commandAction(cmd->action);
             return;
         }
         if(field.result){
-            if(ui::restartOffer.contains(x,y)){pendingMission=field.mission;pendingDifficulty=field.difficulty;restartPrompt=true;confirmLoad=false;}
-            else if(ui::nextMission.contains(x,y)){
+            if(hit(ui::restartOffer)){pendingMission=field.mission;pendingDifficulty=field.difficulty;restartPrompt=true;confirmLoad=false;}
+            else if(hit(ui::nextMission)){
                 if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::missionCount){
                     pendingMission=static_cast<rts::Mission>(static_cast<unsigned>(field.mission)+1);
                     pendingDifficulty=field.difficulty;
@@ -1627,30 +1689,38 @@ extern "C" int SDL_main(int, char**) {
             }
             return;
         }
-        if(ui::minimap.contains(x,y)){
-            int tx=std::clamp((x-ui::minimap.x-6)*kColumns/170,0,kColumns-1),ty=std::clamp((y-ui::minimap.y-6)*kRows/100,0,kRows-1);
-            cameraX=-(tx-ty-8)*20;
-            cameraY=200-(tx+ty)*10;
-            clampCamera();
+        if(placing&&ui::placementPanel.contains(x,y)){
+            if(hit(ui::placementConfirm))confirmPlacement();
+            else if(hit(ui::placementCancel))cancelPlacement();
             return;
         }
-        if(!ui::viewport.contains(x,y))return;
-        const float z=world?zoom:1.f;
-        if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode){
-            const auto hit=fieldObjectHit(480+(x-480)/z,285+(y-285)/z);
-            if(hit){selectedX=hit->cell.x;selectedY=hit->cell.y;++taps;commandTile(selectedX,selectedY,hit->id);return;}
+        if(hit(ui::minimap)){jumpMinimap(x,y);return;}
+        if(!fui::worldHit(x,y,bool(placing))||!fui::worldHit(downX,downY,bool(placing)))return;
+        const auto cv=camera(world!=nullptr);
+        const auto point=fui::Point{float(x),float(y)};
+        if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode&&!boxSelect){
+            auto p=fui::unscale(cv,point);
+            const auto object=fieldObjectHit(p.x,p.y);
+            if(object){selectedX=object->cell.x;selectedY=object->cell.y;++taps;commandTile(selectedX,selectedY,object->id);return;}
         }
-        const double a=((x-480)/z-cameraX)/20.0+8;
-        const double b=((y-285)/z+200-cameraY)/10.0;
-        int tx=int(std::lround((a+b)/2)),ty=int(std::lround((b-a)/2));
-        if(tx>=0&&tx<kColumns&&ty>=0&&ty<kRows){selectedX=tx;selectedY=ty;++taps;commandTile(tx,ty);}
+        auto cell=fui::cellAt(cv,point);
+        if(rts::inside(cell)){selectedX=cell.x;selectedY=cell.y;++taps;commandTile(selectedX,selectedY);}
     };
-    auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
+    auto begin=[&](int x,int y){
+        pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;gestureCamera=camera(world!=nullptr);
+    };
     auto motion=[&](int x,int y){
-        if(originalExplore&&pointerDown&&downY>=65){exploreX=std::clamp(exploreX+x-lastX,-int(previewMap.width)*20,int(previewMap.height)*20);exploreY=std::clamp(exploreY+y-lastY,-int(previewMap.width+previewMap.height)*10,200);lastX=x;lastY=y;return;}
-        if(mapBrowser||inventoryOpen||restartPrompt||missionMenu||guideOpen||field.result||!pointerDown||!ui::viewport.contains(downX,downY)||ui::minimap.contains(downX,downY))return;
-        if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
-        if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
+        if(!pointerDown)return;
+        if(originalExplore&&downY>=65){exploreX=std::clamp(exploreX+x-lastX,-int(previewMap.width)*20,int(previewMap.height)*20);exploreY=std::clamp(exploreY+y-lastY,-int(previewMap.width+previewMap.height)*10,200);lastX=x;lastY=y;return;}
+        if(!dragging&&fui::dragged(downX,downY,x,y))dragging=true;
+        if(!dragging||!interactiveField())return;
+        if(ui::minimap.contains(downX,downY)){jumpMinimap(x,y);return;}
+        if(!fui::worldHit(downX,downY,bool(placing)))return;
+        if(!boxSelect){
+            const auto c=fui::pan(gestureCamera,{float(downX),float(downY)},{float(x),float(y)});
+            cameraX=c.x;cameraY=c.y;
+        }
+        lastX=x;lastY=y;
     };
     auto release=[&](int x,int y){
         if(pointerDown && inventoryOpen){
@@ -1705,17 +1775,12 @@ extern "C" int SDL_main(int, char**) {
             }
             pointerDown=dragging=false;return;
         }
-        if(pointerDown && !missionMenu && !guideOpen && !restartPrompt && ui::mapButton.contains(downX,downY) && ui::mapButton.contains(x,y)){saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
+        if(pointerDown && !dragging && !fui::dragged(downX,downY,x,y) && !missionMenu && !guideOpen && !restartPrompt && fui::sameTarget(ui::mapButton,downX,downY,x,y)){saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
-            if(dragging && boxSelect&&!guideOpen&&!missionMenu&&!restartPrompt){
-                int l=std::min(downX,x),r=std::max(downX,x),t=std::min(downY,y),b=std::max(downY,y);
-                float z=world?zoom:1.f;selection.clear();selectedBuilding=0;rallyMode=false;
-                for(auto& u:field.units){
-                    float px=480+z*(cameraX+(u.x-u.y-8)*20);
-                    float py=285+z*(cameraY+(u.x+u.y)*10-200);
-                    if(u.owner==0&&u.hp>0&&px>=l&&px<=r&&py>=t&&py<=b)selection.push_back(u.id);
-                }
+            if(dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing))){
+                selection=fui::boxUnits(field,camera(world!=nullptr),{float(downX),float(downY)},{float(x),float(y)});
+                selectedBuilding=0;rallyMode=false;
                 boxSelect=false;fieldStatus=selection.empty()?"NO UNITS SELECTED":"GROUP SELECTED";
             }else if(!dragging)tap(x,y);
         }
@@ -1729,19 +1794,21 @@ extern "C" int SDL_main(int, char**) {
                 touchActive=true;finger=event.tfinger.fingerId;
                 firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 begin(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
-            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && !mapBrowser && !originalExplore && !inventoryOpen && !restartPrompt && !missionMenu && !guideOpen && event.tfinger.fingerId!=finger){
-                secondFinger=event.tfinger.fingerId;secondX=event.tfinger.x*kWidth;secondY=event.tfinger.y*kHeight;
-                pinchDistance=std::hypot(firstX-secondX,firstY-secondY);pinching=true;pointerDown=false;
+            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && interactiveField() && event.tfinger.fingerId!=finger){
+                const float x=event.tfinger.x*kWidth,y=event.tfinger.y*kHeight;
+                if(!fui::worldHit(int(firstX),int(firstY),bool(placing))||!fui::worldHit(int(x),int(y),bool(placing)))continue;
+                secondFinger=event.tfinger.fingerId;secondX=x;secondY=y;
+                pinchDistance=std::max(10.f,std::hypot(firstX-secondX,firstY-secondY));pinching=true;pointerDown=false;dragging=false;
+                pinchStart={(firstX+secondX)/2,(firstY+secondY)/2};gestureCamera=camera();
             }else if(event.type==SDL_FINGERMOTION && pinching){
                 if(event.tfinger.fingerId==finger){firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;}
                 else if(event.tfinger.fingerId==secondFinger){secondX=event.tfinger.x*kWidth;secondY=event.tfinger.y*kHeight;}
                 else continue;
                 float d=std::hypot(firstX-secondX,firstY-secondY);
-                if(d>10 && pinchDistance>10)changeZoom(d/pinchDistance);
-                pinchDistance=d;
+                if(d>10)applyCamera(fui::pinch(gestureCamera,pinchStart,{(firstX+secondX)/2,(firstY+secondY)/2},d/pinchDistance));
             }else if(event.type==SDL_FINGERUP && pinching && (event.tfinger.fingerId==finger||event.tfinger.fingerId==secondFinger)){
                 pinching=false;pointerDown=false;
-                if(event.tfinger.fingerId==finger)finger=secondFinger;
+                if(event.tfinger.fingerId==finger){finger=secondFinger;firstX=secondX;firstY=secondY;}
             }else if(event.type==SDL_FINGERMOTION && touchActive && event.tfinger.fingerId==finger){
                 firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 motion(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
@@ -1770,6 +1837,10 @@ extern "C" int SDL_main(int, char**) {
                     if(event.key.keysym.sym>=SDLK_1&&event.key.keysym.sym<=SDLK_3&&!event.key.repeat)
                         groupCommand(unsigned(event.key.keysym.sym-SDLK_1),(event.key.keysym.mod&KMOD_CTRL)!=0);
                     else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat)commandAction(ui::Action::Pause);
+                    else if(event.key.keysym.sym==SDLK_ESCAPE){
+                        if(placing)cancelPlacement();
+                        else {boxSelect=attackMoveMode=patrolMode=rallyMode=false;fieldStatus="TARGET MODE CANCELED";}
+                    }
                 }
                 switch(event.key.keysym.sym){
                     case SDLK_LEFT:panCamera(40,0);break;
@@ -1842,7 +1913,7 @@ extern "C" int SDL_main(int, char**) {
                 default:drawInventoryScreen(renderer);break;
             }
         }else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
-        if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore&&!missionMenu&&!guideOpen&&!restartPrompt){
+        if(pointerDown&&dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing))){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);
             SDL_SetRenderDrawColor(renderer,245,220,139,255);SDL_RenderDrawRect(renderer,&rect);SDL_RenderSetClipRect(renderer,nullptr);

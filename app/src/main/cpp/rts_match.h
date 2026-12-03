@@ -363,14 +363,20 @@ struct Match {
         auto p=routeFor(*u,b->cell,true);if(p.empty())return Result::Blocked;
         idle(*u);u->order=b->complete()?Order::Repair:Order::Build;u->target=target;setPath(*u,std::move(p));return Result::Ok;
     }
-    Result construct(Id id,BuildingKind kind,Cell to){
-        auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
+    Result constructionCheck(Id id,BuildingKind kind,Cell to)const{
+        const auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
         if(kind==BuildingKind::Core||blocked(to)||occupied(to))return Result::Blocked;
         if(teams[u->owner].tier<spec(kind).tier)return Result::NeedsTier;
         if(!canPay(u->owner,spec(kind).cost))return Result::NoFunds;
         if(std::count_if(buildings.begin(),buildings.end(),[&](auto& b){return b.owner==u->owner&&b.hp>0;})>=80)return Result::Invalid;
         if(kind==BuildingKind::Garden&&nodes.size()+std::count_if(buildings.begin(),buildings.end(),
             [](const auto& b){return b.hp>0&&b.kind==BuildingKind::Garden&&!b.complete();})>=512)return Result::Invalid;
+        return Result::Ok;
+    }
+    Result construct(Id id,BuildingKind kind,Cell to){
+        const auto check=constructionCheck(id,kind,to);
+        if(check!=Result::Ok)return check;
+        auto* u=unit(id);
         // Check the actual route to a free adjacent construction position
         // with the future footprint blocked before charging the resources.
         auto p=routeFor(*u,to,true);

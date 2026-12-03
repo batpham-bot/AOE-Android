@@ -27,7 +27,12 @@ CÀI ĐẶT APK ARM64
    qua lại và tự chiến đấu trong tầm đánh. STOP hủy tuần tra. Bản lưu
    v4 giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
    xây dựng, đào tạo và nghiên cứu. Chi phí thiếu có nền đỏ.
-9. MATCH > GUIDE mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
+9. Xây dựng: chọn CREW, chọn loại công trình, chạm ô đất. Ô xanh
+   đã qua kiểm tra ban đầu, ô đỏ bị chặn/thiếu tài nguyên hoặc chưa
+   khám phá. CONFIRM SITE kiểm tra đường đi và mới trừ tài nguyên
+   nếu xây thành công. CANCEL hủy. Chạm hoặc kéo bản đồ nhỏ để đổi
+   vị trí camera; chụm hai ngón để zoom tại vị trí đang chạm.
+10. MATCH > GUIDE mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
    CLOSE đóng hướng dẫn và trở về trạng thái trận trước đó.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)

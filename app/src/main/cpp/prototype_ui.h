@@ -14,6 +14,9 @@ inline constexpr Rect viewport{22,99,916,347};
 inline constexpr Rect minimap{756,334,182,112};
 inline constexpr Rect mapButton{796,5,142,36};
 inline constexpr Rect commandPanel{0,450,960,90};
+// Placement preview occupies a small, non-overlapping corner of the world.
+inline constexpr Rect placementPanel{28,105,408,72};
+inline constexpr Rect placementConfirm{36,139,190,30},placementCancel{236,139,192,30};
 inline constexpr Rect restartOffer{302,278,174,42},nextMission{486,278,174,42};
 inline constexpr Rect missionPanel{184,82,592,336},missionCancel{604,380,152,30};
 inline constexpr Rect missionRow(unsigned i){return {204,165+int(i)*62,552,55};}
@@ -29,7 +32,7 @@ struct GuidePage {const char* title;std::array<const char*,6> lines;};
 inline constexpr std::array<GuidePage,5> guidePages{{
     {"TOUCH AND CAMERA",{{"TAP A FRIENDLY UNIT OR BUILDING TO SELECT IT.",
         "TAP LAND TO MOVE. DRAG TO PAN. PINCH TO ZOOM.",
-        "TAP THE MINIMAP TO JUMP TO THAT LOCATION.",
+        "TAP OR DRAG THE MINIMAP TO MOVE THE CAMERA.",
         "ORDERS > BOX SELECT THEN DRAG A BOX AROUND YOUR UNITS.",
         "SQUADS > SET STORES A GROUP. SELECT RECALLS IT.",
         "MATCH > PAUSE FREEZES TIME WHILE YOU PLAN."}}},
@@ -37,7 +40,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "CREW DELIVER CARGO TO THE CORE OR A DEPOT.",
         "ECONOMY > IDLE CREW FINDS A FREE WORKER.",
         "HABITATS ADD POPULATION SPACE. GARDENS PRODUCE SUPPLY.",
-        "SELECT CREW, CHOOSE A BUILDING, THEN TAP FREE LAND.",
+        "SELECT CREW, CHOOSE BUILDING, TAP LAND AND CONFIRM.",
         "TAP A DAMAGED FRIENDLY BUILDING WITH CREW TO REPAIR."}}},
     {"COMBAT",{{"SELECT COMBAT UNITS THEN TAP AN ENEMY TO ATTACK.",
         "ATTACK MOVE ENGAGES ENEMIES ALONG A ONE-WAY ROUTE.",
