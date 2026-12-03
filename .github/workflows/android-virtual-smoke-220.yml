@@ -50,12 +50,19 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64"
-          echo no | avdmanager create avd --force --name aoe-smoke --package "system-images;android-30;google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name aoe-smoke --device pixel_2 --path "$ANDROID_AVD_HOME/aoe-smoke.avd" --package "system-images;android-30;google_apis;x86_64"
+          ls -la "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee smoke-output/avds.txt
+          grep -Fxq aoe-smoke smoke-output/avds.txt
           nohup "$ANDROID_HOME/emulator/emulator" -avd aoe-smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 > smoke-output/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
-          deadline=$((SECONDS+300))
-          while [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]]; do
-            if (( SECONDS > deadline )); then echo "Android boot timeout"; exit 1; fi
+          emulator_pid=$!
+          deadline=$((SECONDS+360))
+          while [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" != 1 ]]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then cat smoke-output/emulator.log; exit 1; fi
+            if (( SECONDS > deadline )); then tail -100 smoke-output/emulator.log; echo "Android boot timeout"; exit 1; fi
             sleep 5
           done
           adb shell input keyevent 82
