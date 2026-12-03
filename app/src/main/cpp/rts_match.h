@@ -1,0 +1,467 @@
+#pragma once
+#include "pathfinding.h"
+#include <array>
+#include <vector>
+#include <deque>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+namespace aoe::rts {
+// Original test rules and fixed board; no imported game definitions or levels.
+inline constexpr int width=30,height=18,hz=20;
+inline constexpr float step=1.f/hz;
+using Id=std::uint32_t;
+using Stock=std::array<int,4>; // timber, metal, stone, provisions
+enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
+enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier };
+enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack };
+enum class Research { None, Tier, Power, Armor, Logistics };
+enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
+inline const char* resultText(Result result){
+    switch(result){
+        case Result::Ok:return "ORDER ACCEPTED";
+        case Result::Blocked:return "PATH OR SITE BLOCKED";
+        case Result::NoFunds:return "NOT ENOUGH RESOURCES";
+        case Result::NoCapacity:return "BUILD HABITATS";
+        case Result::NeedsTier:return "NEED HIGHER TIER";
+        case Result::QueueFull:return "QUEUE FULL";
+        case Result::NoProducer:return "NO COMPLETE PRODUCER";
+        case Result::NoSelection:return "SELECT A CREW OR UNIT";
+        default:return "INVALID ORDER";
+    }
+}
+struct UnitSpec {const char* name;Stock cost;int hp,damage,interval,train,tier;float speed,range;BuildingKind producer;};
+inline constexpr std::array<UnitSpec,5> unitSpecs{{
+    {"CREW",{0,0,0,24},36,2,22,100,1,2.4f,1.1f,BuildingKind::Core},
+    {"GUARD",{0,8,0,18},70,9,18,130,1,2.6f,1.25f,BuildingKind::Yard},
+    {"RANGER",{16,0,0,20},46,7,23,150,1,2.3f,4.0f,BuildingKind::Yard},
+    {"ROVER",{0,14,0,30},82,10,18,170,2,4.0f,1.3f,BuildingKind::MachineShop},
+    {"RAM",{34,25,0,0},120,21,38,230,3,1.5f,3.0f,BuildingKind::MachineShop}
+}};
+struct BuildingSpec {const char* name;Stock cost;int hp,work,tier,capacity;};
+inline constexpr std::array<BuildingSpec,8> buildingSpecs{{
+    {"CORE",{0,0,0,0},480,0,1,5},
+    {"HABITAT",{18,0,5,0},150,110,1,4},
+    {"DEPOT",{24,0,4,0},180,120,1,0},
+    {"GARDEN",{15,0,0,0},90,80,1,0},
+    {"YARD",{32,0,8,0},220,150,1,0},
+    {"MACHINE SHOP",{40,12,10,0},260,200,2,0},
+    {"TOWER",{12,0,25,0},180,150,2,0},
+    {"BARRIER",{0,0,6,0},130,55,1,0}
+}};
+inline const UnitSpec& spec(UnitKind k){return unitSpecs[static_cast<unsigned>(k)];}
+inline const BuildingSpec& spec(BuildingKind k){return buildingSpecs[static_cast<unsigned>(k)];}
+inline bool same(Cell a,Cell b){return a.x==b.x&&a.y==b.y;}
+inline bool inside(Cell p){return p.x>=0&&p.y>=0&&p.x<width&&p.y<height;}
+inline float distance(float x,float y,float a,float b){return std::hypot(x-a,y-b);}
+inline bool water(Cell p){
+    // Two fixed ponds and a broad central land corridor. Not a random map.
+    return (p.x>=13&&p.x<=16&&((p.y>=1&&p.y<=5)||(p.y>=12&&p.y<=16)))||
+           (p.x>=27&&p.y<=2)||(p.x<=2&&p.y>=15);
+}
+struct Node {Cell cell;unsigned kind;int remaining;Id garden=0;};
+struct Unit {
+    Id id=0;int owner=0;UnitKind kind=UnitKind::Crew;int hp=0;
+    float x=0,y=0;
+    Order order=Order::Idle;
+    Id target=0;
+    int node=-1,resumeNode=-1,cargo=0,cargoKind=-1;
+    int cooldown=0,work=0,retry=0,flash=0;
+    Cell goal{};
+    std::vector<Cell> route;
+    std::size_t next=0;
+};
+struct Building {
+    Id id=0;int owner=0;BuildingKind kind=BuildingKind::Core;Cell cell{};
+    int hp=0,work=0,cooldown=0,trainRemaining=0;
+    std::deque<UnitKind> queue;
+    bool complete() const {return hp>0&&work>=spec(kind).work;}
+};
+struct Team {
+    Stock stock{{72,20,20,70}};
+    int tier=1,power=0,armor=0,logistics=0;
+    Research research=Research::None;
+    int researchRemaining=0;
+};
+struct Match {
+    std::array<Team,2> teams{};
+    std::vector<Unit> units;
+    std::vector<Building> buildings;
+    std::vector<Node> nodes;
+    std::uint64_t elapsed=0;
+    int result=0; // 1 win, -1 loss
+    bool autoOpponent=true;
+    Id nextId=1;
+
+    Match(){reset();}
+    void reset(){
+        teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;
+        addBuilding(0,BuildingKind::Core,{4,7},true);
+        addBuilding(1,BuildingKind::Core,{25,10},true);
+        for(auto p:std::array<Cell,3>{{{5,7},{4,6},{4,8}}})addUnit(0,UnitKind::Crew,p);
+        for(auto p:std::array<Cell,3>{{{24,10},{25,9},{25,11}}})addUnit(1,UnitKind::Crew,p);
+        addUnit(0,UnitKind::Guard,{6,7});addUnit(1,UnitKind::Guard,{23,10});
+        // Fixed resources placed by hand for both starting settlements.
+        nodes={{ {6,4},0,260 },{{8,5},0,210},{{6,10},3,260},{{8,11},3,210},
+               {{9,7},2,200},{{9,9},1,180},{{23,6},0,260},{{21,7},0,210},
+               {{23,13},3,260},{{21,14},3,210},{{20,10},2,200},{{20,12},1,180},
+               {{12,8},1,180},{{17,9},2,200}};
+    }
+    Id addUnit(int owner,UnitKind kind,Cell p){
+        Unit u;u.id=nextId++;u.owner=owner;u.kind=kind;u.hp=spec(kind).hp;u.x=float(p.x);u.y=float(p.y);units.push_back(u);return u.id;
+    }
+    Id addBuilding(int owner,BuildingKind kind,Cell p,bool done){
+        Building b;b.id=nextId++;b.owner=owner;b.kind=kind;b.cell=p;
+        b.work=done?spec(kind).work:0;b.hp=done?spec(kind).hp:std::max(1,spec(kind).hp/4);
+        buildings.push_back(b);return b.id;
+    }
+    Unit* unit(Id id){for(auto& u:units)if(u.id==id&&u.hp>0)return &u;return nullptr;}
+    const Unit* unit(Id id)const{for(auto& u:units)if(u.id==id&&u.hp>0)return &u;return nullptr;}
+    Building* building(Id id){for(auto& b:buildings)if(b.id==id&&b.hp>0)return &b;return nullptr;}
+    const Building* building(Id id)const{for(auto& b:buildings)if(b.id==id&&b.hp>0)return &b;return nullptr;}
+    const Building* buildingAt(Cell p)const{for(auto& b:buildings)if(b.hp>0&&same(b.cell,p))return &b;return nullptr;}
+    int nodeAt(Cell p)const{for(std::size_t i=0;i<nodes.size();++i)if(same(nodes[i].cell,p)&&available(int(i)))return int(i);return -1;}
+    bool available(int n)const{
+        return n>=0&&std::size_t(n)<nodes.size()&&nodes[n].remaining>0&&(!nodes[n].garden||building(nodes[n].garden));
+    }
+    int population(int owner)const{
+        return int(std::count_if(units.begin(),units.end(),[&](auto& u){return u.owner==owner&&u.hp>0;}));
+    }
+    int queued(int owner)const{
+        int n=0;for(auto& b:buildings)if(b.owner==owner&&b.hp>0)n+=int(b.queue.size());return n;
+    }
+    int capacity(int owner)const{
+        int n=0;for(auto& b:buildings)if(b.owner==owner&&b.complete())n+=spec(b.kind).capacity;
+        return std::min(n,60);
+    }
+    bool canPay(int owner,const Stock& cost)const{
+        for(unsigned i=0;i<4;++i)if(teams[owner].stock[i]<cost[i])return false;
+        return true;
+    }
+    void pay(int owner,const Stock& cost){for(unsigned i=0;i<4;++i)teams[owner].stock[i]-=cost[i];}
+    bool blocked(Cell p)const{return !inside(p)||water(p)||buildingAt(p)||nodeAt(p)>=0;}
+    bool occupied(Cell p)const{
+        return std::any_of(units.begin(),units.end(),[&](auto& u){return u.hp>0&&distance(u.x,u.y,float(p.x),float(p.y))<0.75f;});
+    }
+    Cell cell(const Unit& u)const{return {int(std::lround(u.x)),int(std::lround(u.y))};}
+    static std::array<Cell,4> neighbors(Cell p){return {{{p.x+1,p.y},{p.x,p.y+1},{p.x-1,p.y},{p.x,p.y-1}}};}
+    std::vector<Cell> path(const Unit& u,Cell to,bool adjacent=false)const{
+        if(!inside(to))return {};
+        auto start=cell(u);
+        if(!inside(start))return {};
+        std::vector<std::uint8_t> grid(width*height);
+        for(int y=0;y<height;++y)for(int x=0;x<width;++x)grid[y*width+x]=blocked({x,y});
+        if(adjacent&&!same(start,to))grid[to.y*width+to.x]=1;
+        grid[start.y*width+start.x]=0;
+        std::vector<Cell> best;
+        auto tryGoal=[&](Cell p){
+            if(!inside(p)||grid[p.y*width+p.x])return;
+            auto route=aoe::findPath(width,height,grid,start,p);
+            if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
+        };
+        if(adjacent){for(auto p:neighbors(to))tryGoal(p);}
+        else tryGoal(to);
+        return best;
+    }
+    void setPath(Unit& u,std::vector<Cell> route){
+        u.route=std::move(route);u.next=0;
+    }
+    void clearPath(Unit& u){u.route.clear();u.next=0;}
+    void idle(Unit& u){
+        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;
+    }
+    bool near(const Unit& u,Cell p)const{return distance(u.x,u.y,float(p.x),float(p.y))<=1.05f;}
+    bool moving(const Unit& u)const{return u.next<u.route.size();}
+    Result move(Id id,Cell to){
+        auto* u=unit(id);if(!u)return Result::NoSelection;
+        if(blocked(to))return Result::Blocked;
+        auto p=path(*u,to);if(p.empty())return Result::Blocked;
+        idle(*u);u->order=Order::Move;u->goal=to;setPath(*u,std::move(p));return Result::Ok;
+    }
+    Result moveGroup(const std::vector<Id>& ids,Cell to){
+        if(!inside(to))return Result::Blocked;
+        std::vector<Cell> used;
+        for(auto id:ids){
+            auto* u=unit(id);if(!u)continue;
+            bool assigned=false;
+            for(int radius=0;radius<=6&&!assigned;++radius)
+                for(int dy=-radius;dy<=radius&&!assigned;++dy)
+                    for(int dx=-radius;dx<=radius&&!assigned;++dx){
+                        if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
+                        Cell p{to.x+dx,to.y+dy};
+                        if(blocked(p)||std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
+                        if(move(id,p)==Result::Ok){used.push_back(p);assigned=true;}
+                    }
+        }
+        return used.empty()?Result::Blocked:Result::Ok;
+    }
+    Result stop(Id id){auto* u=unit(id);if(!u)return Result::NoSelection;idle(*u);return Result::Ok;}
+    Result deliver(Id id,int resume=-1){
+        auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew||u->cargo<=0)return Result::Invalid;
+        std::vector<Cell> best;Id target=0;
+        for(auto& b:buildings)if(b.owner==u->owner&&b.complete()&&(b.kind==BuildingKind::Core||b.kind==BuildingKind::Depot)){
+            auto route=path(*u,b.cell,true);
+            if(!route.empty()&&(best.empty()||route.size()<best.size())){best=std::move(route);target=b.id;}
+        }
+        if(!target)return Result::Blocked;
+        idle(*u);u->order=Order::Deliver;u->target=target;u->resumeNode=resume;setPath(*u,std::move(best));return Result::Ok;
+    }
+    Result gather(Id id,int n){
+        auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
+        if(!available(n))return Result::Invalid;
+        if(u->cargo>=8||(u->cargo>0&&u->cargoKind!=int(nodes[n].kind)))return deliver(id,n);
+        auto p=path(*u,nodes[n].cell,true);if(p.empty())return Result::Blocked;
+        idle(*u);u->order=Order::Gather;u->node=n;setPath(*u,std::move(p));return Result::Ok;
+    }
+    Result workAt(Id id,Id target){
+        auto* u=unit(id);auto* b=building(target);
+        if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
+        if(!b||b->owner!=u->owner||(b->complete()&&b->hp>=spec(b->kind).hp))return Result::Invalid;
+        auto p=path(*u,b->cell,true);if(p.empty())return Result::Blocked;
+        idle(*u);u->order=b->complete()?Order::Repair:Order::Build;u->target=target;setPath(*u,std::move(p));return Result::Ok;
+    }
+    Result construct(Id id,BuildingKind kind,Cell to){
+        auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
+        if(kind==BuildingKind::Core||blocked(to)||occupied(to))return Result::Blocked;
+        if(teams[u->owner].tier<spec(kind).tier)return Result::NeedsTier;
+        if(!canPay(u->owner,spec(kind).cost))return Result::NoFunds;
+        if(std::count_if(buildings.begin(),buildings.end(),[&](auto& b){return b.owner==u->owner&&b.hp>0;})>=80)return Result::Invalid;
+        if(kind==BuildingKind::Garden&&nodes.size()+std::count_if(buildings.begin(),buildings.end(),
+            [](const auto& b){return b.hp>0&&b.kind==BuildingKind::Garden&&!b.complete();})>=512)return Result::Invalid;
+        // Check the actual route to a free adjacent construction position
+        // with the future footprint blocked before charging the resources.
+        auto p=path(*u,to,true);
+        if(p.empty())return Result::Blocked;
+        // Prevent the route going through the soon-to-be-occupied footprint.
+        if(std::any_of(p.begin(),p.end(),[&](Cell q){return same(q,to);})){
+            return Result::Blocked;
+        }
+        int owner=u->owner;const auto newId=addBuilding(owner,kind,to,false);
+        pay(owner,spec(kind).cost);
+        idle(*u);u->order=Order::Build;u->target=newId;setPath(*u,std::move(p));return Result::Ok;
+    }
+    Result attack(Id id,Id target){
+        auto* u=unit(id);if(!u||u->kind==UnitKind::Crew)return Result::NoSelection;
+        auto* enemy=unit(target);auto* b=building(target);
+        if((!enemy&&!b)||(enemy&&enemy->owner==u->owner)||(b&&b->owner==u->owner))return Result::Invalid;
+        idle(*u);u->order=Order::Attack;u->target=target;return Result::Ok;
+    }
+    Result queueUnit(int owner,UnitKind kind){
+        if(teams[owner].tier<spec(kind).tier)return Result::NeedsTier;
+        if(population(owner)+queued(owner)>=capacity(owner))return Result::NoCapacity;
+        if(!canPay(owner,spec(kind).cost))return Result::NoFunds;
+        Building* best=nullptr;bool producer=false;
+        for(auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==spec(kind).producer){
+            producer=true;
+            if(b.queue.size()<3&&(!best||b.queue.size()<best->queue.size()))best=&b;
+        }
+        if(!best)return producer?Result::QueueFull:Result::NoProducer;
+        pay(owner,spec(kind).cost);if(best->queue.empty())best->trainRemaining=spec(kind).train;
+        best->queue.push_back(kind);return Result::Ok;
+    }
+    Result startResearch(int owner,Research kind){
+        auto& t=teams[owner];if(kind==Research::None||t.research!=Research::None)return Result::Invalid;
+        Stock cost{};int duration=0;
+        if(kind==Research::Tier){if(t.tier>=3)return Result::Invalid;cost={30*t.tier,15*t.tier,10,45*t.tier};duration=240;}
+        else{
+            int level=kind==Research::Power?t.power:kind==Research::Armor?t.armor:t.logistics;
+            if(level>=t.tier)return Result::NeedsTier;
+            cost={10+5*level,12+5*level,0,16+8*level};duration=180;
+        }
+        if(!canPay(owner,cost))return Result::NoFunds;
+        pay(owner,cost);t.research=kind;t.researchRemaining=duration;return Result::Ok;
+    }
+    void hit(Id id,int amount){
+        if(auto* u=unit(id))u->hp=std::max(0,u->hp-std::max(1,amount-teams[u->owner].armor));
+        else if(auto* b=building(id))b->hp=std::max(0,b->hp-amount);
+    }
+    bool targetPosition(Id id,float& x,float& y)const{
+        if(auto* u=unit(id)){x=u->x;y=u->y;return true;}
+        if(auto* b=building(id)){x=float(b->cell.x);y=float(b->cell.y);return true;}
+        return false;
+    }
+    void walk(Unit& u){
+        float budget=spec(u.kind).speed*step;
+        while(moving(u)&&budget>0.0001f){
+            const auto p=u.route[u.next];
+            if(blocked(p)&&!same(p,cell(u))){clearPath(u);u.retry=0;break;}
+            float d=distance(u.x,u.y,float(p.x),float(p.y));
+            if(d<=budget){u.x=float(p.x);u.y=float(p.y);budget-=d;++u.next;}
+            else{u.x+=(p.x-u.x)*budget/d;u.y+=(p.y-u.y)*budget/d;break;}
+        }
+    }
+    void attackTick(Unit& u,Id target){
+        float x=0,y=0;if(!targetPosition(target,x,y)){idle(u);return;}
+        const auto& info=spec(u.kind);
+        if(distance(u.x,u.y,x,y)<=info.range){
+            clearPath(u);
+            if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;}
+        }else if(!u.retry){
+            const Cell to{int(std::lround(x)),int(std::lround(y))};
+            auto p=path(u,to,true);setPath(u,std::move(p));u.retry=10;
+        }
+    }
+    void completeBuilding(Building& b){
+        if(b.kind==BuildingKind::Garden)nodes.push_back({b.cell,3,180,b.id});
+    }
+    void unitTick(Unit& u){
+        if(u.hp<=0)return;
+        if(u.cooldown>0)--u.cooldown;
+        if(u.retry>0)--u.retry;
+        if(u.flash>0)--u.flash;
+        if(u.order==Order::Attack){attackTick(u,u.target);walk(u);return;}
+        if(u.order==Order::Idle&&u.kind!=UnitKind::Crew){
+            // Idle guards defend nearby friendly territory without pursuing.
+            float best=spec(u.kind).range;Id target=0;
+            for(auto& e:units)if(e.owner!=u.owner&&e.hp>0){
+                float d=distance(u.x,u.y,e.x,e.y);if(d<=best){best=d;target=e.id;}
+            }
+            if(target&&!u.cooldown){hit(target,spec(u.kind).damage+teams[u.owner].power*2);u.cooldown=spec(u.kind).interval;u.flash=6;}
+            return;
+        }
+        walk(u);
+        if(u.order==Order::Move){
+            if(!moving(u)){
+                if(same(cell(u),u.goal)){idle(u);}
+                else if(!u.retry){
+                    auto p=path(u,u.goal);if(p.empty())idle(u);else setPath(u,std::move(p));
+                }
+            }
+            return;
+        }
+        if(u.order==Order::Gather){
+            const int n=u.node;
+            if(!available(n)){if(u.cargo>0){if(deliver(u.id)!=Result::Ok)idle(u);}else idle(u);return;}
+            auto& node=nodes[n];
+            if(near(u,node.cell)){
+                clearPath(u);
+                if(++u.work>=std::max(4,10-teams[u.owner].logistics*2)){
+                    u.work=0;--node.remaining;++u.cargo;u.cargoKind=int(node.kind);
+                    if(u.cargo>=8||node.remaining==0){if(deliver(u.id,n)!=Result::Ok)idle(u);}
+                }
+            }else if(!moving(u)&&!u.retry){setPath(u,path(u,node.cell,true));u.retry=10;}
+            return;
+        }
+        if(u.order==Order::Deliver){
+            auto* b=building(u.target);
+            if(!b||!b->complete()){
+                int resume=u.resumeNode;if(deliver(u.id,resume)!=Result::Ok)idle(u);return;
+            }
+            if(near(u,b->cell)){
+                int n=u.resumeNode;
+                if(u.cargo>0&&u.cargoKind>=0){teams[u.owner].stock[u.cargoKind]+=u.cargo;}
+                u.cargo=0;u.cargoKind=-1;idle(u);
+                if(available(n))gather(u.id,n);
+            }else if(!moving(u)&&!u.retry){setPath(u,path(u,b->cell,true));u.retry=10;}
+            return;
+        }
+        if(u.order==Order::Build||u.order==Order::Repair){
+            auto* b=building(u.target);
+            if(!b){idle(u);return;}
+            if(!near(u,b->cell)){if(!moving(u)&&!u.retry){setPath(u,path(u,b->cell,true));u.retry=10;}return;}
+            clearPath(u);
+            const auto& s=spec(b->kind);
+            if(u.order==Order::Build){
+                if(b->complete()){idle(u);return;}
+                const int start=s.hp/4;
+                const int before=start+(s.hp-start)*b->work/std::max(1,s.work);
+                ++b->work;
+                const int after=start+(s.hp-start)*b->work/std::max(1,s.work);
+                b->hp=std::min(s.hp,b->hp+after-before);
+                if(b->complete()){completeBuilding(*b);idle(u);}
+            }else if(b->hp>=s.hp||teams[u.owner].stock[0]<=0){idle(u);}
+            else if(++u.work>=hz){u.work=0;--teams[u.owner].stock[0];b->hp=std::min(s.hp,b->hp+8);}
+        }
+    }
+    void buildingTick(Building& b){
+        if(!b.complete())return;
+        if(b.cooldown>0)--b.cooldown;
+        if(b.kind==BuildingKind::Tower&&!b.cooldown){
+            Id target=0;float best=4.5f;
+            for(auto& u:units)if(u.owner!=b.owner&&u.hp>0){
+                float d=distance(u.x,u.y,float(b.cell.x),float(b.cell.y));if(d<=best){best=d;target=u.id;}
+            }
+            if(target){hit(target,10+teams[b.owner].power);b.cooldown=24;}
+        }
+        if(b.queue.empty())return;
+        if(b.trainRemaining>0)--b.trainRemaining;
+        if(b.trainRemaining>0||population(b.owner)>=capacity(b.owner))return;
+        for(auto p:neighbors(b.cell))if(!blocked(p)&&!occupied(p)){
+            addUnit(b.owner,b.queue.front(),p);b.queue.pop_front();
+            b.trainRemaining=b.queue.empty()?0:spec(b.queue.front()).train;return;
+        }
+        // Keep the finished job reserved until a spawn tile becomes free.
+    }
+    void researchTick(Team& t){
+        if(t.research==Research::None||--t.researchRemaining>0)return;
+        if(t.research==Research::Tier)++t.tier;
+        else if(t.research==Research::Power)++t.power;
+        else if(t.research==Research::Armor)++t.armor;
+        else if(t.research==Research::Logistics)++t.logistics;
+        t.research=Research::None;t.researchRemaining=0;
+    }
+    bool hasBuilding(int owner,BuildingKind kind)const{
+        return std::any_of(buildings.begin(),buildings.end(),[&](auto& b){return b.owner==owner&&b.kind==kind&&b.hp>0;});
+    }
+    Id core(int owner)const{
+        for(auto& b:buildings)if(b.owner==owner&&b.kind==BuildingKind::Core&&b.hp>0)return b.id;
+        return 0;
+    }
+    void aiBuild(Id id,BuildingKind kind){
+        auto* u=unit(id);if(!u||!canPay(u->owner,spec(kind).cost)||teams[u->owner].tier<spec(kind).tier)return;
+        const Cell base{25,10};
+        for(int radius=1;radius<=5;++radius)for(int y=base.y-radius;y<=base.y+radius;++y)
+            for(int x=base.x-radius;x<=base.x+radius;++x){
+                if(std::max(std::abs(x-base.x),std::abs(y-base.y))!=radius)continue;
+                if(construct(id,kind,{x,y})==Result::Ok)return;
+            }
+    }
+    void aiTick(){
+        if(!autoOpponent||elapsed%hz)return;
+        constexpr int owner=1;
+        Id crew=0;int workers=0;
+        for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew){
+            ++workers;if(!crew&&(u.order==Order::Idle||u.order==Order::Gather))crew=u.id;
+        }
+        if(crew){
+            if(population(owner)+queued(owner)+1>=capacity(owner)&&!std::any_of(buildings.begin(),buildings.end(),[](auto& b){return b.owner==1&&b.kind==BuildingKind::Habitat&&b.hp>0&&!b.complete();}))
+                aiBuild(crew,BuildingKind::Habitat);
+            else if(!hasBuilding(owner,BuildingKind::Yard))aiBuild(crew,BuildingKind::Yard);
+        }
+        if(workers<6)queueUnit(owner,UnitKind::Crew);
+        if(hasBuilding(owner,BuildingKind::Yard))queueUnit(owner,UnitKind::Guard);
+        unsigned crewOrdinal=0;
+        constexpr unsigned priorities[]{0,3,2,1};
+        for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew){
+            const int preferred=priorities[crewOrdinal++%4];
+            if(u.order!=Order::Idle)continue;
+            if(u.cargo>0&&deliver(u.id)==Result::Ok)continue;
+            int n=-1;float best=std::numeric_limits<float>::max();
+            for(std::size_t i=0;i<nodes.size();++i)if(available(int(i))){
+                const auto& v=nodes[i];float d=distance(u.x,u.y,v.cell.x,v.cell.y)+(v.kind==unsigned(preferred)?0.f:9.f);
+                if(d<best&&!path(u,v.cell,true).empty()){best=d;n=int(i);}
+            }
+            if(n>=0)gather(u.id,n);
+        }
+        if(elapsed>=45u*hz){
+            const Id target=core(0);
+            if(target)for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew&&u.order==Order::Idle)attack(u.id,target);
+        }
+    }
+    void tick(){
+        if(result)return;
+        ++elapsed;
+        for(auto& t:teams)researchTick(t);
+        // Production may append units, but this loop does not hold unit refs.
+        for(auto& b:buildings)buildingTick(b);
+        for(auto& u:units)unitTick(u);
+        if(!core(0))result=-1;else if(!core(1))result=1;
+        if(!result)aiTick();
+        // IDs never change; dead entities can be reclaimed safely.
+        units.erase(std::remove_if(units.begin(),units.end(),[](auto& u){return u.hp<=0;}),units.end());
+        buildings.erase(std::remove_if(buildings.begin(),buildings.end(),[](auto& b){return b.hp<=0;}),buildings.end());
+    }
+};
+} // namespace aoe::rts

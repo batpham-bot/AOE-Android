@@ -8,10 +8,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
-import android.view.Gravity;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
@@ -39,7 +35,6 @@ public final class MainActivity extends SDLActivity {
     private static native void nativeGameDataImported(String path);
     private static native void nativeMidiPreviewState(long token, int state);
     private LocalMidiPreview midiPreview;
-    private Button dataButton;
     private boolean startupReady;
     private Uri pendingSharedZip;
 
@@ -140,7 +135,6 @@ public final class MainActivity extends SDLActivity {
             // The installed files, not a preference flag, are authoritative.
             getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
             nativeGameDataImported(destination.getAbsolutePath());
-            hideDataButton();
             return;
         }
         // Prefer a private local ZIP if supplied; never fetch game data remotely.
@@ -149,7 +143,6 @@ public final class MainActivity extends SDLActivity {
             File externalData = new File(external, "game_data");
             if (hasArchives(externalData)) {
                 nativeGameDataImported(externalData.getAbsolutePath());
-                hideDataButton();
                 return;
             }
         }
@@ -179,27 +172,13 @@ public final class MainActivity extends SDLActivity {
                 }
             }
         } catch (IOException ignored) { }
-        showDataButton();
     }
 
-    private void showDataButton() {
-        if (isFinishing() || isDestroyed() || dataButton != null) return;
-        dataButton = new Button(this);
-        dataButton.setText("DATA");
-        dataButton.setContentDescription("Nhập dữ liệu game");
-        dataButton.setOnClickListener(view -> showImportOptions());
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER);
-        addContentView(dataButton, params);
-    }
-
-    private void hideDataButton() {
-        if (dataButton == null) return;
-        if (dataButton.getParent() instanceof ViewGroup) {
-            ((ViewGroup) dataButton.getParent()).removeView(dataButton);
-        }
-        dataButton = null;
+    // Explicit request from the read-only map library; never show a startup overlay.
+    public void requestDataImport() {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) showImportOptions();
+        });
     }
 
     private void showImportOptions() {
@@ -275,7 +254,6 @@ public final class MainActivity extends SDLActivity {
 
     private void startImport(ImportSource source, boolean manual) {
         if (!importing.compareAndSet(false, true)) return;
-        if (dataButton != null) dataButton.setEnabled(false);
         if (manual) Toast.makeText(this, "Importing game data…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             File destination = new File(getFilesDir(), "game_data");
@@ -309,17 +287,10 @@ public final class MainActivity extends SDLActivity {
                 if (ok && count > 0 && hasArchives(destination)) {
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
                     nativeGameDataImported(destination.getAbsolutePath());
-                    hideDataButton();
                     if (manual) Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu game.", Toast.LENGTH_LONG).show();
                 } else {
-                    // Keep the game surface usable. Never open a modal automatically.
-                    if (hasArchives(destination)) {
-                        nativeGameDataImported(destination.getAbsolutePath());
-                        hideDataButton();
-                    } else {
-                        showDataButton();
-                        if (dataButton != null) dataButton.setEnabled(true);
-                    }
+                    // Preserve a previously valid data set when replacement fails.
+                    if (hasArchives(destination)) nativeGameDataImported(destination.getAbsolutePath());
                     if (manual) Toast.makeText(this, "Không tìm thấy dữ liệu hợp lệ. Hãy chọn ZIP hoặc thư mục chứa data và data2.", Toast.LENGTH_LONG).show();
                 }
             });

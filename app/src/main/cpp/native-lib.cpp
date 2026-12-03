@@ -1,7 +1,8 @@
 #include <SDL.h>
 #include <array>
 #include "genie_resources.h"
-#include "pathfinding.h"
+#include "rts_match.h"
+#include <optional>
 #include "classic_scenario.h"
 #include "prototype_ui.h"
 #include "terrain_tile.h"
@@ -25,6 +26,7 @@
 
 namespace {
 namespace ui = aoe::prototype_ui;
+namespace rts = aoe::rts;
 ui::Page commandPage=ui::Page::Economy;
 std::mutex g_importMutex;
 std::string g_pendingImportPath;
@@ -44,429 +46,158 @@ constexpr int kHeight = 540;
 constexpr int kTile = 30;
 constexpr int kMapX = 30;
 constexpr int kMapY = 90;
-int kColumns = 30;
-int kRows = 13;
+constexpr int kColumns=rts::width;
+constexpr int kRows=rts::height;
 int cameraX=0,cameraY=0;
 float zoom=1.f;
 void changeZoom(float factor){zoom=std::clamp(zoom*factor,0.75f,1.75f);}
 void clampCamera(){cameraX=std::clamp(cameraX,std::min(-440,-(kColumns-9)*20),std::max(300,(kRows+7)*20));cameraY=std::clamp(cameraY,std::min(-320,200-(kColumns+kRows-2)*10),200);}
 void panCamera(int dx,int dy){cameraX+=dx;cameraY+=dy;clampCamera();}
 
-bool structureBlocked(int x,int y);
-struct Unit {
-    float x=5, y=5;
-    bool soldier=false, archer=false, cavalry=false, siege=false;
-    float cooldown=0;
-    float range() const {return siege?6.f:(archer?4.f:1.3f);}
-    int damage() const {return siege?15:(cavalry?8:(archer?3:5));}
-    int enemyId=0, attackTarget=0; // -1 town, positive stable enemy ID
-    float chaseTimer=0;
-    int facing=0;
-    float attackTime=0;
-    void face(float tx,float ty){if(std::abs(tx-x)+std::abs(ty-y)>0.001f) facing=(int(std::lround(std::atan2(ty-y,tx-x)*4/3.14159265f))+8)%8;}
-    int hp=25;
-    std::vector<aoe::Cell> route;
-    std::size_t next=0;
-    bool selected=false;
-    void command(int tx,int ty) {
-        std::vector<std::uint8_t> blocked(kColumns*kRows);
-        for(int y=0;y<kRows;++y) for(int x=0;x<kColumns;++x)
-            blocked[y*kColumns+x]=(x>21&&y<5)||(x>24&&y<9)||structureBlocked(x,y);
-        int sx=int(std::lround(x)),sy=int(std::lround(y));
-        if(sx>=0&&sx<kColumns&&sy>=0&&sy<kRows)blocked[sy*kColumns+sx]=0;
-        // Allow explicit interaction destinations; intermediate structures remain blocked.
-        if(tx>=0&&tx<kColumns&&ty>=0&&ty<kRows&&structureBlocked(tx,ty))blocked[ty*kColumns+tx]=0;
-        route=aoe::findPath(kColumns,kRows,blocked,{int(std::lround(x)),int(std::lround(y))},{tx,ty});
-        next=0;
-    }
-    void tick(float dt) {
-        attackTime=std::max(0.f,attackTime-dt);
-        if(next>=route.size()) return;
-        float dx=route[next].x-x,dy=route[next].y-y;
-        if(std::abs(dx)+std::abs(dy)>0.001f) facing=(int(std::lround(std::atan2(dy,dx)*4/3.14159265f))+8)%8;
-        float d=std::sqrt(dx*dx+dy*dy), step=(siege?1.4f:(cavalry?4.f:2.5f))*dt;
-        if(d<=step){x=route[next].x;y=route[next].y;++next;}
-        else {x+=dx*step/d;y+=dy*step/d;}
-    }
-};
-std::vector<Unit> units(3);
-struct InitialUnits { InitialUnits(){units[1].x=6;units[2].y=6;} } initialUnits;
-int activeUnit=-1;
-bool groupSelect=false, boxSelect=false;
-struct ResourceNode { int x,y,kind,remaining; bool farm=false; };
-std::vector<ResourceNode> nodes{{8,5,0,200},{9,7,1,200},{12,6,2,200},{10,10,3,200}};
-bool placingFarm=false;
-std::array<int,4> stock{{100,0,0,100}};
-std::vector<int> gatherTarget(3,-1);
-std::vector<float> gatherTime(3,0);
-std::vector<int> cargo(3,0);
-std::vector<int> cargoKind(3,-1);
-std::vector<bool> returning(3,false);
-constexpr int townX=3,townY=5;
-int townHP=300;
-int townRepairer=-1;
-float townRepairClock=0;
-int populationLimit=4;
-float training=0;
-bool trainingSoldier=false, trainingArcher=false, trainingCavalry=false, trainingSiege=false;
-bool archeryRange=false, stable=false, workshop=false;
-bool barracks=false;
-constexpr int enemyTownX=20,enemyTownY=10;
-int enemyTownHP=200;
-std::vector<Unit> enemies;
-int nextEnemyId=1;
-int enemyFood=100,enemyWood=100,enemyWorkers=3,enemyHouses=0;
-bool enemyBarracks=false;
-float enemyEconomyClock=0;
-int livingPopulation(){return int(std::count_if(units.begin(),units.end(),[](const Unit& u){return u.hp>0;}));}
-struct HouseSite { int x,y; float progress; int hp=100; float repairClock=0; };
-std::vector<HouseSite> houses;
-
-void enemyEconomy(float dt) {
-    enemyEconomyClock+=dt;
-    if(enemyEconomyClock<5) return;
-    enemyEconomyClock-=5;
-    enemyFood+=enemyWorkers*5; enemyWood+=enemyWorkers*4;
-    int soldiers=int(std::count_if(enemies.begin(),enemies.end(),[](const Unit& u){return u.hp>0;}));
-    int cap=4+enemyHouses*4;
-    if(enemyWorkers+soldiers>=cap && enemyWood>=30 && enemyHouses<5){enemyWood-=30;++enemyHouses;cap+=4;}
-    if(enemyWorkers<6 && enemyFood>=50 && enemyWorkers+soldiers<cap){enemyFood-=50;++enemyWorkers;}
-    if(!enemyBarracks && enemyWood>=75){enemyWood-=75;enemyBarracks=true;}
-    if(enemyBarracks && enemyFood>=50 && enemyWorkers+soldiers<cap){
-        enemyFood-=50;Unit u;u.x=enemyTownX;u.y=enemyTownY;u.hp=40;u.soldier=true;u.enemyId=nextEnemyId++;enemies.push_back(u);
-    }
-    for(auto& e:enemies) if(e.hp>0) {
-        const Unit* target=nullptr;float best=1000;
-        for(const auto& u:units) if(u.hp>0){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<best){best=d;target=&u;}}
-        const HouseSite* house=nullptr;for(const auto& h:houses)if(h.hp>0){float d=std::hypot(h.x-e.x,h.y-e.y);if(d<best){best=d;house=&h;}}
-        float td=std::hypot(e.x-townX,e.y-townY);
-        if(townHP>0&&td<best){if(td>1.2f)e.command(townX,townY);else{e.route.clear();e.next=0;}}
-        else if(house){if(best>1.2f)e.command(house->x,house->y);else{e.route.clear();e.next=0;}}
-        else if(target && best>1.2f)e.command(int(std::lround(target->x)),int(std::lround(target->y)));
+// The playable sandbox uses original, deterministic rules and geometric art.
+// Imported data remains a separate read-only inspection path.
+rts::Match field;
+std::vector<rts::Id> selection;
+bool boxSelect=false,fieldPaused=false,restartPrompt=false;
+std::optional<rts::BuildingKind> placing;
+std::string fieldStatus="SELECT A CREW OR GUARD";
+bool selected(rts::Id id){return std::find(selection.begin(),selection.end(),id)!=selection.end();}
+void pruneSelection(){
+    selection.erase(std::remove_if(selection.begin(),selection.end(),[](auto id){
+        const auto* u=field.unit(id);return !u||u->owner!=0;
+    }),selection.end());
+}
+void tell(rts::Result result){fieldStatus=rts::resultText(result);}
+std::optional<rts::BuildingKind> buildAction(ui::Action a){
+    switch(a){
+        case ui::Action::Habitat:return rts::BuildingKind::Habitat;
+        case ui::Action::Garden:return rts::BuildingKind::Garden;
+        case ui::Action::Depot:return rts::BuildingKind::Depot;
+        case ui::Action::Yard:return rts::BuildingKind::Yard;
+        case ui::Action::MachineShop:return rts::BuildingKind::MachineShop;
+        case ui::Action::Tower:return rts::BuildingKind::Tower;
+        case ui::Action::Barrier:return rts::BuildingKind::Barrier;
+        default:return {};
     }
 }
-void chaseTargets(float dt){
-    for(auto& u:units)if(u.hp>0&&u.soldier&&u.attackTarget){
-        float tx=enemyTownX,ty=enemyTownY;
-        if(u.attackTarget>0){
-            auto it=std::find_if(enemies.begin(),enemies.end(),[&](const Unit& e){return e.hp>0&&e.enemyId==u.attackTarget;});
-            if(it==enemies.end()){u.attackTarget=0;continue;}
-            tx=it->x;ty=it->y;
-        }else if(enemyTownHP<=0){u.attackTarget=0;continue;}
-        if(std::hypot(u.x-tx,u.y-ty)<=u.range()-0.1f){u.route.clear();u.next=0;u.face(tx,ty);continue;}
-        u.chaseTimer-=dt;
-        if(u.chaseTimer<=0){u.command(int(std::lround(tx)),int(std::lround(ty)));u.chaseTimer=0.5f;}
+std::optional<rts::UnitKind> trainAction(ui::Action a){
+    switch(a){
+        case ui::Action::Crew:return rts::UnitKind::Crew;
+        case ui::Action::Guard:return rts::UnitKind::Guard;
+        case ui::Action::Ranger:return rts::UnitKind::Ranger;
+        case ui::Action::Rover:return rts::UnitKind::Rover;
+        case ui::Action::Ram:return rts::UnitKind::Ram;
+        default:return {};
     }
 }
-int matchResult=0;
-int age=1;
-float ageTimer=0;
-std::array<int,3> techLevel{};
-int researchKind=-1;
-float researchTimer=0;
-void startResearch(int kind){
-    if(researchKind>=0||age<2||techLevel[kind]>=age-1)return;
-    int level=techLevel[kind]+1,food=60*level,gold=kind==2?0:40*level,wood=kind==2?50*level:0;
-    if(stock[3]<food||stock[1]<gold||stock[0]<wood)return;
-    stock[3]-=food;stock[1]-=gold;stock[0]-=wood;researchKind=kind;researchTimer=20.f+5.f*level;
-}
-void tickResearch(float dt){if(researchKind<0)return;researchTimer-=dt;if(researchTimer<=0){++techLevel[researchKind];researchKind=-1;researchTimer=0;}}
-float combatClock=0;
-
-struct Depot {int x,y;bool food;};
-std::vector<Depot> depots;
-int placingDepot=0;
-struct Defense {int x,y;bool tower;int hp;};
-std::vector<Defense> defenses;
-int placingDefense=0;
-bool structureBlocked(int x,int y){
-    if((x==townX&&y==townY)||(enemyTownHP>0&&x==enemyTownX&&y==enemyTownY)||(barracks&&x==2&&y==7))return true;
-    for(const auto& h:houses)if(h.hp>0&&h.x==x&&h.y==y&&h.progress>=1.f)return true;
-    for(const auto& d:depots)if(d.x==x&&d.y==y)return true;
-    for(const auto& d:defenses)if(d.hp>0&&d.x==x&&d.y==y)return true;
-    if(archeryRange&&x==3&&y==8)return true;
-    if(stable&&x==5&&y==8)return true;
-    if(workshop&&x==7&&y==8)return true;
-    return false;
-}
-void separateIdleUnits(float dt){
-    // Soft separation only for idle soldiers; workers need exact interaction coordinates.
-    for(std::size_t i=0;i<units.size();++i)for(std::size_t j=i+1;j<units.size();++j){
-        auto& a=units[i];auto& b=units[j];
-        if(a.hp<=0||b.hp<=0||!a.soldier||!b.soldier||a.attackTarget||b.attackTarget||a.next<a.route.size()||b.next<b.route.size())continue;
-        float dx=b.x-a.x,dy=b.y-a.y,d=std::hypot(dx,dy);
-        if(d>=0.65f)continue;
-        if(d<0.001f){dx=1;dy=0;d=1;}else{dx/=d;dy/=d;}
-        float step=std::min(0.65f,dt*0.7f);
-        auto shift=[&](Unit& u,float sign){float x=u.x+sign*dx*step,y=u.y+sign*dy*step;int tx=int(std::lround(x)),ty=int(std::lround(y));
-            if(x>=0&&y>=0&&x<=kColumns-1&&y<=kRows-1&&!structureBlocked(tx,ty)&&!((tx>21&&ty<5)||(tx>24&&ty<9))){u.x=x;u.y=y;}};
-        shift(a,-1);shift(b,1);
+std::optional<rts::Research> researchAction(ui::Action a){
+    switch(a){
+        case ui::Action::Tier:return rts::Research::Tier;
+        case ui::Action::Power:return rts::Research::Power;
+        case ui::Action::Armor:return rts::Research::Armor;
+        case ui::Action::Logistics:return rts::Research::Logistics;
+        default:return {};
     }
 }
-int builder=-1, buildingSite=-1;
-bool placingHouse=false;
-void trainVillager() {
-    if(training>0 || livingPopulation()>=populationLimit || stock[3]<50) return;
-    stock[3]-=50; training=15; trainingSoldier=false;trainingArcher=false;trainingCavalry=false;trainingSiege=false;
+std::string costLabel(const rts::Stock& cost){
+    const char* abbrev[]{"T","M","S","P"};
+    std::string out;
+    for(unsigned i=0;i<4;++i)if(cost[i]){if(!out.empty())out+=" ";out+=std::to_string(cost[i])+abbrev[i];}
+    return out;
 }
-void tickTraining(float dt) {
-    if(training<=0) return;
-    training-=dt;
-    if(training>0) return;
-    Unit u; u.x=townX+1; u.y=townY;
-    u.soldier=trainingSoldier;u.archer=trainingArcher;u.cavalry=trainingCavalry;u.siege=trainingSiege; u.hp=u.siege?55:(u.cavalry?80:(u.archer?30:(u.soldier?40:25)));
-    if(u.siege){u.x=8;u.y=8;}else if(u.cavalry){u.x=6;u.y=8;}else if(u.archer){u.x=4;u.y=8;}else if(u.soldier){u.x=3;u.y=7;}
-    units.push_back(u); gatherTarget.push_back(-1); gatherTime.push_back(0);
-    cargo.push_back(0); cargoKind.push_back(-1); returning.push_back(false);
-    training=0;
-}
-bool placeHouse(int x,int y) {
-    if(builder>=0 || stock[0]<30 || std::count_if(houses.begin(),houses.end(),[](const HouseSite& h){return h.hp>0;})>=20 || (x==townX&&y==townY) ||
-        (x>21&&y<5)||(x>24&&y<9)) return false;
-    for(auto h:houses) if(h.hp>0&&h.x==x&&h.y==y) return false;
-    for(auto n:nodes) if(n.x==x&&n.y==y&&n.remaining>0) return false;
-    for(auto& u:units) if(std::abs(u.x-x)<1 && std::abs(u.y-y)<1) return false;
-    if(activeUnit<0 || units[activeUnit].hp<=0 || units[activeUnit].soldier)return false;
-    auto& u=units[activeUnit];
-    u.command(x,y);
-    if(u.route.empty())return false;
-    stock[0]-=30; houses.push_back({x,y,0});
-    builder=activeUnit; buildingSite=int(houses.size())-1;
-    gatherTarget[builder]=-1; returning[builder]=false; gatherTime[builder]=0;
-    return true;
-}
-void constructionTick(float dt) {
-    if(townRepairer>=0){auto& v=units[townRepairer];if(v.hp<=0||townHP>=300||townHP<=0||stock[0]<=0){townRepairer=-1;townRepairClock=0;}else if(v.next>=v.route.size()&&std::hypot(v.x-townX,v.y-townY)<0.1f){townRepairClock+=dt;if(townRepairClock>=1.f){townRepairClock-=1.f;--stock[0];townHP=std::min(300,townHP+10);}}}
-    if(builder<0 || buildingSite<0)return;
-    auto& u=units[builder]; auto& h=houses[buildingSite];
-    if(u.hp<=0||h.hp<=0){builder=-1;buildingSite=-1;return;}
-    if(u.next<u.route.size() || std::hypot(u.x-h.x,u.y-h.y)>0.1f)return;
-    if(h.progress>=1.f){
-        if(h.hp>=100||stock[0]<=0){builder=-1;buildingSite=-1;return;}
-        h.repairClock+=dt;if(h.repairClock>=1.f){h.repairClock-=1.f;--stock[0];h.hp=std::min(100,h.hp+10);}return;
+void commandAction(ui::Action action){
+    pruneSelection();
+    if(action==ui::Action::Restart){restartPrompt=true;return;}
+    if(field.result)return;
+    if(action==ui::Action::Pause){fieldPaused=!fieldPaused;fieldStatus=fieldPaused?"PAUSED":"RESUMED";return;}
+    if(auto kind=buildAction(action)){
+        bool crew=false;for(auto id:selection)if(auto* u=field.unit(id))crew|=u->kind==rts::UnitKind::Crew;
+        if(!crew){tell(rts::Result::NoSelection);return;}
+        if(placing&&*placing==*kind){placing.reset();fieldStatus="PLACEMENT CANCELED";}
+        else{placing=kind;boxSelect=false;fieldStatus=std::string("PLACE ")+rts::spec(*kind).name+" "+costLabel(rts::spec(*kind).cost);}
+        return;
     }
-    h.progress=std::min(1.f,h.progress+dt/12.f);
-    if(h.progress>=1.f){populationLimit+=4;builder=-1;buildingSite=-1;}
-}
-bool placeFarm(int x,int y){
-    if(age<2||stock[0]<60||activeUnit<0||groupSelect||units[activeUnit].hp<=0||units[activeUnit].soldier)return false;
-    if(x<0||y<0||x>=kColumns||y>=kRows||structureBlocked(x,y)||((x>21&&y<5)||(x>24&&y<9)))return false;
-    for(const auto& h:houses)if(h.hp>0&&h.x==x&&h.y==y)return false;
-    int existing=-1;
-    for(std::size_t i=0;i<nodes.size();++i)if(nodes[i].x==x&&nodes[i].y==y){
-        if(!nodes[i].farm||nodes[i].remaining>0)return false;
-        existing=int(i);
-    }
-    auto& u=units[activeUnit];auto oldRoute=u.route;auto oldNext=u.next;
-    u.command(x,y);
-    if(u.route.empty()){u.route=std::move(oldRoute);u.next=oldNext;return false;}
-    stock[0]-=60;
-    if(existing<0){existing=int(nodes.size());nodes.push_back({x,y,3,250,true});}
-    else nodes[existing].remaining=250;
-    if(activeUnit==builder){builder=-1;buildingSite=-1;}
-    gatherTarget[activeUnit]=existing;gatherTime[activeUnit]=0;returning[activeUnit]=false;
-    return true;
-}
-bool placeDepot(int x,int y){
-    if(stock[0]<120||activeUnit<0||groupSelect||units[activeUnit].hp<=0||units[activeUnit].soldier)return false;
-    if(x<0||y<0||x>=kColumns||y>=kRows||structureBlocked(x,y)||((x>21&&y<5)||(x>24&&y<9)))return false;
-    for(const auto& h:houses)if(h.hp>0&&h.x==x&&h.y==y)return false;
-    for(const auto& n:nodes)if(n.x==x&&n.y==y)return false;
-    for(const auto& u:units)if(u.hp>0&&std::hypot(u.x-x,u.y-y)<0.8f)return false;
-    Unit probe=units[activeUnit];probe.command(x,y);if(probe.route.empty())return false;
-    stock[0]-=120;depots.push_back({x,y,placingDepot==2});return true;
-}
-bool acceptsDeposit(int x,int y,int kind){
-    if(x==townX&&y==townY)return true;
-    for(const auto& d:depots)if(d.x==x&&d.y==y&&d.food==(kind==3))return true;
-    return false;
-}
-void routeDeposit(Unit& u,int kind){
-    Unit probe=u;probe.command(townX,townY);
-    auto best=probe.route;
-    for(const auto& d:depots)if(d.food==(kind==3)){
-        probe.command(d.x,d.y);
-        if(!probe.route.empty()&&(best.empty()||probe.route.size()<best.size()))best=probe.route;
-    }
-    u.route=std::move(best);u.next=0;
-}
-bool placeDefense(int x,int y){
-    if(age<2||activeUnit<0||groupSelect||units[activeUnit].hp<=0||units[activeUnit].soldier)return false;
-    bool tower=placingDefense==1;int cost=tower?150:5;
-    if(stock[2]<cost||x<0||y<0||x>=kColumns||y>=kRows||structureBlocked(x,y)||((x>21&&y<5)||(x>24&&y<9)))return false;
-    for(const auto& h:houses)if(h.hp>0&&h.x==x&&h.y==y)return false;
-    for(const auto& n:nodes)if(n.x==x&&n.y==y)return false;
-    for(const auto& u:units)if(u.hp>0&&std::hypot(u.x-x,u.y-y)<0.8f)return false;
-    for(const auto& e:enemies)if(e.hp>0&&std::hypot(e.x-x,e.y-y)<0.8f)return false;
-    Unit probe=units[activeUnit];probe.command(x,y);if(probe.route.empty())return false;
-    stock[2]-=cost;defenses.push_back({x,y,tower,tower?150:100});return true;
-}
-bool commandBar(int x,int y) {
-    if(matchResult)return true;
-    if(y>=65&&y<81&&x>=600&&x<840){int mode=x<720?1:2;placingDefense=placingDefense==mode?0:mode;placingDepot=0;placingHouse=placingFarm=boxSelect=false;return true;}
-    if((y>=42&&y<64)||y>=500)placingDefense=0;
-    if(matchResult)return true;
-    if(y>=65&&y<81&&x>=22&&x<382){startResearch((x-22)/120);return true;}
-    if(y>=42&&y<64&&x>=730&&x<938){
-        if(x<834){
-            if(age>=3&&!workshop&&stock[0]>=200&&!structureBlocked(7,8)){
-                bool free=true;
-                for(const auto& n:nodes)if(n.x==7&&n.y==8)free=false;
-                for(const auto& h:houses)if(h.x==7&&h.y==8)free=false;
-                for(const auto& u:units)if(u.hp>0&&std::hypot(u.x-7,u.y-8)<0.8f)free=false;
-                if(free){stock[0]-=200;workshop=true;}
-            }
-        }else if(workshop&&training<=0&&stock[0]>=180&&stock[1]>=80&&livingPopulation()<populationLimit){
-            stock[0]-=180;stock[1]-=80;training=40;trainingSoldier=trainingSiege=true;trainingArcher=trainingCavalry=false;
+    placing.reset();
+    if(auto kind=trainAction(action)){tell(field.queueUnit(0,*kind));return;}
+    if(auto kind=researchAction(action)){tell(field.startResearch(0,*kind));return;}
+    switch(action){
+        case ui::Action::AllCrew:case ui::Action::AllGuards:
+            selection.clear();
+            for(auto& u:field.units)if(u.owner==0&&u.hp>0&&((u.kind==rts::UnitKind::Crew)==(action==ui::Action::AllCrew)))selection.push_back(u.id);
+            fieldStatus=selection.empty()?"NO MATCHING UNITS":"GROUP SELECTED";break;
+        case ui::Action::Box:boxSelect=!boxSelect;fieldStatus=boxSelect?"DRAG TO SELECT":"BOX SELECT OFF";break;
+        case ui::Action::Stop:
+            for(auto id:selection)field.stop(id);
+            fieldStatus=selection.empty()?"SELECT A UNIT":"UNITS STOPPED";break;
+        case ui::Action::Return:{
+            bool ok=false;
+            for(auto id:selection)ok|=field.deliver(id)==rts::Result::Ok;
+            fieldStatus=ok?"DELIVERING CARGO":"NO CARGO OR DEPOT";break;
         }
-        return true;
-    }
-    if(y>=42&&y<64&&x>=480&&x<720){
-        if(x<590){
-            if(age>=2&&barracks&&!stable&&stock[0]>=150&&!structureBlocked(5,8)){
-                bool free=true;
-                for(const auto& n:nodes)if(n.x==5&&n.y==8)free=false;
-                for(const auto& h:houses)if(h.x==5&&h.y==8)free=false;
-                for(const auto& u:units)if(u.hp>0&&std::hypot(u.x-5,u.y-8)<0.8f)free=false;
-                if(free){stock[0]-=150;stable=true;}
-            }
-        }else if(age>=3&&stable&&training<=0&&stock[3]>=70&&stock[1]>=80&&livingPopulation()<populationLimit){
-            stock[3]-=70;stock[1]-=80;training=30;trainingSoldier=trainingCavalry=true;trainingArcher=false;trainingSiege=false;
-        }
-        return true;
-    }
-    if(y>=42&&y<64&&x>=250&&x<470){
-        if(x<360){if(age>=2&&barracks&&!archeryRange&&stock[0]>=150&&!structureBlocked(3,8)){
-            bool free=true;for(const auto& n:nodes)if(n.x==3&&n.y==8)free=false;for(const auto& h:houses)if(h.x==3&&h.y==8)free=false;
-            if(free){stock[0]-=150;archeryRange=true;}
-        }}else if(archeryRange&&training<=0&&stock[0]>=40&&stock[3]>=20&&livingPopulation()<populationLimit){stock[0]-=40;stock[3]-=20;training=25;trainingSoldier=trainingArcher=true;trainingCavalry=false;trainingSiege=false;}
-        return true;
-    }
-    if(y>=42&&y<64&&x>=22&&x<242){
-        int mode=x<132?1:2;placingDepot=placingDepot==mode?0:mode;
-        placingHouse=placingFarm=boxSelect=false;return true;
-    }
-    if(y<500 || y>=540) return false;
-    if(matchResult) return true;
-    placingDepot=0;
-    if(x>=470&&x<620 && age<4 && ageTimer<=0 && stock[3]>=200*age) {stock[3]-=200*age; ageTimer=30;}
-    if(x>=22&&x<172){
-        groupSelect=!groupSelect;activeUnit=-1;
-        for(std::size_t i=0;i<units.size();++i){units[i].selected=groupSelect && units[i].hp>0 && units[i].soldier;if(units[i].selected && activeUnit<0)activeUnit=int(i);}
-    }
-    if(x>=630&&x<750){boxSelect=!boxSelect;placingHouse=false;placingFarm=false;}
-    if(x>=190&&x<262) trainVillager();
-    if(x>=272&&x<344){placingHouse=!placingHouse;placingFarm=false;}
-    if(x>=430&&x<468){placingFarm=!placingFarm;placingHouse=false;boxSelect=false;}
-    if(x>=354&&x<426 && !barracks && stock[0]>=75) {stock[0]-=75; barracks=true;}
-    if(x>=760&&x<938 && barracks && training<=0 && stock[3]>=50 &&
-       livingPopulation()<populationLimit) {
-        stock[3]-=50; training=20; trainingSoldier=true;trainingArcher=false;trainingCavalry=false;trainingSiege=false;
-    }
-    return true;
-}
-void gatherTick(float dt) {
-    for(std::size_t i=0;i<units.size();++i) {
-        auto& u=units[i];
-        if(u.hp<=0) continue;
-        int n=gatherTarget[i];
-        if(returning[i]) {
-            if(u.next<u.route.size())continue;
-            if(!acceptsDeposit(int(std::lround(u.x)),int(std::lround(u.y)),cargoKind[i])){routeDeposit(u,cargoKind[i]);continue;}
-            if(cargoKind[i]>=0) stock[cargoKind[i]]+=cargo[i];
-            cargo[i]=0; cargoKind[i]=-1; returning[i]=false;
-            if(n>=0 && nodes[n].remaining>0) u.command(nodes[n].x,nodes[n].y);
-            else gatherTarget[i]=-1;
-            continue;
-        }
-        if(n<0 || u.soldier) continue;
-        auto& node=nodes[n];
-        if(u.next<u.route.size() || std::abs(u.x-node.x)+std::abs(u.y-node.y)>0.1f) continue;
-        if(cargo[i]>0 && cargoKind[i]!=node.kind) {
-            returning[i]=true; routeDeposit(u,cargoKind[i]); continue;
-        }
-        gatherTime[i]+=dt*(1.f+0.15f*techLevel[2]);
-        if(gatherTime[i]>=1.0f && node.remaining>0) {
-            gatherTime[i]-=1.0f; --node.remaining; ++cargo[i]; cargoKind[i]=node.kind;
-        }
-        if(cargo[i]>=10 || node.remaining<=0) {
-            if(cargo[i]>0) { returning[i]=true; routeDeposit(u,cargoKind[i]); }
-            else gatherTarget[i]=-1;
-        }
+        default:break;
     }
 }
 bool seenAt(float x,float y,bool current);
-void commandTile(int x,int y) {
-    if(matchResult) return;
-    if(placingDefense){if(placeDefense(x,y)&&placingDefense==1)placingDefense=0;return;}
-    if(placingDepot){if(placeDepot(x,y))placingDepot=0;return;}
-    if(placingFarm){if(placeFarm(x,y))placingFarm=false;return;}
-    if(placingHouse) { if(placeHouse(x,y)) placingHouse=false; return; }
-    for(std::size_t i=0;i<units.size();++i) {
-        if(units[i].hp<=0) continue;
-        if(std::abs(units[i].x-x)<0.7f && std::abs(units[i].y-y)<0.7f) {
-            groupSelect=false;
-            for(auto& u:units) u.selected=false;
-            activeUnit=static_cast<int>(i); units[i].selected=true; return;
-        }
-    }
-    int target=0;
-    for(const auto& e:enemies)if(e.hp>0&&seenAt(e.x,e.y,true)&&std::hypot(e.x-x,e.y-y)<0.8f){target=e.enemyId;break;}
-    if(!target&&enemyTownHP>0&&x==enemyTownX&&y==enemyTownY&&seenAt(x,y,true))target=-1;
-    if(target){
-        bool issued=false;
-        for(auto& u:units)if(u.selected&&u.hp>0&&u.soldier){u.attackTarget=target;u.chaseTimer=0;u.route.clear();u.next=0;issued=true;}
-        if(issued)return;
-    }
-    if(groupSelect){
-        int slot=0;
-        for(std::size_t i=0;i<units.size();++i){auto& u=units[i];if(!u.selected||u.hp<=0)continue;
-            if(int(i)==builder){builder=-1;buildingSite=-1;}
-            u.attackTarget=0;
-            gatherTarget[i]=-1;returning[i]=false;gatherTime[i]=0;
-            int tx=std::clamp(x+slot%3-1,0,kColumns-1),ty=std::clamp(y+slot/3,0,kRows-1);
-            u.command(tx,ty);if(u.route.empty())u.command(x,y);++slot;
-        }
-        return;
-    }
-    if(activeUnit>=0) {
-        units[activeUnit].attackTarget=0;
-        if(activeUnit==townRepairer){townRepairer=-1;townRepairClock=0;}
-        if(activeUnit==builder){builder=-1;buildingSite=-1;}
-        if(!units[activeUnit].soldier)for(std::size_t j=0;j<houses.size();++j){
-            auto& h=houses[j];if(h.hp>0&&h.x==x&&h.y==y&&(h.progress<1.f||h.hp<100)){
-                units[activeUnit].command(x,y);if(!units[activeUnit].route.empty()){builder=activeUnit;buildingSite=int(j);gatherTarget[builder]=-1;returning[builder]=false;return;}
+void commandTile(int x,int y){
+    if(field.result)return;
+    pruneSelection();
+    const aoe::Cell to{x,y};
+    if(placing){
+        if(!seenAt(x,y,true)){fieldStatus="EXPLORE SITE FIRST";return;}
+        auto kind=*placing;
+        auto result=rts::Result::NoSelection;
+        for(auto id:selection){
+            auto* u=field.unit(id);if(!u||u->kind!=rts::UnitKind::Crew)continue;
+            result=field.construct(id,kind,to);
+            if(result==rts::Result::Ok){
+                const auto* b=field.buildingAt(to);
+                if(b)for(auto other:selection)if(other!=id)field.workAt(other,b->id);
+                placing.reset();break;
             }
         }
-        returning[activeUnit]=false;
-        gatherTarget[activeUnit]=-1;
-        gatherTime[activeUnit]=0;
-        for(std::size_t n=0;n<nodes.size();++n) {
-            if(nodes[n].x==x && nodes[n].y==y && nodes[n].remaining>0) {
-                gatherTarget[activeUnit]=static_cast<int>(n);
-                break;
-            }
-        }
-        if(x==townX&&y==townY&&townHP<300&&!units[activeUnit].soldier&&cargo[activeUnit]==0){townRepairer=activeUnit;townRepairClock=0;units[activeUnit].command(x,y);return;}
-        if(acceptsDeposit(x,y,cargoKind[activeUnit])) returning[activeUnit]=true;
-        units[activeUnit].command(x,y);
+        tell(result);return;
     }
+    for(auto& u:field.units)if(u.owner==0&&u.hp>0&&rts::distance(u.x,u.y,float(x),float(y))<0.72f){
+        selection={u.id};fieldStatus=rts::spec(u.kind).name;return;
+    }
+    if(selection.empty()){fieldStatus="SELECT A UNIT FIRST";return;}
+    rts::Id enemy=0;
+    if(seenAt(x,y,true)){
+        for(auto& u:field.units)if(u.owner==1&&u.hp>0&&rts::distance(u.x,u.y,float(x),float(y))<0.8f){enemy=u.id;break;}
+        if(!enemy)if(auto* b=field.buildingAt(to);b&&b->owner==1)enemy=b->id;
+    }
+    if(enemy){
+        bool ok=false;for(auto id:selection)ok|=field.attack(id,enemy)==rts::Result::Ok;
+        tell(ok?rts::Result::Ok:rts::Result::Invalid);return;
+    }
+    if(auto* b=field.buildingAt(to);b&&b->owner==0){
+        bool ok=false;
+        const auto target=b->id;
+        const bool repair=!b->complete()||b->hp<rts::spec(b->kind).hp;
+        if(repair){
+            for(auto id:selection)ok|=field.workAt(id,target)==rts::Result::Ok;
+            tell(ok?rts::Result::Ok:rts::Result::Invalid);return;
+        }
+        if(b->kind==rts::BuildingKind::Core||b->kind==rts::BuildingKind::Depot){
+            for(auto id:selection)ok|=field.deliver(id)==rts::Result::Ok;
+            if(ok){fieldStatus="DELIVERING CARGO";return;}
+        }
+    }
+    const auto n=field.nodeAt(to);
+    if(n>=0&&seenAt(x,y,true)){
+        bool ok=false;for(auto id:selection)ok|=field.gather(id,n)==rts::Result::Ok;
+        tell(ok?rts::Result::Ok:rts::Result::Invalid);return;
+    }
+    tell(selection.size()==1?field.move(selection.front(),to):field.moveGroup(selection,to));
 }
 
 struct Color {
     Uint8 r, g, b, a;
 };
 
-Color tileColor(int x, int y) {
-    // Deterministic terrain pattern used only to validate SDL rendering/input.
-    const std::uint32_t hash = static_cast<std::uint32_t>(
-        (x * 73856093u) ^ (y * 19349663u) ^ ((x + y) * 83492791u));
-    const int n = static_cast<int>(hash % 100u);
-    if ((x > 21 && y < 5) || (x > 24 && y < 9)) return {48, 102, 139, 255};
-    if (n < 10) return {76, 91, 48, 255};
-    if (n < 19) return {116, 94, 57, 255};
-    if (n < 25) return {54, 83, 46, 255};
-    return {89, 119, 61, 255};
+Color tileColor(int x,int y) {
+    if(rts::water({x,y}))return {26,70,98,255};
+    return ((x+y)&1)?Color{53,77,71,255}:Color{58,84,77,255};
 }
 
 void fill(SDL_Renderer* renderer, int x, int y, int w, int h, Color c) {
@@ -599,6 +330,22 @@ const char* midiStatus(){
     std::lock_guard<std::mutex> lock(midiMutex);
     constexpr const char* labels[]{"STOPPED","PREPARING","PLAYING","FINISHED","PLAY FAILED"};
     return labels[midiState];
+}
+void openImporter(){
+#ifdef __ANDROID__
+    auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if(!env)return;
+    auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+    if(!activity)return;
+    const auto klass=env->GetObjectClass(activity);
+    if(klass&&!env->ExceptionCheck()){
+        const auto method=env->GetMethodID(klass,"requestDataImport","()V");
+        if(method&&!env->ExceptionCheck())env->CallVoidMethod(activity,method);
+    }
+    if(env->ExceptionCheck())env->ExceptionClear();
+    if(klass)env->DeleteLocalRef(klass);
+    env->DeleteLocalRef(activity);
+#endif
 }
 bool callMidiJava(std::int64_t token,const inventory::Bytes* bytes){
 #ifdef __ANDROID__
@@ -737,6 +484,8 @@ bool inspectDat(const std::filesystem::path& path) {
 }
 
 bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
+    clearSprites();
+    for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
     resourceDiagnostics = {};
     resourceDiagnostics.status = "IMPORT STARTED";
     datGraphics.clear();
@@ -777,7 +526,6 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     }
     SDL_Log("AOE archive layers: graphics=%zu interface=%zu expansion=%s",
             graphicsLayers.size(), interfaceLayers.size(), preferExpansion ? "yes" : "no");
-    for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
     const auto terrainLayers = loadArchiveLayers(root, "terrain.drs", preferExpansion);
     if (!terrainLayers.empty()) {
         for (unsigned i=0; i<g_terrain.size(); ++i) {
@@ -809,7 +557,6 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     }
     // Optional private asset mapping: eight roles, one SLP ID per line.
     // Villager idle/walk, soldier idle/walk, enemy idle/walk, house, town.
-    clearSprites();
     std::ifstream mapping(std::filesystem::path(root)/"sprites.txt");
     // Conservative name matching; ambiguous roles retain placeholder art.
     const std::array<std::vector<std::string>,21> aliases{{
@@ -916,6 +663,14 @@ void drawResourceDiagnostics(SDL_Renderer* r) {
     hudText(r,x,338,"OTHER SHAPES "+std::to_string(d.otherTerrainShapes));
     hudText(r,x,360,"SCENARIOS "+std::to_string(originalScenarios.size()));
     hudText(r,x,400,"PREVIEW ONLY");
+    for(const auto& set:spriteSets)if(!set.empty()){
+        const auto& f=set.front();
+        const float scale=std::min({1.f,100.f/f.w,68.f/f.h});
+        const int w=std::max(1,int(f.w*scale)),h=std::max(1,int(f.h*scale));
+        SDL_Rect dst{x+(220-w)/2,420+(68-h)/2,w,h};
+        SDL_RenderCopy(r,f.texture,nullptr,&dst);
+        break;
+    }
 }
 
 bool isoPreview=false;
@@ -942,6 +697,7 @@ void refreshPreviewTexture(SDL_Renderer* r) {
     }
 }
 constexpr ui::Rect inventoryButton{710,66,220,38};
+constexpr ui::Rect importButton{222,7,150,37};
 constexpr ui::Rect inventoryBack{780,7,166,38};
 constexpr ui::Rect catalogButton{345,7,142,38},midiButton{497,7,130,38},scriptButton{637,7,133,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
 // Jump directly between the two groups, without changing scenario data.
@@ -1081,7 +837,8 @@ void drawMapBrowser(SDL_Renderer* r){
     fill(r,782,7,164,37,{70,79,96,255});
     hudText(r,400,20,"EXPLORE",2);
     hudText(r,568,20,isoPreview?"TOP VIEW":"ISO VIEW",2);
-    hudText(r,798,20,"FIELD TEST",2);
+    hudText(r,798,20,"PLAY RTS",2);
+    inventoryButtonDraw(r,importButton,"IMPORT DATA");
     drawResourceDiagnostics(r);
     inventoryButtonDraw(r,inventoryButton,"FILES");
     if(originalScenarios.empty()){hudText(r,30,100,inventoryScanning?"SCANNING LOCAL FILES":"NO SUPPORTED MAPS");return;}
@@ -1164,221 +921,212 @@ bool seenAt(float x,float y,bool current){
     return (current?visible:explored)[ty*kColumns+tx];
 }
 void updateVision(){
-    const auto cells=static_cast<size_t>(kColumns)*kRows;
-    if(explored.size()!=cells)explored.assign(cells,0);
-    visible.assign(cells,0);
+    visible.assign(kColumns*kRows,0);
     auto reveal=[](float x,float y,int radius){
         for(int ty=std::max(0,int(std::floor(y))-radius);ty<std::min(kRows,int(std::ceil(y))+radius+1);++ty)
             for(int tx=std::max(0,int(std::floor(x))-radius);tx<std::min(kColumns,int(std::ceil(x))+radius+1);++tx)
-            if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius){
-                visible[ty*kColumns+tx]=true;explored[ty*kColumns+tx]=true;
-            }
+                if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius)visible[ty*kColumns+tx]=explored[ty*kColumns+tx]=1;
     };
-    reveal(townX,townY,5);
-    for(const auto& d:defenses)if(d.hp>0&&d.tower)reveal(d.x,d.y,6);
-    for(const auto& u:units)if(u.hp>0)reveal(u.x,u.y,u.soldier?5:4);
-    for(const auto& h:houses)if(h.hp>0&&h.progress>=1.f)reveal(h.x,h.y,3);
-    if(barracks)reveal(2,7,4);
+    for(auto& u:field.units)if(u.owner==0&&u.hp>0)reveal(u.x,u.y,u.kind==rts::UnitKind::Crew?5:6);
+    for(auto& b:field.buildings)if(b.owner==0&&b.complete())reveal(float(b.cell.x),float(b.cell.y),4);
 }
-bool commandActive(const ui::Command& c) {
-    if(c.legacyY==515){
-        if(c.legacyX==80)return groupSelect;
-        if(c.legacyX==690)return boxSelect;
-        if(c.legacyX==308)return placingHouse;
-        if(c.legacyX==449)return placingFarm;
-        if(c.legacyX==545)return ageTimer>0;
-    }
-    if(c.legacyY==53){
-        if(c.legacyX==75)return placingDepot==1;
-        if(c.legacyX==185)return placingDepot==2;
-    }
-    if(c.legacyY==73){
-        if(c.legacyX==660)return placingDefense==1;
-        if(c.legacyX==780)return placingDefense==2;
-        if(c.legacyX<382)return researchKind==(c.legacyX-22)/120;
-    }
+void centerField(){
+    const aoe::Cell base{4,7};
+    cameraX=-(base.x-base.y-8)*20;
+    cameraY=ui::viewport.y+ui::viewport.h/2-85-(base.x+base.y)*10;
+    zoom=1.f;clampCamera();
+}
+void resetField(){
+    field.reset();selection.clear();placing.reset();boxSelect=fieldPaused=restartPrompt=false;
+    fieldStatus="SELECT A CREW OR GUARD";commandPage=ui::Page::Economy;
+    std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
+    centerField();updateVision();
+}
+bool commandActive(const ui::Command& c){
+    if(c.action==ui::Action::Box)return boxSelect;
+    if(c.action==ui::Action::Pause)return fieldPaused;
+    if(auto kind=buildAction(c.action))return placing&&*placing==*kind;
+    if(auto kind=researchAction(c.action))return field.teams[0].research==*kind;
     return false;
 }
-
-void drawUiButton(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool active=false) {
+void drawUiButton(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool active=false){
     fill(r,rect.x,rect.y,rect.w,rect.h,active?Color{45,109,104,255}:Color{42,56,65,255});
     fill(r,rect.x,rect.y+rect.h-3,rect.w,3,active?Color{104,204,177,255}:Color{65,84,94,255});
     const int scale=label.size()*8+10<=std::size_t(rect.w)?2:1;
     hudText(r,rect.x+std::max(4,(rect.w-int(label.size())*4*scale)/2),
             rect.y+(rect.h-5*scale)/2,label,scale);
 }
-
-void drawPrototypeHud(SDL_Renderer* r) {
-    fill(r,0,0,kWidth,43,{25,39,47,255});
+std::string actionCost(ui::Action action){
+    if(auto kind=buildAction(action))return costLabel(rts::spec(*kind).cost);
+    if(auto kind=trainAction(action))return costLabel(rts::spec(*kind).cost);
+    return {};
+}
+void drawPrototypeHud(SDL_Renderer* r){
+    const auto& t=field.teams[0];
+    fill(r,0,0,kWidth,43,{17,33,44,255});
     const std::array<std::string,6> values{{
-        std::to_string(livingPopulation())+"/"+std::to_string(populationLimit),
-        std::to_string(stock[0]),std::to_string(stock[1]),std::to_string(stock[2]),
-        std::to_string(stock[3]),std::to_string(age)}};
-    const char* names[]={"POP","WOOD","GOLD","STONE","FOOD","AGE"};
+        std::to_string(field.population(0))+"/"+std::to_string(field.capacity(0)),
+        std::to_string(t.stock[0]),std::to_string(t.stock[1]),std::to_string(t.stock[2]),
+        std::to_string(t.stock[3]),std::to_string(t.tier)}};
+    const char* names[]={"POP","TIMBER","METAL","STONE","SUPPLY","TIER"};
     const Color accents[]={{130,173,212,255},{111,183,127,255},{218,177,80,255},
                            {153,169,178,255},{224,135,112,255},{123,201,181,255}};
     for(int i=0;i<6;++i){
         const int x=22+i*127;
-        fill(r,x,5,120,36,{37,53,61,255});
-        fill(r,x,5,3,36,accents[i]);
-        hudText(r,x+10,9,names[i],1);
-        hudText(r,x+10,21,values[i],2);
+        fill(r,x,5,120,36,{31,50,62,255});
+        fill(r,x,5,3,36,accents[i]);hudText(r,x+10,9,names[i],1);hudText(r,x+10,21,values[i],2);
     }
     drawUiButton(r,ui::mapButton,"MAP LIBRARY");
-    fill(r,ui::commandPanel.x,ui::commandPanel.y,ui::commandPanel.w,ui::commandPanel.h,{25,39,47,255});
-    for(unsigned i=0;i<ui::pageNames.size();++i)
-        drawUiButton(r,ui::tabRect(i),ui::pageNames[i],static_cast<unsigned>(commandPage)==i);
-    const auto commands=ui::commands(commandPage);
-    for(unsigned i=0;i<commands.count;++i)
-        drawUiButton(r,ui::actionRect(i,commands.count),commands.data[i].label,commandActive(commands.data[i]));
-    hudText(r,30,52,"FIELD TEST",1);
-    if(training>0)hudText(r,160,52,"TRAIN "+std::to_string(int(std::ceil(training))),1);
-    if(researchKind>=0)hudText(r,320,52,"RESEARCH "+std::to_string(int(std::ceil(researchTimer))),1);
-    if(ageTimer>0)hudText(r,490,52,"AGE "+std::to_string(int(std::ceil(ageTimer))),1);
-    if(matchResult){
-        fill(r,350,205,260,40,matchResult>0?Color{40,120,80,255}:Color{150,60,55,255});
-        hudText(r,390,220,matchResult>0?"VICTORY":"DEFEAT",3);
-    }
-}
-
-void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int selectedY, int taps) {
-    fill(renderer, 0, 0, kWidth, kHeight, {24, 29, 27, 255});
-
-    updateVision();
-    // Isometric diagnostic map. Original terrain IDs are not yet mapped.
-    fill(renderer, ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h, {15, 19, 17, 255});
-    SDL_Rect viewport{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};
-    bool offscreen=world && SDL_SetRenderTarget(renderer,world)==0;
-    if(offscreen){SDL_SetRenderDrawColor(renderer,15,19,17,255);SDL_RenderClear(renderer);}
-    SDL_RenderSetClipRect(renderer, offscreen?nullptr:&viewport);
-    for (int y = 0; y < kRows; ++y) {
-        for (int x = 0; x < kColumns; ++x) {
-            int px = 480+cameraX+ (x-y-8)*20;
-            int py = 85+cameraY+ (x+y)*10;
-            if(px < -64 || px > kWidth+64 || py < -64 || py > kHeight+64)continue;
-            Color c = seenAt(x,y,false)?tileColor(x,y):Color{8,10,9,255};
-            SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);
-            for(int dy=-10;dy<=10;++dy) {
-                int half=20-2*std::abs(dy);
-                SDL_RenderDrawLine(renderer,px-half,py+dy,px+half,py+dy);
-            }
-            // Diagnostic texture mapping; exact terrain semantics require DAT parsing.
-            bool water=(x>21&&y<5)||(x>24&&y<9);
-            unsigned index = (x+y)%7==0 ? 1u : 0u;
-            // Water retains its explicit color until terrain semantics are verified.
-            if(!water && !g_terrain[index].empty() && seenAt(x,y,false)) {
-                SDL_Rect dst{px-20,py-10,41,21};
-                unsigned variant=(unsigned(x)*73856093u ^ unsigned(y)*19349663u)%g_terrain[index].size();
-                SDL_RenderCopy(renderer,g_terrain[index][variant],nullptr,&dst);
-            }
-            if(seenAt(x,y,false)&&!seenAt(x,y,true)){
-                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
-                SDL_SetRenderDrawColor(renderer,0,0,0,135);
-                for(int dy=-10;dy<=10;++dy){int half=20-2*std::abs(dy);SDL_RenderDrawLine(renderer,px-half,py+dy,px+half,py+dy);}
-                SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_NONE);
-            }
-            if(x==selectedX && y==selectedY) {
-                SDL_SetRenderDrawColor(renderer,245,220,139,255);
-                SDL_Point outline[]={{px,py-10},{px+20,py},{px,py+10},{px-20,py},{px,py-10}};
-                SDL_RenderDrawLines(renderer,outline,5);
-            }
+    fill(r,ui::commandPanel.x,ui::commandPanel.y,ui::commandPanel.w,ui::commandPanel.h,{17,33,44,255});
+    for(unsigned i=0;i<ui::pageNames.size();++i)drawUiButton(r,ui::tabRect(i),ui::pageNames[i],static_cast<unsigned>(commandPage)==i);
+    auto commands=ui::commands(commandPage);
+    for(unsigned i=0;i<commands.count;++i){
+        auto rect=ui::actionRect(i,commands.count);
+        const auto& c=commands.data[i];auto price=actionCost(c.action);
+        if(price.empty())drawUiButton(r,rect,c.action==ui::Action::Pause&&fieldPaused?"RESUME":c.label,commandActive(c));
+        else{
+            drawUiButton(r,{rect.x,rect.y,rect.w,29},c.label,commandActive(c));
+            fill(r,rect.x,rect.y+29,rect.w,15,{31,50,62,255});
+            hudText(r,rect.x+8,rect.y+34,price,1);
         }
     }
-    const int bx=480+cameraX+(townX-townY-8)*20, by=85+cameraY+(townX+townY)*10;
-    fill(renderer,bx-20,by-48,40,4,{90,40,40,255});fill(renderer,bx-20,by-48,40*townHP/300,4,{65,185,75,255});
-    if(!drawAsset(renderer,7,bx,by,false)) {
-    fill(renderer,bx-17,by-24,34,24,{145,115,75,255});
-    fill(renderer,bx-20,by-30,40,8,{92,63,38,255});
-    fill(renderer,bx-4,by-13,8,13,{54,42,30,255}); }
-    if(barracks) {
-        int px=480+cameraX+(2-7-8)*20,py=85+cameraY+(2+7)*10;
-        if(!drawAsset(renderer,14,px,py,false))fill(renderer,px-18,py-24,36,24,{100,95,80,255});
+    fill(r,22,46,916,27,{24,43,53,255});
+    hudText(r,30,51,"OUTPOST FIELD",1);
+    hudText(r,130,51,"TIME "+std::to_string(field.elapsed/rts::hz),1);
+    hudText(r,237,51,"QUEUE "+std::to_string(field.queued(0)),1);
+    if(t.research!=rts::Research::None)hudText(r,335,51,"RESEARCH "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz),1);
+    hudText(r,485,51,"SELECTED "+std::to_string(selection.size()),1);
+    hudText(r,30,62,fieldStatus.substr(0,95),1);
+    if(selection.size()==1)if(auto* u=field.unit(selection.front())){
+        hudText(r,485,62,std::string(rts::spec(u->kind).name)+" HP "+std::to_string(u->hp)+
+            (u->cargo>0?" CARGO "+std::to_string(u->cargo):""),1);
     }
-    if(workshop){int px=480+cameraX+(7-8-8)*20,py=85+cameraY+(7+8)*10;fill(renderer,px-20,py-26,40,26,{110,90,65,255});fill(renderer,px-14,py-31,28,8,{75,65,50,255});}
-    if(stable){int px=480+cameraX+(5-8-8)*20,py=85+cameraY+(5+8)*10;fill(renderer,px-19,py-25,38,25,{135,105,70,255});fill(renderer,px-7,py-19,14,19,{70,48,30,255});}
-    if(archeryRange){int px=480+cameraX+(3-8-8)*20,py=85+cameraY+(3+8)*10;fill(renderer,px-18,py-24,36,24,{135,95,55,255});fill(renderer,px-5,py-20,10,10,{220,190,120,255});}
-    if(enemyTownHP>0 && seenAt(enemyTownX,enemyTownY,true)) {
-        int px=480+cameraX+(enemyTownX-enemyTownY-8)*20,py=85+cameraY+(enemyTownX+enemyTownY)*10;
-        fill(renderer,px-20,py-30,40,30,{145,60,40,255});
-        fill(renderer,px-20,py-36,enemyTownHP*40/200,4,{210,80,60,255});
-        for(int i=0;i<enemyHouses;++i) fill(renderer,px-45+i*13,py+10,11,12,{150,80,60,255});
-        if(enemyBarracks) fill(renderer,px+24,py-20,25,20,{120,55,45,255});
+    if(fieldPaused&&!restartPrompt&&!field.result)hudText(r,800,51,"PAUSED",1);
+    if(field.result||restartPrompt){
+        fill(r,285,194,390,143,{18,33,44,255});
+        fill(r,285,194,390,4,{91,181,164,255});
+        if(restartPrompt){
+            hudText(r,310,218,"START A NEW MATCH",3);
+            hudText(r,310,249,"CURRENT MATCH WILL BE LOST",2);
+            drawUiButton(r,ui::restartYes,"CONFIRM");
+            drawUiButton(r,ui::restartNo,"CANCEL");
+        }else{
+            hudText(r,370,222,field.result>0?"VICTORY":"DEFEAT",3);
+            hudText(r,345,255,"OUTPOST MATCH COMPLETE",1);
+            drawUiButton(r,ui::restartOffer,"PLAY AGAIN");
+        }
     }
-    for(const auto& e:enemies) if(e.hp>0 && seenAt(e.x,e.y,true)) {
-        int px=int(480+cameraX+(e.x-e.y-8)*20),py=int(85+cameraY+(e.x+e.y)*10);
-        if(!(e.attackTime>0 && drawAsset(renderer,9,px,py,true,e.facing)) && !drawAsset(renderer,e.next<e.route.size()?5:4,px,py,e.next<e.route.size(),e.facing)) fill(renderer,px-5,py-22,10,22,{190,45,40,255});
-        fill(renderer,px-10,py-28,e.hp*20/40,3,{210,80,60,255});
+}
+void diamond(SDL_Renderer* r,int x,int y,int half,int tall,Color c){
+    SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);
+    for(int row=-tall;row<=tall;++row){
+        int w=half*(tall-std::abs(row))/std::max(1,tall);
+        SDL_RenderDrawLine(r,x-w,y+row,x+w,y+row);
     }
-    for(auto h:houses) {
-        int px=480+cameraX+(h.x-h.y-8)*20,py=85+cameraY+(h.x+h.y)*10;
-        if(h.hp<=0){if(!structureBlocked(h.x,h.y))drawAsset(renderer,16,px,py,false);continue;}
-        if(h.progress<1.f){auto& stages=spriteSets[15];if(!stages.empty()){auto& f=stages[std::min(stages.size()-1,std::size_t(h.progress*stages.size()))];SDL_Rect dst{px-f.hx,py-f.hy,f.w,f.h};SDL_RenderCopy(renderer,f.texture,nullptr,&dst);}else fill(renderer,px-12,py-8,24,8,{125,98,60,255});fill(renderer,px-12,py-14,int(24*h.progress),4,{220,190,90,255});continue;}
-        if(h.hp<100){fill(renderer,px-12,py-29,24,3,{90,40,40,255});fill(renderer,px-12,py-29,24*h.hp/100,3,{65,185,75,255});}
-        if(!drawAsset(renderer,6,px,py,false)) {
-        fill(renderer,px-10,py-16,20,16,{151,116,73,255});
-        fill(renderer,px-12,py-20,24,6,{96,62,37,255}); }
+}
+void hpBar(SDL_Renderer* r,int x,int y,int hp,int maximum,int width,Color c){
+    fill(r,x-width/2,y,width,3,{25,29,36,255});
+    fill(r,x-width/2,y,width*std::clamp(hp,0,maximum)/maximum,3,c);
+}
+void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int selectedY, int){
+    fill(renderer,0,0,kWidth,kHeight,{18,27,35,255});
+    updateVision();pruneSelection();
+    SDL_Rect viewport{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};
+    fill(renderer,viewport.x,viewport.y,viewport.w,viewport.h,{11,19,27,255});
+    bool offscreen=world&&SDL_SetRenderTarget(renderer,world)==0;
+    if(offscreen){SDL_SetRenderDrawColor(renderer,11,19,27,255);SDL_RenderClear(renderer);}
+    SDL_RenderSetClipRect(renderer,offscreen?nullptr:&viewport);
+    auto screen=[&](float x,float y){
+        return SDL_Point{int(480+cameraX+(x-y-8)*20),int(85+cameraY+(x+y)*10)};
+    };
+    for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
+        auto p=screen(float(x),float(y));
+        if(p.x<-64||p.x>kWidth+64||p.y<-64||p.y>kHeight+64)continue;
+        Color c=seenAt(x,y,false)?tileColor(x,y):Color{9,14,21,255};
+        if(seenAt(x,y,false)&&!seenAt(x,y,true)){c.r/=2;c.g/=2;c.b/=2;}
+        diamond(renderer,p.x,p.y,20,10,c);
+        if(seenAt(x,y,false)){
+            SDL_SetRenderDrawColor(renderer,31,49,53,255);
+            SDL_Point line[]={{p.x-20,p.y},{p.x,p.y+10},{p.x+20,p.y}};
+            SDL_RenderDrawLines(renderer,line,3);
+        }
+        if(x==selectedX&&y==selectedY){
+            SDL_SetRenderDrawColor(renderer,placing?99:230,placing?220:211,145,255);
+            SDL_Point points[]={{p.x,p.y-10},{p.x+20,p.y},{p.x,p.y+10},{p.x-20,p.y},{p.x,p.y-10}};
+            SDL_RenderDrawLines(renderer,points,5);
+        }
     }
-    for(const auto& d:defenses)if(d.hp>0){int px=480+cameraX+(d.x-d.y-8)*20,py=85+cameraY+(d.x+d.y)*10;int h=d.tower?35:13;fill(renderer,px-10,py-h,20,h,{145,145,130,255});fill(renderer,px-12,py-h-5,24,5,{105,105,95,255});fill(renderer,px-10,py-h-10,20*d.hp/(d.tower?150:100),3,{65,185,75,255});}
-    for(const auto& d:depots){int px=480+cameraX+(d.x-d.y-8)*20,py=85+cameraY+(d.x+d.y)*10;
-        fill(renderer,px-13,py-19,26,19,d.food?Color{160,125,65,255}:Color{115,110,95,255});
-        fill(renderer,px-15,py-23,30,5,{95,65,40,255});}
-    const Color resourceColors[]={{40,90,30,255},{190,160,40,255},{140,145,150,255},{175,65,55,255}};
-    for(const auto& n:nodes) {
-        if(n.remaining<=0 || !seenAt(n.x,n.y,true)) continue;
-        int px=480+cameraX+(n.x-n.y-8)*20, py=85+cameraY+(n.x+n.y)*10;
-        if(n.farm){fill(renderer,px-14,py-8,28,16,{130,94,47,255});for(int row=0;row<4;++row)fill(renderer,px-12,py-7+row*4,24,2,{160,180,65,255});}
-        else if(!drawAsset(renderer,17+n.kind,px,py,false))fill(renderer,px-7,py-14,14,14,resourceColors[n.kind]);
+    struct Item{float depth;int kind;std::size_t n;};
+    std::vector<Item> items;
+    for(std::size_t i=0;i<field.nodes.size();++i){
+        const auto& n=field.nodes[i];if(field.available(int(i))&&!n.garden&&seenAt(n.cell.x,n.cell.y,true))items.push_back({float(n.cell.x+n.cell.y),0,i});
     }
-    for(std::size_t i=0;i<units.size();++i) {
-    const auto& unit=units[i];
-    if(unit.hp<=0) continue;
-    const int ux=static_cast<int>(480+cameraX+(unit.x-unit.y-8)*20);
-    const int uy=static_cast<int>(85+cameraY+(unit.x+unit.y)*10);
-    if(unit.selected) fill(renderer,ux-9,uy-3,18,6,{245,220,139,255});
-    bool moving=unit.next<unit.route.size();
-    int action=-1;
-    if(unit.attackTime>0 && unit.soldier)action=8;
-    else if(!unit.soldier && !moving && !returning[i] && gatherTarget[i]>=0){
-        const auto& n=nodes[gatherTarget[i]];
-        if(n.remaining>0 && std::hypot(unit.x-n.x,unit.y-n.y)<0.1f)action=10+n.kind;
+    for(std::size_t i=0;i<field.buildings.size();++i){
+        auto& b=field.buildings[i];if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))items.push_back({float(b.cell.x+b.cell.y),1,i});
     }
-    if(unit.siege){fill(renderer,ux-13,uy-12,26,10,{145,100,55,255});fill(renderer,ux-3,uy-28,5,20,{175,135,75,255});fill(renderer,ux-12,uy-5,7,7,{60,50,40,255});fill(renderer,ux+6,uy-5,7,7,{60,50,40,255});}
-    else if(unit.cavalry){fill(renderer,ux-12,uy-13,24,12,{135,91,54,255});fill(renderer,ux+8,uy-21,8,13,{135,91,54,255});fill(renderer,ux-4,uy-27,8,16,{65,105,210,255});}
-    else if(unit.archer){fill(renderer,ux-5,uy-22,10,22,{85,145,85,255});fill(renderer,ux+6,uy-21,3,18,{170,120,60,255});}
-    else if(!(action>=0 && drawAsset(renderer,action,ux,uy,true,unit.facing)) &&
-       !drawAsset(renderer,(unit.soldier?2:0)+(moving?1:0),ux,uy,moving,unit.facing)) {
-    fill(renderer,ux-5,uy-20,10,18,unit.soldier?Color{110,115,140,255}:Color{42,105,230,255});
-    fill(renderer,ux-4,uy-26,8,7,{218,183,137,255}); }
+    for(std::size_t i=0;i<field.units.size();++i){
+        auto& u=field.units[i];if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))items.push_back({u.x+u.y,2,i});
+    }
+    std::stable_sort(items.begin(),items.end(),[](auto& a,auto& b){return a.depth==b.depth?a.kind<b.kind:a.depth<b.depth;});
+    const Color resources[]={{107,188,132,255},{230,183,81,255},{155,183,204,255},{225,125,111,255}};
+    const Color teams[]={{83,213,202,255},{245,145,79,255}};
+    const char* symbols[]={"C","H","D","G","Y","M","T","B"};
+    const char* unitLetters[]={"C","G","R","V","A"};
+    for(auto item:items){
+        if(item.kind==0){
+            auto& n=field.nodes[item.n];auto p=screen(float(n.cell.x),float(n.cell.y));
+            diamond(renderer,p.x,p.y,13,7,{30,45,49,255});
+            diamond(renderer,p.x,p.y-10,10,9,resources[n.kind]);
+            hpBar(renderer,p.x,p.y-23,n.remaining,260,24,resources[n.kind]);
+        }else if(item.kind==1){
+            auto& b=field.buildings[item.n];auto p=screen(float(b.cell.x),float(b.cell.y));
+            const auto& spec=rts::spec(b.kind);Color accent=teams[b.owner];
+            const bool core=b.kind==rts::BuildingKind::Core;
+            int w=core?34:26,h=core?28:20;
+            if(b.kind==rts::BuildingKind::Tower)h=34;
+            if(b.kind==rts::BuildingKind::Barrier)h=10;
+            diamond(renderer,p.x,p.y,19,10,{22,37,43,255});
+            fill(renderer,p.x-w/2,p.y-h,w,h,b.complete()?Color{52,75,88,255}:Color{74,82,78,255});
+            fill(renderer,p.x-w/2,p.y-h,w,4,accent);
+            hudText(renderer,p.x-3,p.y-h/2-3,symbols[static_cast<unsigned>(b.kind)],2);
+            hpBar(renderer,p.x,p.y-h-7,b.hp,spec.hp,w,accent);
+            if(!b.complete())hpBar(renderer,p.x,p.y+3,b.work,std::max(1,spec.work),w,{232,196,96,255});
+            else if(!b.queue.empty())hpBar(renderer,p.x,p.y+3,rts::spec(b.queue.front()).train-b.trainRemaining,rts::spec(b.queue.front()).train,w,{116,195,238,255});
+        }else{
+            auto& u=field.units[item.n];auto p=screen(u.x,u.y);
+            auto c=teams[u.owner];const auto& spec=rts::spec(u.kind);
+            if(selected(u.id))diamond(renderer,p.x,p.y,11,6,{237,217,126,255});
+            diamond(renderer,p.x,p.y-10,u.kind==rts::UnitKind::Ram?12:8,10,u.flash?Color{250,237,148,255}:c);
+            fill(renderer,p.x-6,p.y-18,12,8,{23,42,53,255});
+            hudText(renderer,p.x-2,p.y-17,unitLetters[static_cast<unsigned>(u.kind)],1);
+            hpBar(renderer,p.x,p.y-24,u.hp,spec.hp,20,c);
+            if(u.cargo>0&&u.cargoKind>=0)fill(renderer,p.x+8,p.y-12,5,5,resources[u.cargoKind]);
+        }
     }
     SDL_RenderSetClipRect(renderer,nullptr);
     if(offscreen){
-        SDL_SetRenderTarget(renderer,nullptr);
-        SDL_RenderSetClipRect(renderer,&viewport);
+        SDL_SetRenderTarget(renderer,nullptr);SDL_RenderSetClipRect(renderer,&viewport);
         SDL_Rect dst{int(480-480*zoom),int(285-285*zoom),int(kWidth*zoom),int(kHeight*zoom)};
-        SDL_RenderCopy(renderer,world,nullptr,&dst);
-        SDL_RenderSetClipRect(renderer,nullptr);
+        SDL_RenderCopy(renderer,world,nullptr,&dst);SDL_RenderSetClipRect(renderer,nullptr);
     }
-
-    // Minimap uses grid coordinates, independent of the isometric camera.
+    // Draw one rectangle per tile, not one per minimap pixel.
     fill(renderer,ui::minimap.x,ui::minimap.y,ui::minimap.w,ui::minimap.h,{28,43,49,255});
     constexpr int miniW=170,miniH=100;
-    for(int py=0;py<miniH;++py)for(int px=0;px<miniW;++px){
-        int mx=px*kColumns/miniW,my=py*kRows/miniH;
-        Color c=seenAt(mx,my,false)?tileColor(mx,my):Color{8,10,9,255};
-        if(!seenAt(mx,my,true)){c.r/=2;c.g/=2;c.b/=2;}
-        fill(renderer,ui::minimap.x+6+px,ui::minimap.y+6+py,1,1,c);
+    for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
+        Color c=seenAt(x,y,false)?tileColor(x,y):Color{8,10,15,255};
+        if(!seenAt(x,y,true)){c.r/=2;c.g/=2;c.b/=2;}
+        const int l=x*miniW/kColumns,t=y*miniH/kRows;
+        fill(renderer,ui::minimap.x+6+l,ui::minimap.y+6+t,(x+1)*miniW/kColumns-l,(y+1)*miniH/kRows-t,c);
     }
-    auto miniDot=[&](float x,float y,Color c){
-        int px=std::clamp(int(x*miniW/kColumns),0,miniW-4);
-        int py=std::clamp(int(y*miniH/kRows),0,miniH-4);
+    auto dot=[&](float x,float y,Color c){
+        int px=std::clamp(int(x*miniW/kColumns),0,miniW-4),py=std::clamp(int(y*miniH/kRows),0,miniH-4);
         fill(renderer,ui::minimap.x+6+px,ui::minimap.y+6+py,4,4,c);
     };
-    for(const auto& u:units)if(u.hp>0)miniDot(u.x,u.y,{65,145,255,255});
-    for(const auto& e:enemies)if(e.hp>0&&seenAt(e.x,e.y,true))miniDot(e.x,e.y,{230,65,45,255});
-    miniDot(townX,townY,{65,145,255,255});
-    if(enemyTownHP>0&&seenAt(enemyTownX,enemyTownY,true))miniDot(enemyTownX,enemyTownY,{230,65,45,255});
+    for(auto& b:field.buildings)if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))dot(b.cell.x,b.cell.y,teams[b.owner]);
+    for(auto& u:field.units)if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))dot(u.x,u.y,teams[u.owner]);
     drawPrototypeHud(renderer);
 }
+
 } // namespace
 
 extern "C" int SDL_main(int, char**) {
@@ -1425,23 +1173,26 @@ extern "C" int SDL_main(int, char**) {
     int taps = 0;
     Uint32 lastTick=SDL_GetTicks();
     SDL_Texture* world=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,kWidth,kHeight);
-    // Center the test settlement instead of opening on a remote map edge.
-    cameraX=-(townX-townY-8)*20;
-    cameraY=ui::viewport.y+ui::viewport.h/2-85-(townX+townY)*10;
-    clampCamera();
+    resetField();
+    float accumulator=0.f;
     bool dragging=false, pointerDown=false, touchActive=false, pinching=false;
     SDL_FingerID secondFinger=0;
     float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
     SDL_FingerID finger=0;
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
+        if(restartPrompt){
+            if(ui::restartYes.contains(x,y)){resetField();selectedX=selectedY=-1;taps=0;accumulator=0.f;}
+            else if(ui::restartNo.contains(x,y))restartPrompt=false;
+            return;
+        }
+        if(field.result){if(ui::restartOffer.contains(x,y))restartPrompt=true;return;}
         if(ui::commandPanel.contains(x,y)){
             const int tab=ui::tabHit(x,y);
             if(tab>=0)commandPage=static_cast<ui::Page>(tab);
-            else if(const auto* cmd=ui::actionHit(commandPage,x,y))commandBar(cmd->legacyX,cmd->legacyY);
+            else if(const auto* cmd=ui::actionHit(commandPage,x,y))commandAction(cmd->action);
             return;
         }
-        if(matchResult)return;
         if(ui::minimap.contains(x,y)){
             int tx=std::clamp((x-ui::minimap.x-6)*kColumns/170,0,kColumns-1),ty=std::clamp((y-ui::minimap.y-6)*kRows/100,0,kRows-1);
             cameraX=-(tx-ty-8)*20;
@@ -1459,7 +1210,7 @@ extern "C" int SDL_main(int, char**) {
     auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
     auto motion=[&](int x,int y){
         if(originalExplore&&pointerDown&&downY>=65){exploreX=std::clamp(exploreX+x-lastX,-int(previewMap.width)*20,int(previewMap.height)*20);exploreY=std::clamp(exploreY+y-lastY,-int(previewMap.width+previewMap.height)*10,200);lastX=x;lastY=y;return;}
-        if(mapBrowser||!pointerDown||!ui::viewport.contains(downX,downY)||ui::minimap.contains(downX,downY))return;
+        if(mapBrowser||inventoryOpen||restartPrompt||field.result||!pointerDown||!ui::viewport.contains(downX,downY)||ui::minimap.contains(downX,downY))return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
         if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
@@ -1501,7 +1252,8 @@ extern "C" int SDL_main(int, char**) {
         }
         if(pointerDown && originalExplore){if(y<55&&x>780){originalExplore=false;mapBrowser=true;}pointerDown=dragging=false;return;}
         if(pointerDown && mapBrowser){
-            if(inventoryButton.contains(downX,downY)&&inventoryButton.contains(x,y))inventoryOpen=true;
+            if(importButton.contains(downX,downY)&&importButton.contains(x,y))openImporter();
+            else if(inventoryButton.contains(downX,downY)&&inventoryButton.contains(x,y))inventoryOpen=true;
             else if(standaloneJump.contains(downX,downY)&&standaloneJump.contains(x,y)&&dataInventory.standaloneMaps){
                 mapIndex=0;loadPreview();
             }else if(campaignJump.contains(downX,downY)&&campaignJump.contains(x,y)&&dataInventory.campaignMaps){
@@ -1517,15 +1269,13 @@ extern "C" int SDL_main(int, char**) {
             motion(x,y);
             if(dragging && boxSelect){
                 int l=std::min(downX,x),r=std::max(downX,x),t=std::min(downY,y),b=std::max(downY,y);
-                float z=world?zoom:1.f;activeUnit=-1;int count=0;
-                for(std::size_t i=0;i<units.size();++i){
-                    auto& u=units[i];
+                float z=world?zoom:1.f;selection.clear();
+                for(auto& u:field.units){
                     float px=480+z*(cameraX+(u.x-u.y-8)*20);
                     float py=285+z*(cameraY+(u.x+u.y)*10-200);
-                    u.selected=u.hp>0&&px>=l&&px<=r&&py>=t&&py<=b;
-                    if(u.selected){if(activeUnit<0)activeUnit=int(i);++count;}
+                    if(u.owner==0&&u.hp>0&&px>=l&&px<=r&&py>=t&&py<=b)selection.push_back(u.id);
                 }
-                groupSelect=count>1;boxSelect=false;
+                boxSelect=false;fieldStatus=selection.empty()?"NO UNITS SELECTED":"GROUP SELECTED";
             }else if(!dragging)tap(x,y);
         }
         pointerDown=false;dragging=false;
@@ -1538,7 +1288,7 @@ extern "C" int SDL_main(int, char**) {
                 touchActive=true;finger=event.tfinger.fingerId;
                 firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 begin(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
-            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && event.tfinger.fingerId!=finger){
+            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && !mapBrowser && !originalExplore && !inventoryOpen && !restartPrompt && event.tfinger.fingerId!=finger){
                 secondFinger=event.tfinger.fingerId;secondX=event.tfinger.x*kWidth;secondY=event.tfinger.y*kHeight;
                 pinchDistance=std::hypot(firstX-secondX,firstY-secondY);pinching=true;pointerDown=false;
             }else if(event.type==SDL_FINGERMOTION && pinching){
@@ -1565,7 +1315,8 @@ extern "C" int SDL_main(int, char**) {
             }else if(event.type==SDL_APP_WILLENTERBACKGROUND ||
                      (event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST)){
                 stopPreviewAudio();
-                pointerDown=dragging=touchActive=pinching=false;
+                if(!mapBrowser&&!originalExplore&&!inventoryOpen)fieldPaused=true;
+                accumulator=0.f;pointerDown=dragging=touchActive=pinching=false;
             }else if(event.type==SDL_KEYDOWN){
                 switch(event.key.keysym.sym){
                     case SDLK_LEFT:panCamera(40,0);break;
@@ -1600,44 +1351,11 @@ extern "C" int SDL_main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
-        for(auto& unit:units) if(unit.hp>0 && !matchResult && !mapBrowser && !originalExplore) unit.tick(std::min(0.1f,(now-lastTick)/1000.0f));
-        if(!matchResult&&!mapBrowser&&!originalExplore) gatherTick(std::min(0.1f,(now-lastTick)/1000.0f));
-        if(!matchResult&&!mapBrowser&&!originalExplore) tickTraining(std::min(0.1f,(now-lastTick)/1000.0f));
-        const float dt=std::min(0.1f,(now-lastTick)/1000.0f);
-        if(!matchResult&&!mapBrowser&&!originalExplore) {
-            tickResearch(dt);
-            if(ageTimer>0) {ageTimer-=dt; if(ageTimer<=0) {++age; ageTimer=0;}}
-            constructionTick(dt);
-            enemyEconomy(dt);
-            chaseTargets(dt);
-            separateIdleUnits(dt);
-            for(auto& e:enemies) if(e.hp>0)e.tick(dt*0.65f);
-            combatClock+=dt;
-            if(combatClock>=1.0f) {
-                combatClock-=1.0f;
-                for(const auto& d:defenses)if(d.hp>0&&d.tower){Unit* t=nullptr;float best=5.f;for(auto& e:enemies)if(e.hp>0){float dist=std::hypot(e.x-d.x,e.y-d.y);if(dist<=best){best=dist;t=&e;}}if(t)t->hp=std::max(0,t->hp-5);}
-                for(auto& u:units) if(u.hp>0 && u.soldier) {
-                    if(u.cooldown>0){u.cooldown-=1;continue;}
-                    Unit* target=nullptr;float best=u.range();
-                    for(auto& e:enemies) if(e.hp>0 && (u.attackTarget==0 || u.attackTarget==e.enemyId)){float d=std::hypot(u.x-e.x,u.y-e.y);if(d<=best){best=d;target=&e;}}
-                    if(target){u.face(target->x,target->y);u.attackTime=0.7f;target->hp=std::max(0,target->hp-u.damage()-techLevel[0]);if(u.siege){u.cooldown=2;for(auto& e:enemies)if(&e!=target&&e.hp>0&&std::hypot(e.x-target->x,e.y-target->y)<=1.5f)e.hp=std::max(0,e.hp-7);}}
-                    else if(u.attackTarget<=0 && std::hypot(u.x-enemyTownX,u.y-enemyTownY)<=u.range()){u.face(enemyTownX,enemyTownY);u.attackTime=0.7f;enemyTownHP=std::max(0,enemyTownHP-u.damage()-techLevel[0]-(u.siege?20:0));if(u.siege)u.cooldown=2;}
-                }
-                for(auto& e:enemies) if(e.hp>0) {
-                    int target=-1;float best=1.3f;
-                    for(std::size_t i=0;i<units.size();++i) if(units[i].hp>0){float d=std::hypot(units[i].x-e.x,units[i].y-e.y);if(d<=best){best=d;target=int(i);}}
-                    HouseSite* house=nullptr;for(auto& h:houses)if(h.hp>0){float d=std::hypot(h.x-e.x,h.y-e.y);if(d<=best){best=d;house=&h;}}
-                    Defense* defense=nullptr;for(auto& d:defenses)if(d.hp>0){float dist=std::hypot(e.x-d.x,e.y-d.y);if(dist<=best){best=dist;defense=&d;}}
-                    if(townHP>0&&std::hypot(e.x-townX,e.y-townY)<=best){e.face(townX,townY);e.attackTime=0.7f;townHP=std::max(0,townHP-3);}
-                    else if(defense){e.face(defense->x,defense->y);e.attackTime=0.7f;defense->hp=std::max(0,defense->hp-3);}
-                    else if(house){e.face(house->x,house->y);e.attackTime=0.7f;house->hp=std::max(0,house->hp-3);if(house->hp==0&&house->progress>=1.f)populationLimit=std::max(4,populationLimit-4);}
-                    else if(target>=0){auto& u=units[target];e.face(u.x,u.y);e.attackTime=0.7f;u.hp=std::max(0,u.hp-std::max(1,3-(u.soldier?techLevel[1]:0)));if(!u.hp){u.selected=false;if(activeUnit==target)activeUnit=-1;}}
-                }
-                if(enemyTownHP==0)matchResult=1;
-                else if(townHP==0||(livingPopulation()==0 && training<=0))matchResult=-1;
-                enemies.erase(std::remove_if(enemies.begin(),enemies.end(),[](const Unit& e){return e.hp<=0;}),enemies.end());
-            }
-        }
+        if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!fieldPaused&&!restartPrompt&&!field.result){
+            accumulator+=std::min(0.25f,(now-lastTick)/1000.0f);
+            // Fixed steps; do not advance a match while browsing or suspended.
+            while(accumulator>=rts::step){field.tick();accumulator-=rts::step;}
+        }else accumulator=0.f;
         lastTick=now;
         if(inventoryOpen){
             switch(inventoryPage){

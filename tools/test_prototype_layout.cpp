@@ -8,7 +8,7 @@ using namespace aoe;
 
 int main(){
     using namespace prototype_ui;
-    std::set<std::pair<int,int>> actions;
+    std::set<Action> actions;
     for (unsigned i=0;i<pageNames.size();++i){
         const auto tab=tabRect(i);
         assert(tabHit(tab.x+tab.w/2,tab.y+tab.h/2)==int(i));
@@ -22,12 +22,12 @@ int main(){
             assert(actionHit(page,r.x,r.y)==c.data+j);
             assert(actionHit(page,r.x+r.w-1,r.y+r.h-1)==c.data+j);
             assert(actionHit(page,r.x+r.w,r.y)==nullptr);
-            assert(actions.emplace(c.data[j].legacyX,c.data[j].legacyY).second);
+            assert(actions.emplace(c.data[j].action).second);
             assert(!viewport.contains(r.x,r.y));
         }
         assert(actionHit(page,480,250)==nullptr);
     }
-    assert(actions.size()==21);
+    assert(actions.size()==23);
     assert(!viewport.contains(mapButton.x,mapButton.y));
     assert(viewport.contains(minimap.x,minimap.y));
     assert(viewport.contains(minimap.x+minimap.w-1,minimap.y+minimap.h-1));
@@ -41,5 +41,5 @@ int main(){
     f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
     f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
     f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
-    std::cout<<"21 command targets and five flat-diamond cases passed\n";
+    std::cout<<"23 command targets and five flat-diamond cases passed\n";
 }

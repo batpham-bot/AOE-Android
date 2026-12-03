@@ -1,24 +1,44 @@
 # AOE Android
 
-Native Android engineering prototype for a mobile implementation of Age of Empires (1997) and The Rise of Rome.
+Native Android project with an independent real-time strategy prototype and a
+separate **read-only** inspector for compatible local classic game data formats.
 
 ## Current status
 
-- SDL2 Android app using native C++17.
-- ARM64 APK build; GitHub Actions does not run an Android emulator.
-- Native DRS/JASC-PAL/SLP 2.0N resource decoder.
-- Android folder picker imports the user's own game archives into app-private storage.
-- The renderer attempts to display a sample SLP sprite after import.
+- SDL2 Android app using native C++17; ARM64 APK build.
+- Independent RTS field match: a fixed 30 × 18 board, original geometric art
+  and original rules, with no external data requirement.
+- Native DRS/JASC-PAL/SLP 2.0N resource decoder and private local data importer.
+- No startup import prompt or blocking data overlay. If the user supplies data,
+  the map library opens after loading; **PLAY RTS** returns to the field.
 
-This is not yet a playable game. The current map is still a renderer/input prototype; full scenario gameplay, complete terrain and unit definitions, campaign progression, AI execution and gameplay audio integration remain future work.
+### Independent field match
 
-When compatible scenario files are present, startup now opens the imported map
-library. The map library is a read-only diagnostic preview using decoded terrain
-and object locations, not scenario gameplay. The FIELD TEST button opens the
-separate simulation prototype, with a touch-friendly command panel organized by
-orders, economy, building, training and research. The MAP LIBRARY button returns
-to the imported map list. The flat terrain renderer rejects frames whose opaque
-shape does not match its diamond footprint.
+Select a crew member and tap a resource to collect material. Workers deliver
+limited cargo to a reachable depot or core before adding it to the stockpile.
+Choose a building in ECONOMY or BUILD and tap free ground to place construction;
+workers must reach it and finish it. Select a worker and tap a friendly
+unfinished or damaged structure to build or repair it. TRAIN reserves
+population and pays resources, then queues the job at an appropriate building.
+Units wait for a free spawn cell. RESEARCH unlocks later-tier buildings and
+improves combat or collection. ORDERS selects groups, stops units, returns
+cargo, pauses or restarts (with confirmation). Tap a hostile target with
+combat units selected to attack. Destroy the opposing core to win. The
+opponent collects resources and builds and trains using the same rules.
+Drag to pan, pinch to zoom, or use box selection and the minimap.
+
+This is a playable **prototype**, not a complete RTS: unit-to-unit collision,
+save/load, richer AI, campaign mechanics, balance and real-device usability
+testing remain incomplete. No classic assets or historical scenarios are used
+as gameplay content.
+
+### Read-only map library
+
+Use MAP LIBRARY from the field, then IMPORT DATA to open a ZIP or folder
+picker if desired. The library displays decoded terrain and object locations
+for compatible imported scenarios and resource diagnostics, not playable
+scenarios. The flat terrain renderer rejects frames whose opaque shape does
+not match its diamond footprint.
 
 Run the synthetic UI/terrain layout checks on a development host with:
 ```
@@ -80,16 +100,23 @@ MIDI playback uses a temporary copy in app-private cache solely to provide
 an open file descriptor to the Android decoder and unlinks it immediately
 after initialization (or cleans it up on failure/stop).
 
-The ARM64 APK workflow runs synthetic host parser/layout regression tests
+The ARM64 APK workflow runs synthetic host engine, parser and layout regression tests
 before building. To run the native inventory tests locally:
 ```
 g++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_resource_inventory.cpp app/src/main/cpp/resource_inventory.cpp -lz -o /tmp/test-resource-inventory
 /tmp/test-resource-inventory "$(mktemp -d)"
 ```
 
+Run the deterministic field match tests locally:
+```
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_match.cpp -o /tmp/test-rts-match
+/tmp/test-rts-match
+```
+
 ## Importing game data
 
-Install the ARM64 APK. From an Android file manager, open or share your own compatible data ZIP with the app. The app validates and imports the archive in private storage without opening the in-game data picker. If a valid installed data set already exists, it is reused rather than replaced. You can also use the DATA button to import a ZIP or folder manually.
+
+Install the ARM64 APK. From an Android file manager, open or share your own compatible data ZIP with the app. The app validates and imports the archive in private storage without opening the in-game data picker. If a valid installed data set already exists, it is reused rather than replaced. You can also use MAP LIBRARY > IMPORT DATA to import or replace a ZIP or folder manually. Import is optional for the independent RTS.
 
 The downloaded CI ZIP contains the APK and installation instructions, never proprietary game data. See [Vietnamese installation instructions](docs/INSTALL_VI.txt).
 
@@ -99,4 +126,4 @@ GitHub Actions builds an ARM64 debug APK artifact named aoe-android-arm64-debug-
 
 ## Legal notice
 
-The repository does not contain Microsoft's proprietary game files. Users must supply game data from a lawful copy. Do not commit copyrighted assets to this repository.
+The repository does not contain Microsoft's proprietary game files. The optional read-only inspector accepts only data supplied locally by users from their own lawful copies. Do not commit copyrighted assets to this repository.
