@@ -45,6 +45,8 @@ jobs:
           "$RUNNER_TEMP/test-rts-logistics"
           c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_library_ui.cpp -o "$RUNNER_TEMP/test-library-ui"
           "$RUNNER_TEMP/test-library-ui"
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_audit_ui.cpp -o "$RUNNER_TEMP/test-audit-ui"
+          "$RUNNER_TEMP/test-audit-ui"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_match.cpp -o "$RUNNER_TEMP/test-rts-match"
           "$RUNNER_TEMP/test-rts-match"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o "$RUNNER_TEMP/test-rts-save"

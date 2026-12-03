@@ -10,15 +10,15 @@ int main(){
     assert(tap(empty,playButton)==Action::Play&&tap(empty,filesButton)==Action::None);
     assert(tap(empty,viewButton)==Action::None&&tap(empty,exploreButton)==Action::None);
     State busy=empty;busy.busy=true;
-    for(auto r:{importButton,emptyImport,filesButton,exploreButton,viewButton,previousButton,nextButton,rescanButton})
+    for(auto r:{importButton,emptyImport,filesButton,exploreButton,viewButton,previousButton,nextButton,rescanButton,mapsButton})
         assert(tap(busy,r)==Action::None);
     assert(tap(busy,playButton)==Action::Play);
     State noMaps=empty;noMaps.ready=true;
-    assert(tap(noMaps,filesButton)==Action::Files&&tap(noMaps,nextButton)==Action::None);
+    assert(tap(noMaps,filesButton)==Action::Files&&tap(noMaps,nextButton)==Action::None&&tap(noMaps,mapsButton)==Action::None);
     State maps;maps.ready=maps.hasMap=maps.preview=maps.standalone=maps.campaign=maps.next=true;
     assert(tap(maps,filesButton)==Action::Files&&tap(maps,viewButton)==Action::View);
     assert(tap(maps,exploreButton)==Action::Explore&&tap(maps,standaloneButton)==Action::Standalone);
-    assert(tap(maps,campaignButton)==Action::Campaign&&tap(maps,nextButton)==Action::Next);
+    assert(tap(maps,campaignButton)==Action::Campaign&&tap(maps,nextButton)==Action::Next&&tap(maps,mapsButton)==Action::BrowseMaps);
     assert(tap(maps,previousButton)==Action::None);
     maps.previous=true;maps.next=false;
     assert(tap(maps,previousButton)==Action::Previous&&tap(maps,nextButton)==Action::None);

@@ -15,6 +15,9 @@ struct MediaEntry {
     std::uint32_t id=0,offset=0,size=0;
     bool headerValid=false;
 };
+enum class FrameTables { Valid, Invalid, Limited };
+// Checks dimensions and row table ranges, not pixel command streams.
+FrameTables inspectSlpTables(const std::uint8_t* bytes,std::size_t size,std::size_t& rowBudget);
 struct DrsInfo {
     std::size_t entries=0, slp=0, wav=0;
     std::vector<MediaEntry> media;
@@ -61,12 +64,35 @@ struct ScenarioEntry {
     unsigned width=0,height=0;
     std::uint32_t offset=0,size=0;
     unsigned member=0; // one-based campaign directory index, zero for standalone
+    bool objectsValid=false;
+    std::size_t objects=0;
 };
 bool readScenario(const ScenarioEntry& entry, Bytes& bytes);
 
+// Local diagnostics only; no proprietary file contents are retained here.
+enum class FileKind { Dat, Drs, Scenario, Campaign, Wave, Midi, Ai, Per, OtherAudio };
+enum class FileState { Checked, Partial, Unsupported, Auxiliary, TooLarge, ReadError };
+enum class Detail { None, Catalog, Media, Maps, Objects, Preview, Events, Lines };
+struct FileCheck {
+    std::filesystem::path path; // relative to the scanned root
+    FileKind kind=FileKind::Dat;
+    FileState state=FileState::Unsupported;
+    std::uintmax_t bytes=0;
+    Detail detail=Detail::None;
+    std::size_t checked=0,total=0;
+    std::size_t slpTablesValid=0,slpTablesInvalid=0,slpTablesLimited=0;
+};
+struct MediaReference {
+    MediaKind kind=MediaKind::Slp;
+    std::uint32_t id=0;
+    std::size_t copies=0; // count of matching checked headers, not load precedence
+    std::size_t invalidCopies=0; // matching records whose headers did not pass
+};
 struct DatSummary {
     std::filesystem::path path;
     std::size_t sounds=0,graphicRefs=0,graphicLinked=0,waveRefs=0,waveLinked=0;
+    std::size_t graphicMultiple=0,waveMultiple=0;
+    std::vector<MediaReference> references;
 };
 struct Inventory {
     Count dat,datCatalog,drs,campaign,scenario,wav,midi,midiEvents,ai,per;
@@ -74,7 +100,10 @@ struct Inventory {
     std::vector<ScriptEntry> scripts;
     bool scriptLimited=false,midiLimited=false;
     std::size_t auxiliaryDat=0,drsSlpHeaders=0,drsPcmWaves=0;
+    std::size_t slpTablesValid=0,slpTablesInvalid=0,slpTablesLimited=0;
     std::vector<DatSummary> databases;
+    std::vector<FileCheck> files;
+    std::size_t filesNeedingAttention=0;
     std::size_t drsEntries=0,slpEntries=0,drsWaveEntries=0;
     std::size_t campaignMembers=0,campaignClassicHeaders=0;
     std::size_t standaloneMaps=0,campaignMaps=0,mapsWithObjects=0;

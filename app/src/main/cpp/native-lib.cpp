@@ -18,6 +18,7 @@
 #include "vietnamese_renderer.h"
 #include "field_interaction.h"
 #include "library_ui.h"
+#include "audit_ui.h"
 #include "terrain_tile.h"
 #include "resource_inventory.h"
 #include "classic_catalog.h"
@@ -659,9 +660,10 @@ bool findLayeredResource(const std::vector<ArchiveLayer>& layers, const char* ex
 }
 
 namespace inventory = aoe::inventory;
+namespace audit = aoe::audit_ui;
 std::vector<inventory::ScenarioEntry> originalScenarios;
 bool mapBrowser=false, originalExplore=false, inventoryOpen=false;
-enum class InventoryPage { Files, Catalog, Midi, Scripts };
+enum class InventoryPage { Files, Catalog, Midi, Scripts, FileAudit, References, Maps };
 InventoryPage inventoryPage=InventoryPage::Files;
 int exploreX=0,exploreY=0;
 size_t mapIndex=0;
@@ -673,6 +675,22 @@ std::future<inventory::Inventory> inventoryJob;
 std::string pendingInventoryRoot,storedRoot,pendingResourceRoot;
 bool inventoryReady=false,inventoryScanning=false,inventoryFailed=false;
 std::size_t wavIndex=0,dbIndex=0,midiIndex=0,scriptIndex=0;
+std::size_t auditPage=0;
+unsigned auditFilter=0;
+std::vector<std::size_t> auditRows;
+void openAudit(InventoryPage page,unsigned filter=0){
+    inventoryPage=page;auditPage=0;auditFilter=filter;auditRows.clear();
+    if(page==InventoryPage::FileAudit)auditRows=audit::fileRows(dataInventory.files,static_cast<audit::FileFilter>(filter));
+    else if(page==InventoryPage::Maps)auditRows=audit::mapRows(originalScenarios,static_cast<audit::MapFilter>(filter));
+    else if(page==InventoryPage::References&&dbIndex<dataInventory.databases.size())
+        auditRows=audit::refRows(dataInventory.databases[dbIndex].references,static_cast<audit::RefFilter>(filter));
+}
+bool pagedAudit(){return inventoryPage==InventoryPage::FileAudit||inventoryPage==InventoryPage::References||inventoryPage==InventoryPage::Maps;}
+unsigned filterCount(){
+    if(inventoryPage==InventoryPage::FileAudit)return audit::fileNames.size();
+    if(inventoryPage==InventoryPage::References)return audit::refNames.size();
+    return audit::mapNames.size();
+}
 SDL_AudioDeviceID previewAudio=0;
 const char* audioStatus="Đã dừng";
 
@@ -797,7 +815,7 @@ void requestInventoryScan(const std::string& root){
     stopPreviewAudio();wavIndex=dbIndex=midiIndex=scriptIndex=0;inventoryPage=InventoryPage::Files;
     storedRoot=root;pendingInventoryRoot=root;pendingResourceRoot=root;inventoryReady=false;inventoryFailed=false;inventoryScanning=!root.empty();
     originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
-    dataInventory={};originalExplore=false;
+    dataInventory={};originalExplore=false;auditRows.clear();auditPage=auditFilter=0;
 }
 void pollInventoryScan(){
     if(inventoryJob.valid()&&inventoryJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
@@ -1070,6 +1088,7 @@ void refreshPreviewTexture(SDL_Renderer* r) {
 constexpr auto inventoryButton=libui::filesButton;
 constexpr auto importButton=libui::importButton;
 constexpr ui::Rect inventoryBack{780,7,166,38};
+constexpr ui::Rect auditButton{209,7,126,38},referenceButton{578,386,352,44};
 constexpr ui::Rect catalogButton{345,7,142,38},midiButton{497,7,130,38},scriptButton{637,7,133,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
 // Jump directly between the two groups, without changing scenario data.
 constexpr auto standaloneJump=libui::standaloneButton,campaignJump=libui::campaignButton;
@@ -1095,9 +1114,10 @@ void drawCatalogScreen(SDL_Renderer* r){
     hudText(r,24,120,"Nhóm âm thanh "+std::to_string(d.sounds),3);
     hudText(r,24,172,"Mã SLP riêng "+std::to_string(d.graphicLinked)+"/"+std::to_string(d.graphicRefs),3);
     hudText(r,24,218,"Mã WAV riêng "+std::to_string(d.waveLinked)+"/"+std::to_string(d.waveRefs),3);
-    hudText(r,24,278,"Khớp tiêu đề trong cùng thư mục hoặc bộ dữ liệu gốc",2);
-    hudText(r,24,306,"Mã thiếu có thể nằm ngoài hoặc chưa hỗ trợ",2);
-    hudText(r,24,334,"Không phải chỉ số quân hoặc dữ liệu công nghệ",2);
+    hudText(r,24,266,"Mã SLP trùng "+std::to_string(d.graphicMultiple)+" - WAV trùng "+std::to_string(d.waveMultiple),2);
+    hudText(r,24,296,"Chỉ kiểm tra tiêu đề tại lớp dữ liệu tương ứng; không xác định ưu tiên tải",2);
+    hudText(r,24,326,"Mã chưa thấy có thể nằm ngoài phạm vi quét; chưa kiểm tra chỉ số/công nghệ",2);
+    inventoryButtonDraw(r,referenceButton,"Mã tham chiếu",!d.references.empty());
     hudText(r,24,406,std::to_string(dbIndex+1)+"/"+std::to_string(dataInventory.databases.size()),3);
     inventoryButtonDraw(r,wavPrev,"Trang trước",dbIndex>0);
     inventoryButtonDraw(r,wavNext,"Trang sau",dbIndex+1<dataInventory.databases.size());
@@ -1147,7 +1167,8 @@ void drawScriptScreen(SDL_Renderer* r){
 void drawInventoryScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
-    hudText(r,24,14,"Kiểm tra tệp đã nhập",3,310);
+    hudText(r,24,14,"Kiểm tra tệp",3,180);
+    inventoryButtonDraw(r,auditButton,"Chi tiết",inventoryReady);
     inventoryButtonDraw(r,catalogButton,"Danh mục",inventoryReady);
     inventoryButtonDraw(r,midiButton,"MIDI",inventoryReady);
     inventoryButtonDraw(r,scriptButton,"Kịch bản",inventoryReady);
@@ -1169,7 +1190,7 @@ void drawInventoryScreen(SDL_Renderer* r){
     counts(24,257,"Văn bản AI",d.ai);
     counts(24,283,"Văn bản PER",d.per);
     hudText(r,444,101,"Mục DRS "+std::to_string(d.drsEntries));
-    hudText(r,444,127,"Tiêu đề SLP "+std::to_string(d.drsSlpHeaders)+"/"+std::to_string(d.slpEntries));
+    hudText(r,444,127,"Tiêu đề SLP "+std::to_string(d.drsSlpHeaders)+"/"+std::to_string(d.slpEntries)+" / Bảng khung "+std::to_string(d.slpTablesValid)+"/"+std::to_string(d.drsSlpHeaders));
     hudText(r,444,153,"WAV PCM trong DRS "+std::to_string(d.drsPcmWaves)+"/"+std::to_string(d.drsWaveEntries));
     hudText(r,444,179,"Tiêu đề chiến dịch "+std::to_string(d.campaignClassicHeaders)+"/"+std::to_string(d.campaignMembers));
     hudText(r,444,205,"Bản đồ riêng "+std::to_string(d.standaloneMaps));
@@ -1177,7 +1198,8 @@ void drawInventoryScreen(SDL_Renderer* r){
     hudText(r,444,257,"Bản đồ có đối tượng "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
     hudText(r,444,283,"Lỗi đọc "+std::to_string(d.readErrors));
     hudText(r,24,310,"DAT khác "+std::to_string(d.auxiliaryDat)+" - Danh mục "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen));
-    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited||d.midiLimited||d.scriptLimited?"Quét giới hạn, số liệu chưa đầy đủ":"Chỉ đọc, không chạy AI");
+    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited||d.midiLimited||d.scriptLimited?"Quét giới hạn, số liệu chưa đầy đủ":
+        "Tệp cần xem "+std::to_string(d.filesNeedingAttention)+" / Chỉ đọc");
     hudText(r,24,382,"Nghe thử WAV",3);
     inventoryButtonDraw(r,localWavsButton,"Tệp "+std::to_string(d.standaloneWavs),d.standaloneWavs>0);
     inventoryButtonDraw(r,archiveWavsButton,"DRS "+std::to_string(d.archiveWavs),d.archiveWavs>0);
@@ -1194,6 +1216,55 @@ void drawInventoryScreen(SDL_Renderer* r){
     inventoryButtonDraw(r,wavPlay,"Phát",hasWav);
     inventoryButtonDraw(r,wavStop,"Dừng",hasWav);
     inventoryButtonDraw(r,wavNext,"Trang sau",hasWav);
+}
+
+void drawAuditScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    const bool files=inventoryPage==InventoryPage::FileAudit,maps=inventoryPage==InventoryPage::Maps;
+    const auto* labels=files?audit::fileNames.data():maps?audit::mapNames.data():audit::refNames.data();
+    const unsigned count=filterCount();
+    hudText(r,24,14,files?"Chi tiết từng tệp":maps?"Danh sách bản đồ":"Mã tham chiếu DAT–DRS",3,740);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
+    for(unsigned i=0;i<count;++i)inventoryButtonDraw(r,audit::filters(i,count),labels[i],auditFilter==i);
+    if(auditRows.empty())hudText(r,28,140,"Không có kết quả trong bộ lọc này",3);
+    for(unsigned i=0;i<audit::rowsPerPage;++i){
+        const auto index=audit::at(auditRows,auditPage,i);
+        if(index==audit::noIndex)break;
+        const auto box=audit::row(i);
+        fill(r,box.x,box.y,box.w,box.h,{32,48,54,255});
+        if(files){
+            const auto& e=dataInventory.files[index];
+            const bool ok=e.state==inventory::FileState::Checked;
+            fill(r,box.x,box.y,4,box.h,ok?Color{101,183,153,255}:Color{205,149,87,255});
+            hudText(r,box.x+10,box.y+2,e.path.u8string(),2,700);
+            hudText(r,box.x+714,box.y+2,audit::stateName(e.state),2,189);
+            auto details=std::to_string(e.bytes)+" byte";
+            if(e.detail!=inventory::Detail::None)details+=" / "+std::string(audit::detailName(e.detail))+" "+std::to_string(e.checked)+"/"+std::to_string(e.total);
+            if(e.slpTablesValid||e.slpTablesInvalid||e.slpTablesLimited)
+                details+=" / Bảng khung: "+std::to_string(e.slpTablesValid)+" đạt, "+std::to_string(e.slpTablesInvalid)+" lỗi, "+std::to_string(e.slpTablesLimited)+" giới hạn";
+            hudText(r,box.x+10,box.y+22,details,2,890);
+        }else if(maps){
+            const auto& e=originalScenarios[index];
+            auto title=e.path.filename().u8string();
+            if(e.member)title+=" / Mục "+std::to_string(e.member);
+            hudText(r,box.x+10,box.y+2,title,2,704);
+            auto detail=std::to_string(e.width)+" × "+std::to_string(e.height)+" / "+(e.objectsValid?"Đối tượng "+std::to_string(e.objects):"Chưa đọc vùng đối tượng");
+            hudText(r,box.x+10,box.y+22,detail,2,700);
+            inventoryButtonDraw(r,{box.x+742,box.y+4,162,35},"Xem");
+        }else if(dbIndex<dataInventory.databases.size()){
+            const auto& e=dataInventory.databases[dbIndex].references[index];
+            const std::string info=e.kind==inventory::MediaKind::Slp?"SLP":"WAV";
+            hudText(r,box.x+10,box.y+5,info+" / Mã "+std::to_string(e.id),3,430);
+            const std::string state=e.copies?e.copies==1?"1 tiêu đề khớp":std::to_string(e.copies)+" tiêu đề cùng mã":"Chưa thấy tiêu đề khớp";
+            hudText(r,box.x+455,box.y+(e.invalidCopies?2:11),state,2,445);
+            if(e.invalidCopies)hudText(r,box.x+455,box.y+22,std::to_string(e.invalidCopies)+" mục không đạt tiêu đề",2,445);
+        }
+    }
+    hudText(r,250,443,maps?"Chạm dòng để mở bản xem trước":files?"Chỉ kiểm tra định dạng đã hỗ trợ":"Khớp tiêu đề, không xác định ưu tiên tải",2,675);
+    inventoryButtonDraw(r,audit::prev,"Trang trước",auditPage>0);
+    inventoryButtonDraw(r,audit::next,"Trang sau",auditPage+1<audit::pages(auditRows.size()));
+    centeredText(r,{242,466,476,50},std::to_string(auditPage+1)+"/"+std::to_string(audit::pages(auditRows.size()))+" / "+std::to_string(auditRows.size())+" mục",2);
 }
 
 libui::State libraryState(){
@@ -1215,7 +1286,7 @@ void drawMapBrowser(SDL_Renderer* r){
     inventoryButtonDraw(r,libui::viewButton,isoPreview?"Nhìn từ trên":"Nhìn phối cảnh",st.preview);
     inventoryButtonDraw(r,libui::playButton,"Về trận đấu");
     fill(r,22,58,916,27,{31,50,62,255});
-    const bool partial=inventoryReady&&(dataInventory.incomplete||dataInventory.readErrors||dataInventory.mapsLimited||
+    const bool partial=inventoryReady&&(dataInventory.incomplete||dataInventory.filesNeedingAttention||dataInventory.readErrors||dataInventory.mapsLimited||
         dataInventory.audioLimited||dataInventory.midiLimited||dataInventory.scriptLimited);
     hudText(r,30,66,libui::status(transfer,!storedRoot.empty(),inventoryScanning,inventoryReady,inventoryFailed,partial),2,680);
     hudText(r,724,66,"Chỉ đọc",2);
@@ -1292,7 +1363,7 @@ void drawMapBrowser(SDL_Renderer* r){
     }else hudText(r,30,146,"Giải mã bản đồ thất bại");
     inventoryButtonDraw(r,libui::previousButton,"Trang trước",st.previous);
     inventoryButtonDraw(r,libui::nextButton,"Trang sau",st.next);
-    hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);
+    inventoryButtonDraw(r,libui::mapsButton,"Danh sách "+std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()));
 
 }
 void drawOriginalExplore(SDL_Renderer* r){
@@ -2089,10 +2160,27 @@ extern "C" int SDL_main(int, char**) {
     auto release=[&](int x,int y){
         if(pointerDown && inventoryOpen){
             auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
-            if(inventoryPage!=InventoryPage::Files){
+            if(pagedAudit()){
+                if(hit(inventoryBack)){
+                    if(inventoryPage==InventoryPage::Maps)inventoryOpen=false;
+                    else inventoryPage=inventoryPage==InventoryPage::References?InventoryPage::Catalog:InventoryPage::Files;
+                }else if(int filter=audit::matchingFilter(filterCount(),downX,downY,x,y);filter>=0)openAudit(inventoryPage,unsigned(filter));
+                else if(hit(audit::prev)&&auditPage>0)--auditPage;
+                else if(hit(audit::next)&&auditPage+1<audit::pages(auditRows.size()))++auditPage;
+                else if(inventoryPage==InventoryPage::Maps){
+                    const int row=audit::matchingRow(downX,downY,x,y);
+                    if(row>=0){
+                        const auto index=audit::at(auditRows,auditPage,unsigned(row));
+                        if(index!=audit::noIndex&&index<originalScenarios.size()){
+                            mapIndex=index;loadPreview();inventoryOpen=false;
+                        }
+                    }
+                }
+            }else if(inventoryPage!=InventoryPage::Files){
                 if(hit(inventoryBack)){stopPreviewAudio();inventoryPage=InventoryPage::Files;}
                 else if(inventoryPage==InventoryPage::Catalog){
-                    if(hit(wavPrev)&&dbIndex>0)--dbIndex;
+                    if(hit(referenceButton)&&dbIndex<dataInventory.databases.size()&&!dataInventory.databases[dbIndex].references.empty())openAudit(InventoryPage::References);
+                    else if(hit(wavPrev)&&dbIndex>0)--dbIndex;
                     else if(hit(wavNext)&&dbIndex+1<dataInventory.databases.size())++dbIndex;
                 }else if(inventoryPage==InventoryPage::Midi){
                     if(hit(wavPlay))playMidiPreview();
@@ -2109,6 +2197,7 @@ extern "C" int SDL_main(int, char**) {
                     }
                 }
             }else if(hit(inventoryBack)){stopPreviewAudio();inventoryOpen=false;}
+            else if(hit(auditButton)&&inventoryReady){stopPreviewAudio();openAudit(InventoryPage::FileAudit);}
             else if(hit(catalogButton)&&inventoryReady){stopPreviewAudio();inventoryPage=InventoryPage::Catalog;dbIndex=0;}
             else if(hit(midiButton)&&inventoryReady){stopPreviewAudio();inventoryPage=InventoryPage::Midi;midiIndex=0;}
             else if(hit(scriptButton)&&inventoryReady){stopPreviewAudio();inventoryPage=InventoryPage::Scripts;scriptIndex=0;}
@@ -2127,6 +2216,7 @@ extern "C" int SDL_main(int, char**) {
             switch(libui::hit(libraryState(),downX,downY,x,y)){
                 case libui::Action::Import:stopPreviewAudio();openImporter();break;
                 case libui::Action::Files:inventoryOpen=true;inventoryPage=InventoryPage::Files;break;
+                case libui::Action::BrowseMaps:inventoryOpen=true;openAudit(InventoryPage::Maps);break;
                 case libui::Action::Standalone:mapIndex=0;loadPreview();break;
                 case libui::Action::Campaign:mapIndex=dataInventory.standaloneMaps;loadPreview();break;
                 case libui::Action::Play:mapBrowser=false;break;
@@ -2296,6 +2386,7 @@ extern "C" int SDL_main(int, char**) {
         }
         if(inventoryOpen){
             switch(inventoryPage){
+                case InventoryPage::FileAudit:case InventoryPage::References:case InventoryPage::Maps:drawAuditScreen(renderer);break;
                 case InventoryPage::Catalog:drawCatalogScreen(renderer);break;
                 case InventoryPage::Midi:drawMidiScreen(renderer);break;
                 case InventoryPage::Scripts:drawScriptScreen(renderer);break;

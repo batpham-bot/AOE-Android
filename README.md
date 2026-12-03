@@ -208,7 +208,12 @@ These checks do not build an Android APK or run an emulator.
 
 The map library also indexes compatible members of classic CPN/CPX containers
 without extracting them to separate files. SCN/SCX and CPN/CPX buttons jump
-between the standalone and campaign map groups. These are still preview-only
+between the standalone and campaign map groups. The **Danh sách** button
+opens a paged list of map filenames, member numbers, dimensions and object
+section status. Filter standalone maps, campaign members or maps without
+decoded object sections; touch a row to preview it. Opening a campaign
+member rereads the bounded archive directory and verifies the member number,
+offset and length against the index before decoding. These are still preview-only
 maps; mission objectives, triggers and progression are not implemented.
 
 Open **FILE CHECKS** in the data library for the results of the background scan of local imported data:
@@ -220,8 +225,15 @@ Open **FILE CHECKS** in the data library for the results of the background scan 
   It looks in the same directory and, for a data2 database, its sibling data
   directory. Matches are availability checks, not proof of renderer or audio
   behavior, a full unit/technology decoder, or engine loading precedence.
+  **Mã tham chiếu** lists actual parsed SLP/WAV IDs and counts matching checked
+  headers; filter by kind, not-found IDs, matching invalid headers or IDs found more than once. Multiple
+  matches are reported, not silently resolved; incomplete scans can miss
+  otherwise available files.
 - DRS: validated directory and resource byte ranges, with SLP header and PCM
-  WAV checks. SLP header validity is not proof that every frame decodes.
+  WAV checks. The scanner additionally checks SLP frame dimensions, row table
+  bounds, edge widths and nonempty-row command offsets under a 10-million-row
+  scan budget. Valid/invalid/budget-limited assets are counted separately;
+  valid row metadata does not prove pixel command streams fully decode.
 - SCN/SCX and CPN/CPX: header checks and counts of successfully decoded maps
   and object sections; up to 512 previews.
 - WAV: PCM chunk validation for both loose files and embedded DRS records.
@@ -242,6 +254,12 @@ Open **FILE CHECKS** in the data library for the results of the background scan 
 - AI/PER: plausible text and line statistics only. The **SCRIPTS** page
   lists each imported compatible file's kind, byte count, lines, nonblank
   lines and longest line. No script execution or interpretation.
+
+**Chi tiết** in FILE CHECKS lists each recognized file's relative path, size,
+and check status; filters separate DAT, DRS, maps, audio, scripts and files
+needing attention. Unsupported or auxiliary formats, partial structural
+checks, oversized files and read errors have distinct labels. The list
+contains metadata only and never exports assets.
 
 These counts describe structural compatibility, not gameplay readiness.
 Unsupported variants and read errors are reported separately from decoded maps.

@@ -81,6 +81,21 @@ CÀI ĐẶT APK ARM64
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 
+- Nút Danh sách ở cuối thư viện: lọc SCN/SCX, CPN/CPX hoặc bản đồ
+  chưa đọc được vùng đối tượng. Chạm một dòng để mở xem trước;
+  hiện kích thước và mục thành viên chiến dịch, không chơi bản đồ đó.
+- Kiểm tra tệp > Chi tiết: xem tên đường dẫn tương đối, số byte và
+  kết quả kiểm tra từng tệp. Cần xem lọc tệp một phần, chưa hỗ trợ,
+  quá giới hạn hoặc lỗi đọc. DAT/DRS/Bản đồ/Âm thanh/AI-PER lọc theo loại.
+- Danh mục > Mã tham chiếu: lọc SLP/WAV, Chưa thấy, Trùng mã, Lỗi tiêu đề.
+  Số lần khớp chỉ dựa trên tiêu đề hợp lệ trong lớp dữ liệu được quét;
+  không xác định tệp nào được engine gốc ưu tiên. Chưa thấy không
+  chứng minh dữ liệu chắc chắn bị thiếu.
+- DRS còn kiểm tra kích thước khung SLP, bảng dòng, mép và vị trí
+  lệnh trong phạm vi giới hạn; kết quả không thay thế giải mã điểm ảnh.
+  Dữ liệu và tên tệp chỉ được đọc trên thiết bị, không tải lên GitHub.
+
+
 Từ game, bấm Nhập dữ liệu ở góc trên bên phải (Thư viện dữ liệu nếu
 đã có dữ liệu); chọn Nhập dữ liệu hoặc Nhập ZIP hoặc thư mục. Chọn ZIP
 hoặc thư mục dữ liệu bạn sở hữu. Màn hình báo dung lượng đã xử lý,
