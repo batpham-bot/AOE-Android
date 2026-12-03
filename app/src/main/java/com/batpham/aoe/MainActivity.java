@@ -8,11 +8,16 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.RandomAccessFile;
 import java.io.IOException;
 import java.io.FileOutputStream;
@@ -32,24 +37,94 @@ public final class MainActivity extends SDLActivity {
     private static final java.util.concurrent.atomic.AtomicBoolean importing = new java.util.concurrent.atomic.AtomicBoolean();
 
     private static native void nativeGameDataImported(String path);
+    private Button dataButton;
+
+    @FunctionalInterface
+    private interface ImportSource {
+        boolean copyTo(File destination) throws IOException;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (getPreferences(MODE_PRIVATE).getBoolean(PREF_IMPORTED, false) && hasArchives(new File(getFilesDir(), "game_data"))) {
-                nativeGameDataImported(new File(getFilesDir(), "game_data").getAbsolutePath());
-            } else {
-                new AlertDialog.Builder(this)
-                    .setTitle("Nhập dữ liệu Age of Empires")
-                    .setMessage("Chọn trực tiếp file aoe1.zip hoặc thư mục game đã giải nén. Chỉ cần nhập một lần.")
-                    .setPositiveButton("Chọn ZIP", (dialog, which) -> chooseZip())
-                    .setNeutralButton("Chọn thư mục", (dialog, which) -> chooseGameFolder())
-                    .setNegativeButton("Để sau", (dialog, which) -> dialog.dismiss())
-                    .setCancelable(true)
-                    .show();
+        new Handler(Looper.getMainLooper()).postDelayed(this::initializeGameData, 1200);
+    }
+
+    private void initializeGameData() {
+        if (isFinishing() || isDestroyed()) return;
+        File destination = new File(getFilesDir(), "game_data");
+        File backup = new File(getFilesDir(), "game_data_backup");
+        // Recover a completed older import after an interrupted replacement.
+        if (!destination.exists() && hasArchives(backup)) backup.renameTo(destination);
+        if (hasArchives(destination)) {
+            // The installed files, not a preference flag, are authoritative.
+            getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
+            nativeGameDataImported(destination.getAbsolutePath());
+            hideDataButton();
+            return;
+        }
+        // Prefer a private local ZIP if supplied; never fetch game data remotely.
+        File external = getExternalFilesDir(null);
+        if (external != null) {
+            File externalData = new File(external, "game_data");
+            if (hasArchives(externalData)) {
+                nativeGameDataImported(externalData.getAbsolutePath());
+                hideDataButton();
+                return;
             }
-        }, 1200);
+        }
+        File zip = new File(getFilesDir(), "aoe1.zip");
+        if (!zip.isFile() && external != null) zip = new File(external, "aoe1.zip");
+        if (zip.isFile()) {
+            final File localZip = zip;
+            startImport(staging -> importZip(new FileInputStream(localZip), staging), false);
+            return;
+        }
+        // Optional input for a separately assembled, private APK. The source
+        // repository and distributed CI APK do not contain the archive.
+        try {
+            String[] assets = getAssets().list("");
+            if (assets != null) {
+                for (String name : assets) {
+                    if ("game_data.zip".equals(name)) {
+                        startImport(staging -> importZip(getAssets().open(name), staging), false);
+                        return;
+                    }
+                }
+            }
+        } catch (IOException ignored) { }
+        showDataButton();
+    }
+
+    private void showDataButton() {
+        if (isFinishing() || isDestroyed() || dataButton != null) return;
+        dataButton = new Button(this);
+        dataButton.setText("DATA");
+        dataButton.setContentDescription("Nhập dữ liệu game");
+        dataButton.setOnClickListener(view -> showImportOptions());
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        addContentView(dataButton, params);
+    }
+
+    private void hideDataButton() {
+        if (dataButton == null) return;
+        if (dataButton.getParent() instanceof ViewGroup) {
+            ((ViewGroup) dataButton.getParent()).removeView(dataButton);
+        }
+        dataButton = null;
+    }
+
+    private void showImportOptions() {
+        if (importing.get()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Nhập dữ liệu game")
+                .setMessage("Chọn ZIP hoặc thư mục dữ liệu bạn sở hữu. Chỉ cần nhập một lần.")
+                .setPositiveButton("Chọn ZIP", (dialog, which) -> chooseZip())
+                .setNeutralButton("Chọn thư mục", (dialog, which) -> chooseGameFolder())
+                .setNegativeButton("Đóng", (dialog, which) -> dialog.dismiss())
+                .show();
     }
 
     private void chooseZip() {
@@ -59,8 +134,8 @@ public final class MainActivity extends SDLActivity {
         startActivityForResult(intent, REQUEST_GAME_ZIP);
     }
 
-    private boolean importZip(Uri uri, File destination) {
-        try (InputStream raw = getContentResolver().openInputStream(uri)) {
+    private boolean importZip(InputStream input, File destination) {
+        try (InputStream raw = input) {
             if(raw == null) return false;
             try(ZipInputStream zip = new ZipInputStream(raw)) {
                 ZipEntry entry;
@@ -107,8 +182,15 @@ public final class MainActivity extends SDLActivity {
                 treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { }
 
+        startImport(staging -> requestCode == REQUEST_GAME_ZIP
+                ? importZip(getContentResolver().openInputStream(treeUri), staging)
+                : copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri), staging, 0), true);
+    }
+
+    private void startImport(ImportSource source, boolean manual) {
         if (!importing.compareAndSet(false, true)) return;
-        Toast.makeText(this, "Importing game data…", Toast.LENGTH_SHORT).show();
+        if (dataButton != null) dataButton.setEnabled(false);
+        if (manual) Toast.makeText(this, "Importing game data…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             File destination = new File(getFilesDir(), "game_data");
             File staging = new File(getFilesDir(), "game_data_pending");
@@ -119,7 +201,7 @@ public final class MainActivity extends SDLActivity {
             try {
                 if (!destination.exists() && backup.exists() && !backup.renameTo(destination)) throw new IllegalStateException("Cannot restore game data");
                 if (deleteTree(staging) && staging.mkdirs()) {
-                    boolean copied = requestCode == REQUEST_GAME_ZIP ? importZip(treeUri, staging) : copyDirectory(treeUri, DocumentsContract.getTreeDocumentId(treeUri), staging, 0);
+                    boolean copied = source.copyTo(staging);
                     if (copied && copiedFiles > 0 && hasArchives(staging) && deleteTree(backup)) {
                         if (!destination.exists() || destination.renameTo(backup)) {
                             success = staging.renameTo(destination);
@@ -137,12 +219,22 @@ public final class MainActivity extends SDLActivity {
             final boolean ok = success;
             final int count = copiedFiles;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (ok && count > 0 && hasArchives(destination)) {
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
                     nativeGameDataImported(destination.getAbsolutePath());
-                    Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu game.", Toast.LENGTH_LONG).show();
+                    hideDataButton();
+                    if (manual) Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu game.", Toast.LENGTH_LONG).show();
                 } else {
-                    Toast.makeText(this, "Không tìm thấy dữ liệu hợp lệ. Hãy chọn ZIP hoặc thư mục chứa data và data2.", Toast.LENGTH_LONG).show();
+                    // Keep the game surface usable. Never open a modal automatically.
+                    if (hasArchives(destination)) {
+                        nativeGameDataImported(destination.getAbsolutePath());
+                        hideDataButton();
+                    } else {
+                        showDataButton();
+                        if (dataButton != null) dataButton.setEnabled(true);
+                    }
+                    if (manual) Toast.makeText(this, "Không tìm thấy dữ liệu hợp lệ. Hãy chọn ZIP hoặc thư mục chứa data và data2.", Toast.LENGTH_LONG).show();
                 }
             });
         }, "aoe-game-data-import").start();
