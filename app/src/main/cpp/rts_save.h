@@ -9,7 +9,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=3;
+inline constexpr std::uint32_t magic=0x5354524f,version=4;
 using Bytes=std::vector<std::uint8_t>;
 struct Snapshot {
     Match match;
@@ -68,7 +68,7 @@ inline Bytes encode(const Snapshot& s){
         w.real(u.x);w.real(u.y);w.enumeration(u.order);w.number(u.target);
         w.integer(u.node);w.integer(u.resumeNode);w.integer(u.cargo);w.integer(u.cargoKind);
         w.integer(u.cooldown);w.integer(u.work);w.integer(u.retry);w.integer(u.flash);
-        w.cell(u.goal);w.number(u.next);w.number(u.route.size());
+        w.cell(u.goal);if(u.order==Order::Patrol)w.cell(u.patrolOther);w.number(u.next);w.number(u.route.size());
         for(auto c:u.route)w.cell(c);
     }
     w.number(m.buildings.size());
@@ -114,14 +114,14 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     for(unsigned i=0;i<units&&r.ok;++i){
         Unit u;u.id=r.number();u.owner=r.range(0,1);u.kind=r.enumeration<UnitKind>(4);
         u.hp=r.range(1,spec(u.kind).hp);u.x=r.real(0,width-1);u.y=r.real(0,height-1);
-        u.order=r.enumeration<Order>(7);u.target=r.number();
+        u.order=r.enumeration<Order>(fileVersion>=4?8:7);u.target=r.number();
         u.node=r.range(-1,511);u.resumeNode=r.range(-1,511);u.cargo=r.range(0,8);u.cargoKind=r.range(-1,3);
         u.cooldown=r.range(0,40);u.work=r.range(0,hz);u.retry=r.range(0,10);u.flash=r.range(0,6);
-        u.goal=r.cell();u.next=r.count(width*height);const auto routes=r.count(width*height);
+        u.goal=r.cell();if(u.order==Order::Patrol){u.patrolOther=r.cell();if(m.water(u.goal)||m.water(u.patrolOther)||same(u.goal,u.patrolOther))return false;}u.next=r.count(width*height);const auto routes=r.count(width*height);
         if(!validId(u.id)||u.target>=m.nextId||u.next>routes||m.water(m.cell(u)))return false;
         if((u.cargo==0)!=(u.cargoKind==-1)||(u.kind!=UnitKind::Crew&&u.cargo))return false;
         if(u.kind!=UnitKind::Crew&&(u.order==Order::Gather||u.order==Order::Deliver||u.order==Order::Build||u.order==Order::Repair))return false;
-        if(u.kind==UnitKind::Crew&&(u.order==Order::Attack||u.order==Order::AttackMove))return false;
+        if(u.kind==UnitKind::Crew&&(u.order==Order::Attack||u.order==Order::AttackMove||u.order==Order::Patrol))return false;
         for(unsigned j=0;j<routes&&r.ok;++j){
             Cell c=r.cell();if(m.water(c))return false;
             if(j&&std::abs(c.x-u.route.back().x)+std::abs(c.y-u.route.back().y)!=1)return false;

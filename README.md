@@ -42,6 +42,10 @@ population and pays resources, then queues the job at an appropriate building.
 Units wait for a free spawn cell. RESEARCH unlocks later-tier buildings and
 improves combat or collection. ORDERS selects groups, stops units, returns
 cargo, or enables ATTACK MOVE (engage enemies in range and resume the route).
+PATROL repeats between each combat unit's starting tile and a destination
+(nearby distinct positions for groups). Units engage targets in range without
+abandoning the patrol. STOP or a new order cancels it; blocked routes wait and
+retry. Selected patrols mark both explored endpoints. Crew cannot patrol.
 Tap a friendly producer to select it; TRAIN > RALLY sets the destination for
 new units, and CANCEL LAST refunds the last queued job. Tap a hostile target with
 combat units selected to attack. Destroy the opposing core to win. The
@@ -58,13 +62,18 @@ unit silhouettes are drawn from original vector geometry, with construction
 frames, movement poses and actual-hit effects. Geometry batches use SDL's
 renderer, with simple rendering fallback. Tap visible sprite bodies/roofs
 as well as their ground footprint to select or interact. The MATCH tab contains
-PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND and MISSIONS. Sounds are original short
+PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND, MISSIONS and GUIDE.
+The five-page GUIDE pauses time without changing the match's pause setting.
+The context HUD shows selected-unit orders and health, building construction
+or active queue progress, and research progress. Research buttons use actual
+engine costs, and cost strips turn red if the stockpile is insufficient. Sounds are original short
 synthesized feedback effects, independent of all imported media.
 
 The separate, app-private manual and automatic save slots use a versioned
 little-endian format with a checksum, bounded decoding and temporary-file
-replacement. Version 3 records the difficulty and scenario; version 1 and 2
-saves restore as Standard, with version 1 starting in Outpost. Autosave every 30 seconds of gameplay, when leaving the field
+replacement. Version 4 also records active patrol endpoints. Version 3
+preserves difficulty and mission, and versions 1 and 2 restore as Standard
+(version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field
 for the map library, on app background/quit, and at match completion.
 A valid autosave restores paused at launch. LOAD requires confirmation;
 invalid or unsupported saves never replace the running match. A failed
@@ -172,6 +181,8 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_ai.c
 /tmp/test-rts-ai
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_crowd.cpp -o /tmp/test-rts-crowd
 /tmp/test-rts-crowd
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_patrol.cpp -o /tmp/test-rts-patrol
+/tmp/test-rts-patrol
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o /tmp/test-rts-visual
 /tmp/test-rts-visual
 ```

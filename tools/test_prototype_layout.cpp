@@ -27,7 +27,7 @@ int main(){
         }
         assert(actionHit(page,480,250)==nullptr);
     }
-    assert(actions.size()==37);
+    assert(actions.size()==39);
     assert(!viewport.contains(mapButton.x,mapButton.y));
     assert(viewport.contains(minimap.x,minimap.y));
     assert(viewport.contains(minimap.x+minimap.w-1,minimap.y+minimap.h-1));
@@ -43,6 +43,16 @@ int main(){
     }
     assert(missionHit(missionCancel.x,missionCancel.y)==-1);
 
+    for(auto rect:{guidePrev,guideNext,guideClose}){
+        assert(guidePanel.contains(rect.x,rect.y)&&guidePanel.contains(rect.x+rect.w-1,rect.y+rect.h-1));
+    }
+    for(unsigned i=0;i<guidePages.size();++i){
+        assert(guideNavigate(i,guidePrev.x,guidePrev.y)==(i?i-1:i));
+        assert(guideNavigate(i,guideNext.x,guideNext.y)==std::min<unsigned>(i+1,guidePages.size()-1));
+        assert(guideNavigate(i,guideClose.x,guideClose.y)==i);
+        for(const char* line:guidePages[i].lines)assert(std::char_traits<char>::length(line)*8<=636);
+    }
+    assert(!viewport.contains(100,80));
     genie::SlpFrame f;
     f.width=65;f.height=33;f.rgba.resize(65*33*4);
     for(int y=0;y<33;++y)for(int x=0;x<65;++x)
@@ -52,5 +62,5 @@ int main(){
     f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
     f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
     f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
-    std::cout<<"37 command targets and five flat-diamond cases passed\n";
+    std::cout<<"39 command targets and five flat-diamond cases passed\n";
 }

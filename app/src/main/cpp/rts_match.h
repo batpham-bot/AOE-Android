@@ -37,7 +37,20 @@ inline constexpr const char* missionName(Mission m){
 inline constexpr const char* missionGoal(Mission m){
     switch(m){case Mission::SupplyCrossing:return "BUILD 2 DEPOTS AND STOCK 140 SUPPLY";case Mission::HoldRelay:return "PROTECT CORE FOR 150 SECONDS";default:return "DESTROY THE OPPOSING CORE";}
 }
-enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove };
+enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol };
+inline constexpr const char* orderName(Order o){
+    switch(o){
+        case Order::Move:return "MOVING";
+        case Order::Gather:return "GATHERING";
+        case Order::Deliver:return "DELIVERING";
+        case Order::Build:return "BUILDING";
+        case Order::Repair:return "REPAIRING";
+        case Order::Attack:return "ATTACKING";
+        case Order::AttackMove:return "ATTACK MOVE";
+        case Order::Patrol:return "PATROL";
+        default:return "IDLE";
+    }
+}
 enum class Research { None, Tier, Power, Armor, Logistics };
 enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
 inline const char* resultText(Result result){
@@ -103,7 +116,7 @@ struct Unit {
     Id target=0,visualTarget=0; // transient hit feedback
     int node=-1,resumeNode=-1,cargo=0,cargoKind=-1;
     int cooldown=0,work=0,retry=0,flash=0;
-    Cell goal{};
+    Cell goal{},patrolOther{}; // Patrol swaps these two endpoints on arrival.
     std::vector<Cell> route;
     std::size_t next=0;
 };
@@ -275,7 +288,7 @@ struct Match {
     }
     void clearPath(Unit& u){u.route.clear();u.next=0;}
     void idle(Unit& u){
-        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;
+        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;u.patrolOther={};
     }
     bool near(const Unit& u,Cell p)const{return distance(u.x,u.y,float(p.x),float(p.y))<=1.05f;}
     bool moving(const Unit& u)const{return u.next<u.route.size();}
@@ -286,7 +299,16 @@ struct Match {
         auto p=routeFor(*u,to);if(p.empty())return Result::Blocked;
         idle(*u);u->order=engage?Order::AttackMove:Order::Move;u->goal=to;setPath(*u,std::move(p));return Result::Ok;
     }
-    Result moveGroup(const std::vector<Id>& ids,Cell to,bool engage=false){
+    Result patrol(Id id,Cell to){
+        auto* u=unit(id);if(!u)return Result::NoSelection;
+        if(u->kind==UnitKind::Crew)return Result::Invalid;
+        const auto start=cell(*u);
+        if(same(start,to)||blocked(to))return Result::Blocked;
+        auto p=routeFor(*u,to);if(p.empty())return Result::Blocked;
+        idle(*u);u->order=Order::Patrol;u->goal=to;u->patrolOther=start;
+        setPath(*u,std::move(p));return Result::Ok;
+    }
+    Result moveGroup(const std::vector<Id>& ids,Cell to,bool engage=false,bool repeating=false){
         if(!inside(to))return Result::Blocked;
         std::vector<Cell> used;
         std::vector<Id> sorted;
@@ -297,7 +319,7 @@ struct Match {
             return da==db?a<b:da<db;
         });
         for(auto id:sorted){
-            auto* u=unit(id);if(!u||(engage&&u->kind==UnitKind::Crew))continue;
+            auto* u=unit(id);if(!u||((engage||repeating)&&u->kind==UnitKind::Crew))continue;
             bool assigned=false;
             for(int radius=0;radius<=6&&!assigned;++radius)
                 for(int dy=-radius;dy<=radius&&!assigned;++dy)
@@ -305,11 +327,12 @@ struct Match {
                         if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
                         Cell p{to.x+dx,to.y+dy};
                         if(!goalFree(*u,p)||std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
-                        if(move(id,p,engage)==Result::Ok){used.push_back(p);assigned=true;}
+                        if((repeating?patrol(id,p):move(id,p,engage))==Result::Ok){used.push_back(p);assigned=true;}
                     }
         }
         return used.empty()?Result::Blocked:Result::Ok;
     }
+    Result patrolGroup(const std::vector<Id>& ids,Cell to){return moveGroup(ids,to,true,true);}
     Result stop(Id id){auto* u=unit(id);if(!u)return Result::NoSelection;idle(*u);return Result::Ok;}
     Result deliver(Id id,int resume=-1){
         auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew||u->cargo<=0)return Result::Invalid;
@@ -401,17 +424,24 @@ struct Match {
         pay(owner,spec(kind).cost);if(best->queue.empty())best->trainRemaining=spec(kind).train;
         best->queue.push_back(kind);return Result::Ok;
     }
+    Stock researchCost(int owner,Research kind)const{
+        const auto& t=teams[owner];
+        if(kind==Research::None)return {};
+        if(kind==Research::Tier)return {30*t.tier,15*t.tier,10,45*t.tier};
+        const int level=kind==Research::Power?t.power:kind==Research::Armor?t.armor:t.logistics;
+        return {10+5*level,12+5*level,0,16+8*level};
+    }
+    static constexpr int researchDuration(Research kind){return kind==Research::None?0:kind==Research::Tier?240:180;}
     Result startResearch(int owner,Research kind){
         auto& t=teams[owner];if(kind==Research::None||t.research!=Research::None)return Result::Invalid;
-        Stock cost{};int duration=0;
-        if(kind==Research::Tier){if(t.tier>=3)return Result::Invalid;cost={30*t.tier,15*t.tier,10,45*t.tier};duration=240;}
+        if(kind==Research::Tier){if(t.tier>=3)return Result::Invalid;}
         else{
             int level=kind==Research::Power?t.power:kind==Research::Armor?t.armor:t.logistics;
             if(level>=t.tier)return Result::NeedsTier;
-            cost={10+5*level,12+5*level,0,16+8*level};duration=180;
         }
+        const auto cost=researchCost(owner,kind);
         if(!canPay(owner,cost))return Result::NoFunds;
-        pay(owner,cost);t.research=kind;t.researchRemaining=duration;return Result::Ok;
+        pay(owner,cost);t.research=kind;t.researchRemaining=researchDuration(kind);return Result::Ok;
     }
     void hit(Id id,int amount){
         if(auto* u=unit(id))u->hp=std::max(0,u->hp-std::max(1,amount-teams[u->owner].armor));
@@ -494,7 +524,7 @@ struct Match {
             if(target&&!u.cooldown){hit(target,spec(u.kind).damage+teams[u.owner].power*2);u.cooldown=spec(u.kind).interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
             return;
         }
-        if(u.order==Order::AttackMove){
+        if(u.order==Order::AttackMove||u.order==Order::Patrol){
             // Pause to engage targets within weapon range, then resume the route.
             const auto& info=spec(u.kind);
             float best=info.range;Id target=0;
@@ -510,6 +540,20 @@ struct Match {
             }
         }
         walk(u);
+        if(u.order==Order::Patrol){
+            if(!moving(u)){
+                // Keep the patrol if the destination becomes temporarily
+                // inaccessible. A new command or STOP explicitly cancels it.
+                if(distance(u.x,u.y,float(u.goal.x),float(u.goal.y))<.001f){
+                    std::swap(u.goal,u.patrolOther);u.retry=0;
+                }
+                if(!u.retry){
+                    if(!blocked(u.goal))setPath(u,routeFor(u,u.goal));
+                    u.retry=10;
+                }
+            }
+            return;
+        }
         if(u.order==Order::Move||u.order==Order::AttackMove){
             if(!moving(u)){
                 if(same(cell(u),u.goal)){idle(u);}

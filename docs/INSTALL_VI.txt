@@ -16,10 +16,16 @@ CÀI ĐẶT APK ARM64
    RELAXED (đánh muộn, tối đa 2 đơn vị đột kích), STANDARD (như trước),
    VETERAN (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).
    Mọi mức dùng cùng chi phí; độ khó được lưu và giữ khi chuyển nhiệm vụ.
-   Bản lưu cũ v1/v2 vẫn đọc được ở mức STANDARD.
+   Bản lưu cũ v1/v2 vẫn đọc được ở mức STANDARD; v3 giữ mức độ khó.
 7. ECONOMY > IDLE CREW để tìm công nhân rảnh. SQUADS > SET 1/2/3 lưu
    nhóm đang chọn; SELECT 1/2/3 chọn lại và đưa camera tới nhóm.
    Nhóm tạm thời được xóa khi bắt đầu hoặc tải lại trận.
+8. Chọn quân chiến đấu, ORDERS > PATROL, chạm điểm đến để tuần tra
+   qua lại và tự chiến đấu trong tầm đánh. STOP hủy tuần tra. Bản lưu
+   v4 giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
+   xây dựng, đào tạo và nghiên cứu. Chi phí thiếu có nền đỏ.
+9. MATCH > GUIDE mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
+   CLOSE đóng hướng dẫn và trở về trạng thái trận trước đó.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 

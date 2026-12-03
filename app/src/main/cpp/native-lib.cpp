@@ -64,7 +64,8 @@ rts::Match field;
 std::vector<rts::Id> selection;
 rts::ControlGroups squads;
 rts::Id selectedBuilding=0;bool rallyMode=false;
-bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,missionMenu=false;
+bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false;
+unsigned guidePage=0;
 rts::Mission pendingMission=rts::Mission::Outpost;
 rts::Difficulty pendingDifficulty=rts::Difficulty::Standard;
 bool fieldSounds=true,autoSaveEnabled=true;
@@ -156,12 +157,13 @@ void groupCommand(unsigned slot,bool assign){
     }else{
         auto group=squads.recall(field,0,slot);
         if(group.empty()){fieldStatus="SQUAD EMPTY";return;}
-        selection=std::move(group);selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=boxSelect=false;
+        selection=std::move(group);selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;
         focusSelection();fieldStatus="SQUAD "+std::to_string(slot+1)+" SELECTED";
     }
 }
 void commandAction(ui::Action action){
     pruneSelection();
+    if(action==ui::Action::Guide){guideOpen=true;guidePage=0;stopFieldAudio();return;}
     if(action==ui::Action::Missions){openMissionMenu();return;}
     if(action==ui::Action::Restart||action==ui::Action::Load){
         pendingMission=field.mission;pendingDifficulty=field.difficulty;confirmLoad=action==ui::Action::Load;restartPrompt=true;return;
@@ -184,12 +186,13 @@ void commandAction(ui::Action action){
     }
     if(action==ui::Action::IdleCrew){
         const auto id=rts::nextIdleCrew(field,0,selection.size()==1?selection.front():0);
-        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=boxSelect=false;focusSelection();fieldStatus="IDLE CREW SELECTED";}
+        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;focusSelection();fieldStatus="IDLE CREW SELECTED";}
         else fieldStatus="NO IDLE CREW";
         return;
     }
     if(action==ui::Action::Pause){fieldPaused=!fieldPaused;fieldStatus=fieldPaused?"PAUSED":"RESUMED";if(fieldPaused)stopFieldAudio();return;}
     if(action!=ui::Action::AttackMove)attackMoveMode=false;
+    if(action!=ui::Action::Patrol)patrolMode=false;
     if(action!=ui::Action::Rally)rallyMode=false;
     if(action==ui::Action::Rally){
         auto* b=field.building(selectedBuilding);
@@ -209,12 +212,20 @@ void commandAction(ui::Action action){
     if(auto kind=trainAction(action)){tell(field.queueUnit(0,*kind,selectedBuilding));return;}
     if(auto kind=researchAction(action)){tell(field.startResearch(0,*kind));return;}
     switch(action){
+        case ui::Action::Patrol:
         case ui::Action::AttackMove:
             if(!std::any_of(selection.begin(),selection.end(),[](auto id){auto* u=field.unit(id);return u&&u->kind!=rts::UnitKind::Crew;})){
-                fieldStatus="SELECT COMBAT UNITS";attackMoveMode=false;break;
+                fieldStatus="SELECT COMBAT UNITS";attackMoveMode=patrolMode=false;break;
             }
-            attackMoveMode=!attackMoveMode;boxSelect=false;
-            fieldStatus=attackMoveMode?"TAP A DESTINATION TO ENGAGE ENEMIES":"ATTACK MOVE OFF";break;
+            boxSelect=false;
+            if(action==ui::Action::Patrol){
+                patrolMode=!patrolMode;
+                fieldStatus=patrolMode?"TAP A PATROL ENDPOINT":"PATROL MODE OFF";
+            }else{
+                attackMoveMode=!attackMoveMode;
+                fieldStatus=attackMoveMode?"TAP A DESTINATION TO ENGAGE ENEMIES":"ATTACK MOVE OFF";
+            }
+            break;
         case ui::Action::AllCrew:case ui::Action::AllGuards:
             selection.clear();selectedBuilding=0;
             for(auto& u:field.units)if(u.owner==0&&u.hp>0&&((u.kind==rts::UnitKind::Crew)==(action==ui::Action::AllCrew)))selection.push_back(u.id);
@@ -240,6 +251,12 @@ void commandTile(int x,int y,rts::Id hitId=0){
         if(!seenAt(x,y,false)){fieldStatus="EXPLORE RALLY SITE FIRST";return;}
         auto result=field.setRally(0,selectedBuilding,to);tell(result);
         if(result==rts::Result::Ok)rallyMode=false;
+        return;
+    }
+    if(patrolMode){
+        if(selection.empty()){tell(rts::Result::NoSelection);return;}
+        const auto result=selection.size()==1?field.patrol(selection.front(),to):field.patrolGroup(selection,to);
+        tell(result);if(result==rts::Result::Ok){patrolMode=false;fieldStatus="PATROL ORDER ACCEPTED";}
         return;
     }
     if(attackMoveMode){
@@ -777,9 +794,9 @@ bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate,int faci
 
 // Small dependency-free bitmap font for the prototype HUD.
 void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
-    const char* alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /-:";
+    const char* alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /-:>.?";
     const unsigned glyphs[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf,
-    0x2bed,0x6bae,0x3923,0x6b6e,0x79e7,0x79e4,0x396b,0x5bed,0x7497,0x124e,0x5bad,0x4927,0x5fed,0x5fed,0x2b6a,0x6ba4,0x2b7b,0x6bad,0x39ce,0x7492,0x5b6f,0x5b6a,0x5bfd,0x5aad,0x5a92,0x72a7,0,0x12a4,0x01c0,0x0410};
+    0x2bed,0x6bae,0x3923,0x6b6e,0x79e7,0x79e4,0x396b,0x5bed,0x7497,0x124e,0x5bad,0x4927,0x5fed,0x5fed,0x2b6a,0x6ba4,0x2b7b,0x6bad,0x39ce,0x7492,0x5b6f,0x5b6a,0x5bfd,0x5aad,0x5a92,0x72a7,0,0x12a4,0x01c0,0x0410,0b100010001010100,0b000000000000010,0b111001010000010};
     for(char c:value){
         const char* p=std::strchr(alphabet,c);
         if(p){unsigned bits=glyphs[p-alphabet];for(int j=0;j<15;++j)if(bits&(1u<<(14-j)))fill(r,x+(j%3)*scale,y+(j/3)*scale,scale,scale,{240,225,190,255});}
@@ -1076,7 +1093,7 @@ void centerField(){
     zoom=1.25f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
-    field.reset(mission,difficulty);missionMenu=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=false;
+    field.reset(mission,difficulty);missionMenu=guideOpen=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
     centerField();updateVision();
@@ -1102,9 +1119,9 @@ bool saveField(bool automatic){
 bool loadField(bool automatic){
     rts::save::Snapshot s;
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
-    field=std::move(s.match);missionMenu=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
+    field=std::move(s.match);missionMenu=guideOpen=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
-    selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=false;fieldPaused=true;
+    selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
     fieldStatus="MATCH LOADED - PRESS RESUME";commandPage=ui::Page::Match;
     return true;
 }
@@ -1115,6 +1132,7 @@ bool commandActive(const ui::Command& c){
     }
     if(c.action==ui::Action::Box)return boxSelect;
     if(c.action==ui::Action::AttackMove)return attackMoveMode;
+    if(c.action==ui::Action::Patrol)return patrolMode;
     if(c.action==ui::Action::Sound)return fieldSounds;
     if(c.action==ui::Action::Rally)return rallyMode;
     if(c.action==ui::Action::Pause)return fieldPaused;
@@ -1132,7 +1150,71 @@ void drawUiButton(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool ac
 std::string actionCost(ui::Action action){
     if(auto kind=buildAction(action))return costLabel(rts::spec(*kind).cost);
     if(auto kind=trainAction(action))return costLabel(rts::spec(*kind).cost);
+    if(auto kind=researchAction(action)){
+        const auto& t=field.teams[0];
+        const bool capped=*kind==rts::Research::Tier?t.tier>=3:
+            (*kind==rts::Research::Power?t.power:*kind==rts::Research::Armor?t.armor:t.logistics)>=t.tier;
+        return capped?"MAX LEVEL":costLabel(field.researchCost(0,*kind));
+    }
     return {};
+}
+bool actionAffordable(ui::Action action){
+    if(auto kind=buildAction(action))return field.canPay(0,rts::spec(*kind).cost);
+    if(auto kind=trainAction(action))return field.canPay(0,rts::spec(*kind).cost);
+    if(auto kind=researchAction(action))return field.canPay(0,field.researchCost(0,*kind));
+    return true;
+}
+void contextBar(SDL_Renderer* r,int x,int y,int w,int done,int total,Color color){
+    fill(r,x,y,w,4,{14,26,35,255});
+    if(total>0)fill(r,x,y,w*std::clamp(done,0,total)/total,4,color);
+}
+void drawContextHud(SDL_Renderer* r){
+    const auto& t=field.teams[0];
+    fill(r,22,74,454,24,{31,50,62,255});
+    fill(r,482,74,456,24,{31,50,62,255});
+    std::string status;
+    int done=0,total=0;
+    if(const auto* b=field.building(selectedBuilding)){
+        const auto& info=rts::spec(b->kind);
+        status=std::string(info.name)+" HP "+std::to_string(b->hp);
+        if(!b->complete()){
+            status+=" BUILD "+std::to_string(100*b->work/std::max(1,info.work))+" PCT";
+            done=b->work;total=info.work;
+        }else if(!b->queue.empty()){
+            const auto& job=rts::spec(b->queue.front());
+            status+=" / "+std::string(job.name)+(b->trainRemaining>0?" "+std::to_string((b->trainRemaining+rts::hz-1)/rts::hz)+"S":" WAIT");
+            status+=" Q "+std::to_string(b->queue.size());
+            total=job.train;done=total-b->trainRemaining;
+        }else{
+            status+=b->hasRally?" RALLY SET":"";
+            done=b->hp;total=info.hp;
+        }
+    }else if(selection.size()==1){
+        if(const auto* u=field.unit(selection.front())){
+            status=std::string(rts::spec(u->kind).name)+" "+rts::orderName(u->order)+" HP "+std::to_string(u->hp);
+            if(u->cargo>0)status+=" CARGO "+std::to_string(u->cargo);
+            done=u->hp;total=rts::spec(u->kind).hp;
+        }
+    }else if(!selection.empty()){
+        unsigned patrolling=0;
+        for(auto id:selection)if(auto* u=field.unit(id)){
+            done+=u->hp;total+=rts::spec(u->kind).hp;patrolling+=u->order==rts::Order::Patrol;
+        }
+        status=std::to_string(selection.size())+" SELECTED / "+std::to_string(patrolling)+" PATROL";
+    }else{
+        const auto idle=std::count_if(field.units.begin(),field.units.end(),[](const auto& u){
+            return u.owner==0&&u.hp>0&&u.kind==rts::UnitKind::Crew&&u.order==rts::Order::Idle;
+        });
+        status=std::to_string(idle)+" IDLE CREW / SELECT A UNIT OR BUILDING";
+    }
+    hudText(r,30,77,status.substr(0,54),2);
+    contextBar(r,30,90,438,done,total,{111,190,165,255});
+    const char* names[]{"NONE","NEXT TIER","POWER","ARMOR","LOGISTICS"};
+    int duration=rts::Match::researchDuration(t.research);
+    if(duration){
+        hudText(r,490,77,std::string("RESEARCH ")+names[unsigned(t.research)]+" "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz)+"S",2);
+        contextBar(r,490,90,440,duration-t.researchRemaining,duration,{228,181,91,255});
+    }else hudText(r,490,77,"TECH / POWER "+std::to_string(t.power)+" ARMOR "+std::to_string(t.armor)+" LOG "+std::to_string(t.logistics),2);
 }
 void drawPrototypeHud(SDL_Renderer* r){
     const auto& t=field.teams[0];
@@ -1159,7 +1241,7 @@ void drawPrototypeHud(SDL_Renderer* r){
         if(price.empty())drawUiButton(r,rect,c.action==ui::Action::Pause&&fieldPaused?"RESUME":c.action==ui::Action::Sound?(fieldSounds?"SOUND ON":"SOUND OFF"):c.label,commandActive(c));
         else{
             drawUiButton(r,{rect.x,rect.y,rect.w,29},c.label,commandActive(c));
-            fill(r,rect.x,rect.y+29,rect.w,15,{31,50,62,255});
+            fill(r,rect.x,rect.y+29,rect.w,15,(price=="MAX LEVEL"||actionAffordable(c.action))?Color{31,50,62,255}:Color{110,57,48,255});
             hudText(r,rect.x+8,rect.y+31,price,2);
         }
     }
@@ -1171,15 +1253,7 @@ void drawPrototypeHud(SDL_Renderer* r){
     hudText(r,510,48,"SEL "+std::to_string(selection.size()),2);
     hudText(r,30,61,fieldStatus.substr(0,55),2);
     hudText(r,846,61,rts::difficultyName(field.difficulty),2);
-    if(selection.size()==1)if(auto* u=field.unit(selection.front())){
-        hudText(r,505,61,std::string(rts::spec(u->kind).name)+" HP "+std::to_string(u->hp)+
-            (u->cargo>0?" CARGO "+std::to_string(u->cargo):""),2);
-    }
-    if(const auto* b=field.building(selectedBuilding)){
-        hudText(r,505,61,std::string(rts::spec(b->kind).name)+" HP "+std::to_string(b->hp)+
-            " Q "+std::to_string(b->queue.size())+(b->hasRally?" RALLY":""),
-            2);
-    }
+    drawContextHud(r);
     std::string objective=rts::missionGoal(field.mission);
     if(field.mission==rts::Mission::SupplyCrossing)
         objective="DEPOTS "+std::to_string(field.completeDepots())+"/2  SUPPLY "+std::to_string(t.stock[3])+"/"+std::to_string(rts::supplyGoal);
@@ -1221,6 +1295,21 @@ void drawPrototypeHud(SDL_Renderer* r){
         hudText(r,204,355,pendingDifficulty==rts::Difficulty::Relaxed?"LATER RAIDS / AT MOST TWO ATTACKERS":
             pendingDifficulty==rts::Difficulty::Veteran?"EARLY RAIDS / ADVANCED AI":"STANDARD OPENING / NORMAL RAIDS",2);
         drawUiButton(r,ui::missionCancel,"CANCEL");
+    }
+    if(guideOpen){
+        const auto p=ui::guidePanel;
+        fill(r,p.x,p.y,p.w,p.h,{15,32,45,255});fill(r,p.x,p.y,p.w,4,{83,213,202,255});
+        const auto& page=ui::guidePages[guidePage];
+        hudText(r,154,117,page.title,3);
+        hudText(r,690,117,std::to_string(guidePage+1)+"/"+std::to_string(ui::guidePages.size()),3);
+        hudText(r,154,143,"TIME PAUSED WHILE GUIDE IS OPEN",2);
+        for(unsigned i=0;i<page.lines.size();++i){
+            fill(r,154,166+int(i)*30,4,12,{83,213,202,255});
+            hudText(r,170,167+int(i)*30,page.lines[i],2);
+        }
+        if(guidePage>0)drawUiButton(r,ui::guidePrev,"PREVIOUS");
+        if(guidePage+1<ui::guidePages.size())drawUiButton(r,ui::guideNext,"NEXT");
+        drawUiButton(r,ui::guideClose,"CLOSE");
     }
 }
 void diamond(SDL_Renderer* r,int x,int y,int half,int tall,Color c){
@@ -1266,11 +1355,17 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     }
     // Show the known part of each selected unit's path as a tactical overlay.
     for(auto id:selection)if(const auto* u=field.unit(id);u&&u->next<u->route.size()){
-        SDL_SetRenderDrawColor(renderer,134,196,176,255);
+        if(u->order==rts::Order::Patrol)SDL_SetRenderDrawColor(renderer,226,185,105,255);
+        else SDL_SetRenderDrawColor(renderer,134,196,176,255);
         auto from=screen(u->x,u->y);
         for(std::size_t j=u->next;j<u->route.size();++j){
             const auto c=u->route[j];if(!seenAt(c.x,c.y,false))break;
             auto to=screen(float(c.x),float(c.y));SDL_RenderDrawLine(renderer,from.x,from.y,to.x,to.y);from=to;
+        }
+    }
+    for(auto id:selection)if(const auto* u=field.unit(id);u&&u->order==rts::Order::Patrol){
+        for(auto c:{u->goal,u->patrolOther})if(seenAt(c.x,c.y,false)){
+            auto p=screen(float(c.x),float(c.y));diamond(renderer,p.x,p.y,7,3,{226,185,105,255});
         }
     }
     if(const auto* b=field.building(selectedBuilding);b&&b->hasRally&&seenAt(b->rally.x,b->rally.y,false)){
@@ -1417,6 +1512,12 @@ extern "C" int SDL_main(int, char**) {
     SDL_FingerID finger=0;
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
+        if(guideOpen){
+            auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
+            if(hit(ui::guideClose))guideOpen=false;
+            else if(hit(ui::guidePrev)||hit(ui::guideNext))guidePage=ui::guideNavigate(guidePage,x,y);
+            return;
+        }
         if(missionMenu){
             if(ui::missionCancel.contains(x,y))missionMenu=false;
             else if(const int level=ui::difficultyHit(x,y);level>=0)pendingDifficulty=static_cast<rts::Difficulty>(level);
@@ -1467,7 +1568,7 @@ extern "C" int SDL_main(int, char**) {
         }
         if(!ui::viewport.contains(x,y))return;
         const float z=world?zoom:1.f;
-        if(!placing&&!rallyMode&&!attackMoveMode){
+        if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode){
             const auto hit=fieldObjectHit(480+(x-480)/z,285+(y-285)/z);
             if(hit){selectedX=hit->cell.x;selectedY=hit->cell.y;++taps;commandTile(selectedX,selectedY,hit->id);return;}
         }
@@ -1479,7 +1580,7 @@ extern "C" int SDL_main(int, char**) {
     auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
     auto motion=[&](int x,int y){
         if(originalExplore&&pointerDown&&downY>=65){exploreX=std::clamp(exploreX+x-lastX,-int(previewMap.width)*20,int(previewMap.height)*20);exploreY=std::clamp(exploreY+y-lastY,-int(previewMap.width+previewMap.height)*10,200);lastX=x;lastY=y;return;}
-        if(mapBrowser||inventoryOpen||restartPrompt||missionMenu||field.result||!pointerDown||!ui::viewport.contains(downX,downY)||ui::minimap.contains(downX,downY))return;
+        if(mapBrowser||inventoryOpen||restartPrompt||missionMenu||guideOpen||field.result||!pointerDown||!ui::viewport.contains(downX,downY)||ui::minimap.contains(downX,downY))return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
         if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
@@ -1533,10 +1634,10 @@ extern "C" int SDL_main(int, char**) {
             else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
             pointerDown=dragging=false;return;
         }
-        if(pointerDown && !missionMenu && !restartPrompt && ui::mapButton.contains(downX,downY) && ui::mapButton.contains(x,y)){saveField(true);stopFieldAudio();mapBrowser=true;loadPreview();pointerDown=dragging=false;return;}
+        if(pointerDown && !missionMenu && !guideOpen && !restartPrompt && ui::mapButton.contains(downX,downY) && ui::mapButton.contains(x,y)){saveField(true);stopFieldAudio();mapBrowser=true;loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
-            if(dragging && boxSelect){
+            if(dragging && boxSelect&&!guideOpen&&!missionMenu&&!restartPrompt){
                 int l=std::min(downX,x),r=std::max(downX,x),t=std::min(downY,y),b=std::max(downY,y);
                 float z=world?zoom:1.f;selection.clear();selectedBuilding=0;rallyMode=false;
                 for(auto& u:field.units){
@@ -1557,7 +1658,7 @@ extern "C" int SDL_main(int, char**) {
                 touchActive=true;finger=event.tfinger.fingerId;
                 firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 begin(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
-            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && !mapBrowser && !originalExplore && !inventoryOpen && !restartPrompt && !missionMenu && event.tfinger.fingerId!=finger){
+            }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && !mapBrowser && !originalExplore && !inventoryOpen && !restartPrompt && !missionMenu && !guideOpen && event.tfinger.fingerId!=finger){
                 secondFinger=event.tfinger.fingerId;secondX=event.tfinger.x*kWidth;secondY=event.tfinger.y*kHeight;
                 pinchDistance=std::hypot(firstX-secondX,firstY-secondY);pinching=true;pointerDown=false;
             }else if(event.type==SDL_FINGERMOTION && pinching){
@@ -1588,7 +1689,13 @@ extern "C" int SDL_main(int, char**) {
                 saveField(true);
                 accumulator=0.f;pointerDown=dragging=touchActive=pinching=false;
             }else if(event.type==SDL_KEYDOWN){
-                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!field.result){
+                if(guideOpen){
+                    if(event.key.keysym.sym==SDLK_ESCAPE)guideOpen=false;
+                    else if(event.key.keysym.sym==SDLK_LEFT&&guidePage>0)--guidePage;
+                    else if(event.key.keysym.sym==SDLK_RIGHT&&guidePage+1<ui::guidePages.size())++guidePage;
+                    continue;
+                }
+                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result){
                     if(event.key.keysym.sym>=SDLK_1&&event.key.keysym.sym<=SDLK_3&&!event.key.repeat)
                         groupCommand(unsigned(event.key.keysym.sym-SDLK_1),(event.key.keysym.mod&KMOD_CTRL)!=0);
                     else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat)commandAction(ui::Action::Pause);
@@ -1626,7 +1733,7 @@ extern "C" int SDL_main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
-        if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!fieldPaused&&!restartPrompt&&!missionMenu&&!field.result){
+        if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!fieldPaused&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result){
             accumulator+=std::min(0.25f,(now-lastTick)/1000.0f);
             // Fixed steps; do not advance a match while browsing or suspended.
             while(accumulator>=rts::step&&!field.result){
@@ -1648,7 +1755,7 @@ extern "C" int SDL_main(int, char**) {
                 default:drawInventoryScreen(renderer);break;
             }
         }else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
-        if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore&&!missionMenu&&!restartPrompt){
+        if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore&&!missionMenu&&!guideOpen&&!restartPrompt){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);
             SDL_SetRenderDrawColor(renderer,245,220,139,255);SDL_RenderDrawRect(renderer,&rect);SDL_RenderSetClipRect(renderer,nullptr);

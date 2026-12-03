@@ -10,7 +10,7 @@ struct Rect {
         return px>=x && px<x+w && py>=y && py<y+h;
     }
 };
-inline constexpr Rect viewport{22,46,916,400};
+inline constexpr Rect viewport{22,99,916,347};
 inline constexpr Rect minimap{756,334,182,112};
 inline constexpr Rect mapButton{796,5,142,36};
 inline constexpr Rect commandPanel{0,450,960,90};
@@ -21,17 +21,59 @@ inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,
 constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
 constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
+// A non-destructive in-match help overlay; navigation uses the same
+// rectangles for drawing and touch dispatch.
+inline constexpr Rect guidePanel{130,100,700,314},guidePrev{154,365,146,36},
+    guideNext{310,365,146,36},guideClose{664,365,142,36};
+struct GuidePage {const char* title;std::array<const char*,6> lines;};
+inline constexpr std::array<GuidePage,5> guidePages{{
+    {"TOUCH AND CAMERA",{{"TAP A FRIENDLY UNIT OR BUILDING TO SELECT IT.",
+        "TAP LAND TO MOVE. DRAG TO PAN. PINCH TO ZOOM.",
+        "TAP THE MINIMAP TO JUMP TO THAT LOCATION.",
+        "ORDERS > BOX SELECT THEN DRAG A BOX AROUND YOUR UNITS.",
+        "SQUADS > SET STORES A GROUP. SELECT RECALLS IT.",
+        "MATCH > PAUSE FREEZES TIME WHILE YOU PLAN."}}},
+    {"ECONOMY",{{"SELECT CREW THEN TAP A RESOURCE TO GATHER IT.",
+        "CREW DELIVER CARGO TO THE CORE OR A DEPOT.",
+        "ECONOMY > IDLE CREW FINDS A FREE WORKER.",
+        "HABITATS ADD POPULATION SPACE. GARDENS PRODUCE SUPPLY.",
+        "SELECT CREW, CHOOSE A BUILDING, THEN TAP FREE LAND.",
+        "TAP A DAMAGED FRIENDLY BUILDING WITH CREW TO REPAIR."}}},
+    {"COMBAT",{{"SELECT COMBAT UNITS THEN TAP AN ENEMY TO ATTACK.",
+        "ATTACK MOVE ENGAGES ENEMIES ALONG A ONE-WAY ROUTE.",
+        "PATROL REPEATS BETWEEN THE START AND THE TAPPED TILE.",
+        "PATROL UNITS ENGAGE TARGETS IN RANGE THEN CONTINUE.",
+        "STOP CANCELS MOVEMENT OR PATROL. IDLE GUARDS DEFEND.",
+        "USE SQUADS FOR QUICK CONTROL OF SEPARATE GROUPS."}}},
+    {"TRAINING AND RESEARCH",{{"BUILD A YARD TO TRAIN GUARDS AND RANGERS.",
+        "NEXT TIER UNLOCKS THE MACHINE SHOP AND TOWERS.",
+        "TRAINING RESERVES RESOURCES AND POPULATION.",
+        "SELECT A PRODUCER TO VIEW ITS CURRENT JOB.",
+        "TRAIN > RALLY SETS THE DESTINATION FOR NEW UNITS.",
+        "RESEARCH COSTS AND PROGRESS APPEAR ON THE HUD."}}},
+    {"MISSIONS AND SAVES",{{"MATCH > MISSIONS LETS YOU CHOOSE MISSION AND DIFFICULTY.",
+        "RELAXED GIVES YOU MORE TIME BEFORE ENEMY RAIDS.",
+        "STANDARD IS THE NORMAL CHALLENGE. VETERAN STARTS EARLY.",
+        "MATCH > SAVE STORES A MANUAL SLOT. LOAD RESTORES IT.",
+        "AUTOSAVE RESTORES PAUSED WHEN YOU REOPEN THE APP.",
+        "MAP LIBRARY IS A SEPARATE READ-ONLY DATA VIEWER."}}}
+}};
+constexpr unsigned guideNavigate(unsigned page,int x,int y){
+    if(guidePrev.contains(x,y)&&page>0)return page-1;
+    if(guideNext.contains(x,y)&&page+1<guidePages.size())return page+1;
+    return page;
+}
 enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squads };
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide
 };
 inline constexpr std::array<const char*,7> pageNames{"ORDERS","ECONOMY","BUILD","TRAIN","RESEARCH","MATCH","SQUADS"};
 struct Command { const char* label; Action action; };
 inline constexpr Command orders[]{{"ALL GUARDS",Action::AllGuards},{"ALL CREW",Action::AllCrew},{"BOX SELECT",Action::Box},
-    {"STOP",Action::Stop},{"RETURN",Action::Return},{"ATTACK MOVE",Action::AttackMove}};
-inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound},{"MISSIONS",Action::Missions}};
+    {"STOP",Action::Stop},{"RETURN",Action::Return},{"ATTACK MOVE",Action::AttackMove},{"PATROL",Action::Patrol}};
+inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound},{"MISSIONS",Action::Missions},{"GUIDE",Action::Guide}};
 inline constexpr Command economy[]{{"CREW",Action::Crew},{"HABITAT",Action::Habitat},{"GARDEN",Action::Garden},{"DEPOT",Action::Depot},{"IDLE CREW",Action::IdleCrew}};
 inline constexpr Command build[]{{"YARD",Action::Yard},{"MACHINE SHOP",Action::MachineShop},{"TOWER",Action::Tower},{"BARRIER",Action::Barrier}};
 inline constexpr Command train[]{{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram},{"RALLY",Action::Rally},{"CANCEL LAST",Action::CancelQueue}};
