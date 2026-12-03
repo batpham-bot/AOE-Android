@@ -32,6 +32,17 @@ jobs:
           assert abis == {'arm64-v8a'}, abis
           PY
 
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
       - name: Prepare Android 11 virtual device with native bridge
         run: |
           set -euo pipefail
