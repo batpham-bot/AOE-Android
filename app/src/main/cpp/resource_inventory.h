@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <vector>
+#include "midi_inspector.h"
 
 namespace aoe::inventory {
 
@@ -33,6 +34,17 @@ bool inspectDrs(const Bytes& bytes, DrsInfo& out);
 bool inspectCampaign(const Bytes& bytes, CampaignInfo& out);
 bool inspectWave(const Bytes& bytes, WaveInfo& out);
 bool inspectMidi(const Bytes& bytes);
+struct MidiEntry {
+    std::filesystem::path path;
+    aoe::midi::Info info;
+};
+bool readMidiPreview(const MidiEntry& entry,Bytes& bytes);
+struct ScriptEntry {
+    std::filesystem::path path;
+    bool per=false;
+    std::size_t bytes=0,lines=0,nonblank=0,longestLine=0;
+};
+bool inspectScript(const Bytes& bytes,ScriptEntry& entry);
 bool readPreviewWav(const std::filesystem::path& path, Bytes& bytes);
 struct AudioEntry {
     std::filesystem::path path;
@@ -57,7 +69,10 @@ struct DatSummary {
     std::size_t sounds=0,graphicRefs=0,graphicLinked=0,waveRefs=0,waveLinked=0;
 };
 struct Inventory {
-    Count dat,datCatalog,drs,campaign,scenario,wav,midi,ai,per;
+    Count dat,datCatalog,drs,campaign,scenario,wav,midi,midiEvents,ai,per;
+    std::vector<MidiEntry> previewMidi;
+    std::vector<ScriptEntry> scripts;
+    bool scriptLimited=false,midiLimited=false;
     std::size_t auxiliaryDat=0,drsSlpHeaders=0,drsPcmWaves=0;
     std::vector<DatSummary> databases;
     std::size_t drsEntries=0,slpEntries=0,drsWaveEntries=0;

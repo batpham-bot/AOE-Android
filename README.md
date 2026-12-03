@@ -10,7 +10,7 @@ Native Android engineering prototype for a mobile implementation of Age of Empir
 - Android folder picker imports the user's own game archives into app-private storage.
 - The renderer attempts to display a sample SLP sprite after import.
 
-This is not yet a playable game. The current map is still a renderer/input prototype; full scenario gameplay, complete terrain and unit definitions, campaign progression, AI execution and music playback remain future work.
+This is not yet a playable game. The current map is still a renderer/input prototype; full scenario gameplay, complete terrain and unit definitions, campaign progression, AI execution and gameplay audio integration remain future work.
 
 When compatible scenario files are present, startup now opens the imported map
 library. The map library is a read-only diagnostic preview using decoded terrain
@@ -35,7 +35,7 @@ maps; mission objectives, triggers and progression are not implemented.
 Open **FILES** in the map library for a background scan of local imported data:
 - DAT: bounded raw-DEFLATE validation and classic version header for
   `empires.dat`; other DAT files are counted separately as auxiliary files
-  (their formats are not interpreted). The DAT CATALOG page parses sound and
+  (their formats are not interpreted). The CATALOG page parses sound and
   graphic metadata from each compatible database and counts unique resource
   IDs found in valid SLP headers or PCM WAV entries in local DRS archives.
   It looks in the same directory and, for a data2 database, its sibling data
@@ -51,17 +51,34 @@ Open **FILES** in the map library for a background scan of local imported data:
   most 8 MiB and 30 seconds); malformed chunks remain unsupported. Archived
   samples are reread and validated by record ID and byte range before playback,
   without exporting asset files.
-- MIDI: header/track container checks only; no synthesizer or event playback.
-- AI/PER: plausible text checks only, no script execution or interpretation.
+- MIDI: bounded standard MIDI file event checks (delta-times, channel data,
+  running status, meta/SysEx lengths, end-of-track), plus tempo-based duration
+  estimates for format 0/1 PPQN files. Open **MIDI** for PLAY, STOP and file
+  selection. Only validated compatible files under 2 MiB or exactly 2 MiB,
+  with a duration of up to 10 minutes, are submitted to Android MediaPlayer.
+  The file is reread before playback, played only on explicit request in
+  the foreground, and stopped when leaving the preview or losing audio focus.
+  Player errors and unsupported variants are reported, not silently ignored.
+  Android playback support depends on the actual device.
+- AI/PER: plausible text and line statistics only. The **SCRIPTS** page
+  lists each imported compatible file's kind, byte count, lines, nonblank
+  lines and longest line. No script execution or interpretation.
 
 These counts describe structural compatibility, not gameplay readiness.
 Unsupported variants and read errors are reported separately from decoded maps.
 The scan reads at most 10,000 directory entries and size-limits each file and
 inflated DAT/scenario. The reference index is capped at 64 databases and
-200,000 media/reference IDs each; the preview list is capped at 4,096 sounds.
+200,000 media/reference IDs each; the lists are capped at 4,096 WAVs,
+512 MIDI previews and 2,048 script metadata records. MIDI validation is
+bounded to 500,000 events, 4,096 tracks and 16,384 tempo records per file.
+See the [standard MIDI file description](https://midi.org/standard-midi-files)
+and [Android supported formats](https://developer.android.com/media/platform/supported-formats).
 The DAT prefix layout is checked against the pinned
 [genieutils serializers](https://github.com/Tapsa/genieutils/tree/6c4a05ab307dd8137b08618bb8cf00596455f9ef/src/dat).
 No game data is written to CI, logs or the APK by the inventory scanner.
+MIDI playback uses a temporary copy in app-private cache solely to provide
+an open file descriptor to the Android decoder and unlinks it immediately
+after initialization (or cleans it up on failure/stop).
 
 The ARM64 APK workflow runs synthetic host parser/layout regression tests
 before building. To run the native inventory tests locally:

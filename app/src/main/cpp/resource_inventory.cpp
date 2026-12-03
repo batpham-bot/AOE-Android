@@ -187,6 +187,11 @@ bool inspectMidi(const Bytes& b){
     return pos==b.size();
 }
 
+bool readMidiPreview(const MidiEntry& entry,Bytes& bytes){
+    aoe::midi::Info info;
+    return readBounded(entry.path,2*MiB,bytes)&&aoe::midi::inspect(bytes,info)&&info.previewable;
+}
+
 bool classicDat(const Bytes& b){
     if(b.empty()||b.size()>32*MiB)return false;
     z_stream stream{};
@@ -210,15 +215,34 @@ bool classicDat(const Bytes& b){
     return ok;
 }
 
-bool scriptText(const Bytes& b){
+bool inspectScript(const Bytes& b,ScriptEntry& entry){
     if(b.empty()||b.size()>MiB)return false;
-    bool content=false;
-    for(auto x:b){
+    ScriptEntry candidate;
+    candidate.path=entry.path;candidate.per=entry.per;candidate.bytes=b.size();
+    bool content=false,nonblank=false;
+    std::size_t lineLength=0;
+    auto finishLine=[&]{
+        ++candidate.lines;
+        if(nonblank)++candidate.nonblank;
+        candidate.longestLine=std::max(candidate.longestLine,lineLength);
+        nonblank=false;lineLength=0;
+    };
+    for(std::size_t i=0;i<b.size();++i){
+        const auto x=b[i];
         if(x==0||(x<32&&x!='\t'&&x!='\r'&&x!='\n'&&x!=0x1a))return false;
-        if(x>32&&x!=0x7f)content=true;
+        if(x=='\r'||x=='\n'){
+            if(x=='\r'&&i+1<b.size()&&b[i+1]=='\n')++i;
+            finishLine();
+        }else{
+            ++lineLength;
+            if(x>32&&x!=0x7f){content=true;nonblank=true;}
+        }
     }
-    return content;
+    if(lineLength)finishLine();
+    if(!content)return false;
+    entry=std::move(candidate);return true;
 }
+bool scriptText(const Bytes& b){ScriptEntry entry;return inspectScript(b,entry);}
 
 bool readScenario(const ScenarioEntry& entry, Bytes& bytes) {
     if(!entry.member)return readBounded(entry.path,32*MiB,bytes);
@@ -273,6 +297,7 @@ Inventory scan(const std::filesystem::path& root){
         else if(ext==".mp3"||ext==".ogg"){++result.otherAudio;continue;}
         else continue;
         ++count->seen;
+        if(count==&result.midi)++result.midiEvents.seen;
         if(count==&result.dat){
             if(lowerName(path)!="empires.dat"){++result.auxiliaryDat;continue;}
             ++result.datCatalog.seen;
@@ -335,8 +360,24 @@ Inventory scan(const std::filesystem::path& root){
         else if(count==&result.wav){
             WaveInfo w;valid=inspectWave(b,w);
             if(valid&&previewable(w,b.size()))addWav({path,0,0,0});
-        }else if(count==&result.midi)valid=inspectMidi(b);
-        else valid=scriptText(b);
+        }else if(count==&result.midi){
+            valid=inspectMidi(b);
+            aoe::midi::Info info;
+            if(valid&&aoe::midi::inspect(b,info)){
+                ++result.midiEvents.valid;
+                if(info.previewable){
+                    if(result.previewMidi.size()>=512)result.midiLimited=true;
+                    else result.previewMidi.push_back({path,info});
+                }
+            }
+        }else{
+            ScriptEntry entry;entry.path=path;entry.per=count==&result.per;
+            valid=inspectScript(b,entry);
+            if(valid){
+                if(result.scripts.size()>=2048)result.scriptLimited=true;
+                else result.scripts.push_back(std::move(entry));
+            }
+        }
         if(valid)++count->valid;
     }
     if(ec)result.incomplete=true;
@@ -356,6 +397,11 @@ Inventory scan(const std::filesystem::path& root){
         for(auto id:db.wav)if(std::any_of(layers.begin(),layers.end(),[&](auto p){return p->wav.count(id)!=0;}))++row.waveLinked;
         result.databases.push_back(std::move(row));
     }
+    std::sort(result.previewMidi.begin(),result.previewMidi.end(),[](auto& a,auto& b){return a.path<b.path;});
+    std::sort(result.scripts.begin(),result.scripts.end(),[](auto& a,auto& b){
+        if(a.per!=b.per)return !a.per;
+        return a.path<b.path;
+    });
     std::sort(result.databases.begin(),result.databases.end(),[](auto& a,auto& b){return a.path<b.path;});
     std::sort(result.previewWavs.begin(),result.previewWavs.end(),[](auto& a,auto& b){
         if(bool(a.size)!=bool(b.size))return !a.size;

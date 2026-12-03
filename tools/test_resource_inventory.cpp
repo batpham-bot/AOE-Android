@@ -64,7 +64,11 @@ Bytes decodedDat(){
     put32(b,85,42);put16(b,108,1);put16(b,110,1);
     return b;
 }
-Bytes midi(){return {'M','T','h','d',0,0,0,6,0,0,0,1,0,96,'M','T','r','k',0,0,0,4,0,0xff,0x2f,0};}
+Bytes midi(){
+    // Synthetic timing and channel-status fixture, not a supplied music file.
+    return {'M','T','h','d',0,0,0,6,0,0,0,1,0,96,'M','T','r','k',0,0,0,18,
+            0,0xff,0x51,3,0x07,0xa1,0x20,0,0x90,60,64,96,60,0,0,0xff,0x2f,0};
+}
 void write(const std::filesystem::path& p,const Bytes& b){
     std::ofstream f(p,std::ios::binary);f.write(reinterpret_cast<const char*>(b.data()),b.size());assert(f.good());
 }
@@ -96,8 +100,19 @@ int main(int argc,char** argv){
     bad=w;put16(bad,32,0);assert(!inspectWave(bad,wi));
     bad=w;bad.pop_back();assert(!inspectWave(bad,wi));
     auto m=midi();assert(inspectMidi(m));
+    aoe::midi::Info mi;
+    assert(aoe::midi::inspect(m,mi)&&mi.events==4&&mi.durationMs==500&&mi.previewable);
     bad=m;bad[11]=2;assert(!inspectMidi(bad));
     bad=m;bad.pop_back();assert(!inspectMidi(bad));
+    // A valid chunk table alone does not prove the event stream is readable.
+    bad=m;bad[31]=0x81;assert(inspectMidi(bad)&&!aoe::midi::inspect(bad,mi));
+    bad=m;bad[25]=4;assert(!aoe::midi::inspect(bad,mi)); // tempo length
+    bad=m;bad[38]=0x01;assert(!aoe::midi::inspect(bad,mi)); // missing end-of-track
+    bad=m;bad[22]=0x80;bad[23]=0x80;bad[24]=0x80;bad[25]=0x80;assert(!aoe::midi::inspect(bad,mi));
+    bad=m;bad[9]=2;assert(aoe::midi::inspect(bad,mi)&&!mi.previewable); // independent sequences
+    ScriptEntry script;
+    assert(inspectScript({'a',13,10,13,10,'b','c'},script)&&script.lines==3&&script.nonblank==2&&script.longestLine==2);
+    assert(!inspectScript({'a',0},script));
     auto decoded=decodedDat();aoe::catalog::Catalog catalog;
     assert(aoe::catalog::parse(decoded,catalog)&&catalog.sounds==1&&catalog.waveRefs.size()==1&&catalog.waveRefs[0]==71);
     assert(catalog.graphics.size()==1&&catalog.graphics[0].slp==42);
@@ -128,12 +143,16 @@ int main(int argc,char** argv){
         const auto& row=i.databases[j];assert(row.graphicRefs==1&&row.waveRefs==1);
         assert(row.graphicLinked==(j<2?1:0)&&row.waveLinked==(j<2?1:0));
     }
-    assert(i.dat.valid==3&&i.midi.valid==1&&i.ai.valid==1&&i.per.valid==0&&i.per.seen==1);
+    assert(i.dat.valid==3&&i.midi.valid==1&&i.midiEvents.valid==1&&i.previewMidi.size()==1);
+    assert(i.ai.valid==1&&i.per.valid==0&&i.per.seen==1&&i.scripts.size()==1);
+    assert(i.scripts[0].lines==1&&i.scripts[0].bytes==2&&!i.scripts[0].per);
     assert(!i.incomplete&&!i.mapsLimited&&!i.readErrors);
     for(const auto& entry:i.maps){Bytes raw;assert(readScenario(entry,raw)&&raw==s);}
     Bytes raw;assert(readPreviewWav(i.previewWavs[0],raw)&&raw==w);
     assert(readPreviewWav(i.previewWavs[1],raw)&&raw==w);
     auto badAudio=i.previewWavs[1];++badAudio.id;assert(!readPreviewWav(badAudio,raw));
+    assert(readMidiPreview(i.previewMidi[0],raw)&&raw==m);
+    write(root/"fixture.MID",{'R'});assert(!readMidiPreview(i.previewMidi[0],raw));
     auto changed=i.maps[2];changed.offset=0xffffffff;assert(!readScenario(changed,raw));
     write(root/"fixture.WAV",{'R'});assert(!readPreviewWav(i.previewWavs[0],raw));
     write(root/"data"/"media.DRS",{'R'});assert(!readPreviewWav(i.previewWavs[1],raw));

@@ -37,6 +37,8 @@ public final class MainActivity extends SDLActivity {
     private static final java.util.concurrent.atomic.AtomicBoolean importing = new java.util.concurrent.atomic.AtomicBoolean();
 
     private static native void nativeGameDataImported(String path);
+    private static native void nativeMidiPreviewState(long token, int state);
+    private LocalMidiPreview midiPreview;
     private Button dataButton;
     private boolean startupReady;
     private Uri pendingSharedZip;
@@ -49,11 +51,46 @@ public final class MainActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        midiPreview=new LocalMidiPreview(this,MainActivity::nativeMidiPreviewState);
         pendingSharedZip = sharedZipUri(getIntent());
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             startupReady = true;
             initializeGameData();
         }, 1200);
+    }
+
+    // Called by the SDL thread through JNI; playback remains on the UI thread.
+    public void previewMidi(byte[] bytes,long token) {
+        runOnUiThread(() -> {
+            if(midiPreview!=null) midiPreview.play(bytes,token);
+            else nativeMidiPreviewState(token,LocalMidiPreview.FAILED);
+        });
+    }
+    public void stopMidiPreview(long token) {
+        runOnUiThread(() -> {
+            if(midiPreview!=null) midiPreview.stop(token);
+        });
+    }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if(midiPreview!=null) midiPreview.setForeground(true);
+    }
+    @Override
+    protected void onPause() {
+        if(midiPreview!=null) midiPreview.setForeground(false);
+        super.onPause();
+    }
+    @Override
+    protected void onStop() {
+        if(midiPreview!=null) midiPreview.setForeground(false);
+        super.onStop();
+    }
+    @Override
+    protected void onDestroy() {
+        if(midiPreview!=null) midiPreview.setForeground(false);
+        midiPreview=null;
+        super.onDestroy();
     }
 
     @Override

@@ -566,7 +566,9 @@ bool findLayeredResource(const std::vector<ArchiveLayer>& layers, const char* ex
 
 namespace inventory = aoe::inventory;
 std::vector<inventory::ScenarioEntry> originalScenarios;
-bool mapBrowser=false, originalExplore=false, inventoryOpen=false, catalogOpen=false;
+bool mapBrowser=false, originalExplore=false, inventoryOpen=false;
+enum class InventoryPage { Files, Catalog, Midi, Scripts };
+InventoryPage inventoryPage=InventoryPage::Files;
 int exploreX=0,exploreY=0;
 size_t mapIndex=0;
 aoe::scenario::Map previewMap;
@@ -576,11 +578,67 @@ inventory::Inventory dataInventory;
 std::future<inventory::Inventory> inventoryJob;
 std::string pendingInventoryRoot;
 bool inventoryReady=false,inventoryScanning=false,inventoryFailed=false;
-std::size_t wavIndex=0,dbIndex=0;
+std::size_t wavIndex=0,dbIndex=0,midiIndex=0,scriptIndex=0;
 SDL_AudioDeviceID previewAudio=0;
 const char* audioStatus="STOPPED";
 
+// Java posts status from the UI thread, so late callbacks from old requests
+// cannot change the status of the currently selected file.
+std::mutex midiMutex;
+std::int64_t midiToken=0;
+int midiState=0;
+bool midiRequested=false;
+std::int64_t newMidiCommand(int state){
+    std::lock_guard<std::mutex> lock(midiMutex);midiState=state;return ++midiToken;
+}
+void updateMidiState(std::int64_t token,int state){
+    std::lock_guard<std::mutex> lock(midiMutex);
+    if(token==midiToken&&state>=0&&state<=4)midiState=state;
+}
+const char* midiStatus(){
+    std::lock_guard<std::mutex> lock(midiMutex);
+    constexpr const char* labels[]{"STOPPED","PREPARING","PLAYING","FINISHED","PLAY FAILED"};
+    return labels[midiState];
+}
+bool callMidiJava(std::int64_t token,const inventory::Bytes* bytes){
+#ifdef __ANDROID__
+    auto* env=static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if(!env)return false;
+    auto activity=static_cast<jobject>(SDL_AndroidGetActivity());
+    if(!activity)return false;
+    const auto klass=env->GetObjectClass(activity);
+    bool ok=klass&&!env->ExceptionCheck();
+    jbyteArray data=nullptr;
+    if(ok){
+        const auto method=env->GetMethodID(klass,bytes?"previewMidi":"stopMidiPreview",bytes?"([BJ)V":"(J)V");
+        ok=method&&!env->ExceptionCheck();
+        if(ok&&bytes){
+            data=env->NewByteArray(static_cast<jsize>(bytes->size()));
+            ok=data&&!env->ExceptionCheck();
+            if(ok){
+                env->SetByteArrayRegion(data,0,static_cast<jsize>(bytes->size()),
+                                       reinterpret_cast<const jbyte*>(bytes->data()));
+                ok=!env->ExceptionCheck();
+                if(ok)env->CallVoidMethod(activity,method,data,static_cast<jlong>(token));
+            }
+        }else if(ok)env->CallVoidMethod(activity,method,static_cast<jlong>(token));
+    }
+    if(env->ExceptionCheck()){env->ExceptionClear();ok=false;}
+    if(data)env->DeleteLocalRef(data);
+    if(klass)env->DeleteLocalRef(klass);
+    env->DeleteLocalRef(activity);
+    return ok;
+#else
+    (void)token;(void)bytes;return false;
+#endif
+}
+void stopMidiPreview(){
+    const auto token=newMidiCommand(0);
+    if(midiRequested){midiRequested=false;callMidiJava(token,nullptr);}
+}
+
 void stopPreviewAudio(){
+    stopMidiPreview();
     if(previewAudio){SDL_CloseAudioDevice(previewAudio);previewAudio=0;}
     audioStatus="STOPPED";
 }
@@ -607,6 +665,17 @@ void playPreviewAudio(){
     SDL_PauseAudioDevice(previewAudio,0);
     audioStatus="PLAYING";
 }
+void playMidiPreview(){
+    stopPreviewAudio();
+    if(!inventoryReady||midiIndex>=dataInventory.previewMidi.size())return;
+    inventory::Bytes bytes;
+    if(!inventory::readMidiPreview(dataInventory.previewMidi[midiIndex],bytes)){
+        newMidiCommand(4);return;
+    }
+    const auto token=newMidiCommand(1);
+    midiRequested=true;
+    if(!callMidiJava(token,&bytes)){midiRequested=false;updateMidiState(token,4);}
+}
 void loadPreview(){
     previewMap={};previewTextureDirty=true;
     if(mapIndex>=originalScenarios.size())return;
@@ -615,7 +684,7 @@ void loadPreview(){
 }
 // Worker returns a complete snapshot; only the SDL thread changes UI or audio.
 void requestInventoryScan(const std::string& root){
-    stopPreviewAudio();wavIndex=0;dbIndex=0;catalogOpen=false;
+    stopPreviewAudio();wavIndex=dbIndex=midiIndex=scriptIndex=0;inventoryPage=InventoryPage::Files;
     pendingInventoryRoot=root;inventoryReady=false;inventoryFailed=false;inventoryScanning=true;
     originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
     dataInventory={};originalExplore=false;mapBrowser=true;
@@ -874,7 +943,7 @@ void refreshPreviewTexture(SDL_Renderer* r) {
 }
 constexpr ui::Rect inventoryButton{710,66,220,38};
 constexpr ui::Rect inventoryBack{780,7,166,38};
-constexpr ui::Rect catalogButton{560,7,200,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
+constexpr ui::Rect catalogButton{345,7,142,38},midiButton{497,7,130,38},scriptButton{637,7,133,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
 // Jump directly between the two groups, without changing scenario data.
 constexpr ui::Rect standaloneJump{22,390,220,38},campaignJump{22,434,220,38};
 constexpr ui::Rect wavPrev{24,466,190,50},wavPlay{230,466,190,50},
@@ -909,11 +978,55 @@ void drawCatalogScreen(SDL_Renderer* r){
     inventoryButtonDraw(r,wavPrev,"PREVIOUS",dbIndex>0);
     inventoryButtonDraw(r,wavNext,"NEXT",dbIndex+1<dataInventory.databases.size());
 }
+void drawMidiScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    hudText(r,24,20,"LOCAL MIDI PREVIEW",3);
+    inventoryButtonDraw(r,inventoryBack,"BACK");
+    const auto& entries=dataInventory.previewMidi;
+    hudText(r,24,82,"EVENT STREAMS "+std::to_string(dataInventory.midiEvents.valid)+"/"+std::to_string(dataInventory.midiEvents.seen));
+    if(entries.empty()){hudText(r,24,130,"NO SUPPORTED MIDI PREVIEWS",3);return;}
+    const auto& e=entries[midiIndex];
+    hudText(r,24,122,hudFilename(e.path,90),2);
+    hudText(r,24,165,"FORMAT "+std::to_string(e.info.format)+" - TRACKS "+std::to_string(e.info.tracks),3);
+    hudText(r,24,211,"EVENTS "+std::to_string(e.info.events),3);
+    hudText(r,24,257,"DURATION MS "+std::to_string(e.info.durationMs),3);
+    hudText(r,24,306,"ANDROID PLAYBACK - LOCAL FILE - NO AUTOPLAY");
+    hudText(r,24,362,midiStatus(),3);
+    hudText(r,444,362,std::to_string(midiIndex+1)+"/"+std::to_string(entries.size()),3);
+    inventoryButtonDraw(r,wavPrev,"PREVIOUS",midiIndex>0);
+    inventoryButtonDraw(r,wavPlay,"PLAY");
+    inventoryButtonDraw(r,wavStop,"STOP");
+    inventoryButtonDraw(r,wavNext,"NEXT",midiIndex+1<entries.size());
+}
+void drawScriptScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    hudText(r,24,20,"SCRIPT FILE INSPECTOR",3);
+    inventoryButtonDraw(r,inventoryBack,"BACK");
+    const auto& entries=dataInventory.scripts;
+    hudText(r,24,82,"AI TEXT "+std::to_string(dataInventory.ai.valid)+"/"+std::to_string(dataInventory.ai.seen)+
+            " - PER TEXT "+std::to_string(dataInventory.per.valid)+"/"+std::to_string(dataInventory.per.seen));
+    if(entries.empty()){hudText(r,24,130,"NO VALID TEXT FILES",3);return;}
+    const auto& e=entries[scriptIndex];
+    hudText(r,24,122,hudFilename(e.path,90),2);
+    hudText(r,24,165,std::string(e.per?"PER":"AI")+" - BYTES "+std::to_string(e.bytes),3);
+    hudText(r,24,211,"LINES "+std::to_string(e.lines)+" - NONBLANK "+std::to_string(e.nonblank),3);
+    hudText(r,24,257,"LONGEST LINE "+std::to_string(e.longestLine)+" BYTES",3);
+    hudText(r,24,306,"TEXT METADATA ONLY - NO SCRIPT EXECUTION");
+    hudText(r,24,362,std::to_string(scriptIndex+1)+"/"+std::to_string(entries.size()),3);
+    inventoryButtonDraw(r,localWavsButton,"AI",!entries.front().per);
+    inventoryButtonDraw(r,archiveWavsButton,"PER",entries.back().per);
+    inventoryButtonDraw(r,wavPrev,"PREVIOUS",scriptIndex>0);
+    inventoryButtonDraw(r,wavNext,"NEXT",scriptIndex+1<entries.size());
+}
 void drawInventoryScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
     hudText(r,24,20,"IMPORTED FILE CHECKS",3);
-    inventoryButtonDraw(r,catalogButton,"DAT CATALOG",inventoryReady);
+    inventoryButtonDraw(r,catalogButton,"CATALOG",inventoryReady);
+    inventoryButtonDraw(r,midiButton,"MIDI",inventoryReady);
+    inventoryButtonDraw(r,scriptButton,"SCRIPTS",inventoryReady);
     inventoryButtonDraw(r,inventoryBack,"BACK");
     if(!inventoryReady){
         hudText(r,24,95,inventoryScanning?"SCANNING LOCAL FILES":inventoryFailed?"SCAN FAILED":"NO IMPORT DATA",3);return;
@@ -928,7 +1041,7 @@ void drawInventoryScreen(SDL_Renderer* r){
     counts(24,153,"SCN HEADERS",d.scenario);
     counts(24,179,"CPN CPX TABLES",d.campaign);
     counts(24,205,"PCM WAV",d.wav);
-    counts(24,231,"MIDI CONTAINER",d.midi);
+    counts(24,231,"MIDI EVENTS",d.midiEvents);
     counts(24,257,"AI TEXT",d.ai);
     counts(24,283,"PER TEXT",d.per);
     hudText(r,444,101,"DRS ENTRIES "+std::to_string(d.drsEntries));
@@ -940,7 +1053,7 @@ void drawInventoryScreen(SDL_Renderer* r){
     hudText(r,444,257,"MAPS WITH OBJECTS "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
     hudText(r,444,283,"READ ERRORS "+std::to_string(d.readErrors));
     hudText(r,24,310,"OTHER DAT "+std::to_string(d.auxiliaryDat)+" - CATALOG "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen));
-    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited?"SCAN LIMITED - COUNTS PARTIAL":"READ ONLY - MIDI NO PLAYER - AI NOT EXECUTED");
+    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited||d.midiLimited||d.scriptLimited?"SCAN LIMITED - COUNTS PARTIAL":"READ ONLY - AI NOT EXECUTED");
     hudText(r,24,382,"WAV PREVIEW",3);
     inventoryButtonDraw(r,localWavsButton,"FILES "+std::to_string(d.standaloneWavs),d.standaloneWavs>0);
     inventoryButtonDraw(r,archiveWavsButton,"DRS "+std::to_string(d.archiveWavs),d.archiveWavs>0);
@@ -1353,12 +1466,29 @@ extern "C" int SDL_main(int, char**) {
     auto release=[&](int x,int y){
         if(pointerDown && inventoryOpen){
             auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
-            if(catalogOpen){
-                if(hit(inventoryBack))catalogOpen=false;
-                else if(hit(wavPrev)&&dbIndex>0)--dbIndex;
-                else if(hit(wavNext)&&dbIndex+1<dataInventory.databases.size())++dbIndex;
+            if(inventoryPage!=InventoryPage::Files){
+                if(hit(inventoryBack)){stopPreviewAudio();inventoryPage=InventoryPage::Files;}
+                else if(inventoryPage==InventoryPage::Catalog){
+                    if(hit(wavPrev)&&dbIndex>0)--dbIndex;
+                    else if(hit(wavNext)&&dbIndex+1<dataInventory.databases.size())++dbIndex;
+                }else if(inventoryPage==InventoryPage::Midi){
+                    if(hit(wavPlay))playMidiPreview();
+                    else if(hit(wavStop))stopPreviewAudio();
+                    else if(hit(wavPrev)&&midiIndex>0){stopPreviewAudio();--midiIndex;}
+                    else if(hit(wavNext)&&midiIndex+1<dataInventory.previewMidi.size()){stopPreviewAudio();++midiIndex;}
+                }else if(inventoryPage==InventoryPage::Scripts&&!dataInventory.scripts.empty()){
+                    if(hit(wavPrev)&&scriptIndex>0)--scriptIndex;
+                    else if(hit(wavNext)&&scriptIndex+1<dataInventory.scripts.size())++scriptIndex;
+                    else if(hit(localWavsButton)&&!dataInventory.scripts.front().per)scriptIndex=0;
+                    else if(hit(archiveWavsButton)&&dataInventory.scripts.back().per){
+                        const auto& entries=dataInventory.scripts;
+                        scriptIndex=std::find_if(entries.begin(),entries.end(),[](const auto& e){return e.per;})-entries.begin();
+                    }
+                }
             }else if(hit(inventoryBack)){stopPreviewAudio();inventoryOpen=false;}
-            else if(hit(catalogButton)&&inventoryReady){stopPreviewAudio();catalogOpen=true;dbIndex=0;}
+            else if(hit(catalogButton)&&inventoryReady){stopPreviewAudio();inventoryPage=InventoryPage::Catalog;dbIndex=0;}
+            else if(hit(midiButton)&&inventoryReady){stopPreviewAudio();inventoryPage=InventoryPage::Midi;midiIndex=0;}
+            else if(hit(scriptButton)&&inventoryReady){stopPreviewAudio();inventoryPage=InventoryPage::Scripts;scriptIndex=0;}
             else if(inventoryReady&&!dataInventory.previewWavs.empty()){
                 if(hit(localWavsButton)&&dataInventory.standaloneWavs){stopPreviewAudio();wavIndex=0;}
                 else if(hit(archiveWavsButton)&&dataInventory.archiveWavs){stopPreviewAudio();wavIndex=dataInventory.standaloneWavs;}
@@ -1509,7 +1639,14 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        if(inventoryOpen){if(catalogOpen)drawCatalogScreen(renderer);else drawInventoryScreen(renderer);}else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
+        if(inventoryOpen){
+            switch(inventoryPage){
+                case InventoryPage::Catalog:drawCatalogScreen(renderer);break;
+                case InventoryPage::Midi:drawMidiScreen(renderer);break;
+                case InventoryPage::Scripts:drawScriptScreen(renderer);break;
+                default:drawInventoryScreen(renderer);break;
+            }
+        }else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
         if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);
@@ -1547,3 +1684,11 @@ Java_com_batpham_aoe_MainActivity_nativeGameDataImported(
     }
     env->ReleaseStringUTFChars(path, chars);
 }
+
+#ifdef __ANDROID__
+// Java media callbacks may arrive on the UI thread after a stop or reimport.
+extern "C" JNIEXPORT void JNICALL
+Java_com_batpham_aoe_MainActivity_nativeMidiPreviewState(JNIEnv*,jclass,jlong token,jint state){
+    updateMidiState(static_cast<std::int64_t>(token),static_cast<int>(state));
+}
+#endif
