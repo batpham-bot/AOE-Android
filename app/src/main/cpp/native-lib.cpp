@@ -349,12 +349,12 @@ std::optional<FieldHit> fieldObjectHit(float px,float py){
     for(std::size_t i=0;i<field.nodes.size();++i){
         const auto& n=field.nodes[i];
         if(field.available(int(i))&&!n.garden&&seenAt(n.cell.x,n.cell.y,true))
-            consider(n.cell.x,n.cell.y,15,rts::visual::nodeHeight(n.kind),0,0);
+            consider(n.cell.x,n.cell.y,rts::visual::nodeHalf(n.kind),rts::visual::nodeHeight(n.kind),0,0);
     }
     for(auto& b:field.buildings)if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))
-        consider(b.cell.x,b.cell.y,18,b.complete()?rts::visual::buildingHeight(b.kind):25,b.id,1);
+        consider(b.cell.x,b.cell.y,rts::visual::buildingHalf(b.kind),b.complete()?rts::visual::buildingHeight(b.kind):32,b.id,1);
     for(auto& u:field.units)if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))
-        consider(u.x,u.y,u.kind==rts::UnitKind::Ram?13:10,rts::visual::unitHeight(u.kind),u.id,2);
+        consider(u.x,u.y,rts::visual::unitHalf(u.kind),rts::visual::unitHeight(u.kind),u.id,2);
     if(best.depth>=0)return best;
     return {};
 }
@@ -1131,7 +1131,7 @@ void centerField(){
     const aoe::Cell base{4,7};
     cameraX=-(base.x-base.y-8)*20;
     cameraY=ui::viewport.y+ui::viewport.h/2-85-(base.x+base.y)*10;
-    zoom=1.25f;clampCamera();
+    zoom=1.4f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
     field.reset(mission,difficulty);missionMenu=guideOpen=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
@@ -1373,11 +1373,22 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     if(offscreen){SDL_SetRenderDrawColor(renderer,11,19,27,255);SDL_RenderClear(renderer);}
     SDL_RenderSetClipRect(renderer,offscreen?nullptr:&viewport);
     auto screen=[](float x,float y){return fieldScreen(x,y);};
-    static rts::visual::Mesh terrain;terrain.vertices.clear();terrain.vertices.reserve(kColumns*kRows*36);
-    for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
-        auto p=screen(float(x),float(y));
-        if(p.x<-64||p.x>kWidth+64||p.y<-64||p.y>kHeight+64)continue;
-        rts::visual::tile(terrain,field.mission,x,y,p.x,p.y,seenAt(x,y,false),seenAt(x,y,true));
+    // Static texture details are cached until visible cells, camera or map
+    // change. Playback never generates a new map or touches imported art.
+    static rts::visual::Mesh terrain;
+    static std::vector<std::uint8_t> cachedExplored,cachedVisible;
+    static auto cachedMission=field.mission;
+    static int cachedX=0,cachedY=0;
+    if(terrain.vertices.empty()||cachedMission!=field.mission||cachedX!=cameraX||cachedY!=cameraY||
+       cachedExplored!=explored||cachedVisible!=visible){
+        cachedMission=field.mission;cachedX=cameraX;cachedY=cameraY;
+        cachedExplored=explored;cachedVisible=visible;
+        terrain.vertices.clear();terrain.vertices.reserve(kColumns*kRows*72);
+        for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
+            auto p=screen(float(x),float(y));
+            if(p.x<-64||p.x>kWidth+64||p.y<-64||p.y>kHeight+64)continue;
+            rts::visual::tile(terrain,field.mission,x,y,p.x,p.y,seenAt(x,y,false),seenAt(x,y,true));
+        }
     }
     if(!terrain.draw(renderer)){
         // Compatibility fallback if the current renderer rejects geometry.
@@ -1428,19 +1439,19 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     std::stable_sort(items.begin(),items.end(),[](auto& a,auto& b){return a.depth==b.depth?a.kind<b.kind:a.depth<b.depth;});
     const Color resources[]={{107,188,132,255},{230,183,81,255},{155,183,204,255},{225,125,111,255}};
     const Color teams[]={{83,213,202,255},{245,145,79,255}};
-    rts::visual::Mesh art;art.vertices.reserve(240);
+    rts::visual::Mesh art;art.vertices.reserve(1024);
     for(auto item:items){
         art.vertices.clear();
         if(item.kind==0){
             auto& n=field.nodes[item.n];auto p=screen(float(n.cell.x),float(n.cell.y));
-            rts::visual::node(art,n.kind,p.x,p.y,sdlColor(resources[n.kind]));
+            rts::visual::node(art,n.kind,p.x,p.y,sdlColor(resources[n.kind]),n.remaining);
             if(!art.draw(renderer))diamond(renderer,p.x,p.y-10,10,9,resources[n.kind]);
             if(n.cell.x==selectedX&&n.cell.y==selectedY)hpBar(renderer,p.x,p.y-rts::visual::nodeHeight(n.kind)-6,n.remaining,260,24,resources[n.kind]);
         }else if(item.kind==1){
             auto& b=field.buildings[item.n];auto p=screen(float(b.cell.x),float(b.cell.y));
             const auto& spec=rts::spec(b.kind);Color accent=teams[b.owner];
-            const bool selected=selectedBuilding==b.id;const int h=b.complete()?rts::visual::buildingHeight(b.kind):25;
-            rts::visual::building(art,b,p.x,p.y,sdlColor(accent),selected);
+            const bool selected=selectedBuilding==b.id;const int h=b.complete()?rts::visual::buildingHeight(b.kind):32;
+            rts::visual::building(art,b,p.x,p.y,sdlColor(accent),selected,field.elapsed);
             if(!art.draw(renderer)){fill(renderer,p.x-13,p.y-h,26,h,{52,75,88,255});fill(renderer,p.x-13,p.y-h,26,4,accent);}
             if(selected||b.hp<spec.hp)hpBar(renderer,p.x,p.y-h-7,b.hp,spec.hp,30,accent);
             if(!b.complete())hpBar(renderer,p.x,p.y+6,b.work,std::max(1,spec.work),30,{232,196,96,255});
@@ -1448,7 +1459,19 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         }else{
             auto& u=field.units[item.n];auto p=screen(u.x,u.y);
             auto c=teams[u.owner];const auto& spec=rts::spec(u.kind);
-            rts::visual::unit(art,u,p.x,p.y,sdlColor(c),selected(u.id),field.elapsed);
+            int facing=0;float tx=0,ty=0;
+            if(u.flash&&field.targetPosition(u.visualTarget,tx,ty))facing=(tx-u.x)-(ty-u.y)<0?-1:1;
+            bool working=false;
+            if(u.order==rts::Order::Gather&&field.available(u.node)){
+                const auto& n=field.nodes[u.node];working=field.near(u,n.cell);
+                if(working)facing=(n.cell.x-u.x)-(n.cell.y-u.y)<0?-1:1;
+            }else if(u.order==rts::Order::Build||u.order==rts::Order::Repair){
+                if(const auto* b=field.building(u.target);b&&field.near(u,b->cell)){
+                    working=u.order==rts::Order::Build?!b->complete():b->hp<rts::spec(b->kind).hp&&field.teams[u.owner].stock[0]>0;
+                    if(working)facing=(b->cell.x-u.x)-(b->cell.y-u.y)<0?-1:1;
+                }
+            }
+            rts::visual::unit(art,u,p.x,p.y,sdlColor(c),selected(u.id),field.elapsed,facing,working);
             if(!art.draw(renderer))diamond(renderer,p.x,p.y-10,9,10,c);
             if(selected(u.id)||u.hp<spec.hp)hpBar(renderer,p.x,p.y-rts::visual::unitHeight(u.kind)-5,u.hp,spec.hp,20,c);
             if(u.cargo>0&&u.cargoKind>=0)fill(renderer,p.x+8,p.y-13,5,5,resources[u.cargoKind]);
@@ -1462,13 +1485,17 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         float tx=0,ty=0;
         if(!field.targetPosition(target,tx,ty)||!seenAt(tx,ty,true))return;
         auto from=screen(x,y),to=screen(tx,ty);to.y-=10;
-        feedback.line(from.x,from.y-height,to.x,to.y,1+intensity*.25f,sdlColor(accent));
-        feedback.line(to.x-4,to.y-3,to.x+4,to.y+3,1.5f,{255,233,159,255});
-        feedback.line(to.x+4,to.y-3,to.x-4,to.y+3,1.5f,{255,233,159,255});
+        // A short flash and sparks at the verified hit position. Ranged
+        // attacks also show a brief streak, never a simulated projectile.
+        if(height>20||rts::distance(x,y,tx,ty)>2.f){
+            const auto warm=rts::visual::mix(sdlColor(accent),{255,236,161,255},.55f);
+            feedback.line(from.x,from.y-height,to.x,to.y,1+intensity*.15f,warm);
+        }
+        rts::visual::impact(feedback,to.x,to.y,unsigned(intensity),sdlColor(accent));
     };
-    for(auto& u:field.units)if(u.flash>0)trace(u.x,u.y,13,u.visualTarget,u.flash,teams[u.owner]);
+    for(auto& u:field.units)if(u.flash>0)trace(u.x,u.y,20,u.visualTarget,u.flash,teams[u.owner]);
     for(auto& b:field.buildings)if(b.kind==rts::BuildingKind::Tower&&b.cooldown>=20)
-        trace(b.cell.x,b.cell.y,39,b.visualTarget,b.cooldown-19,teams[b.owner]);
+        trace(b.cell.x,b.cell.y,48,b.visualTarget,b.cooldown-19,teams[b.owner]);
     feedback.draw(renderer);
     SDL_RenderSetClipRect(renderer,nullptr);
     if(offscreen){

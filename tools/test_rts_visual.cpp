@@ -10,11 +10,68 @@ void check(const Mesh& mesh){
         assert(v.color.a==255);
     }
 }
+bool identical(const Mesh& a,const Mesh& b){
+    if(a.vertices.size()!=b.vertices.size())return false;
+    for(std::size_t i=0;i<a.vertices.size();++i){
+        auto x=a.vertices[i],y=b.vertices[i];
+        if(x.position.x!=y.position.x||x.position.y!=y.position.y||x.color.r!=y.color.r||
+           x.color.g!=y.color.g||x.color.b!=y.color.b||x.color.a!=y.color.a)return false;
+    }
+    return true;
+}
+void checkTerrain(){
+    for(unsigned mission=0;mission<missionCount;++mission){
+        auto m=static_cast<Mission>(mission);
+        for(int y=0;y<height;++y)for(int x=0;x<width;++x){
+            Mesh visible,repeat,fog,hidden;
+            tile(visible,m,x,y,0,0,true,true);
+            tile(repeat,m,x,y,0,0,true,true);
+            tile(fog,m,x,y,0,0,true,false);
+            tile(hidden,m,x,y,0,0,false,false);
+            check(visible);check(fog);check(hidden);
+            assert(identical(visible,repeat)&&!identical(visible,fog));
+            assert(hidden.vertices.size()==6&&fog.vertices.size()==9);
+            for(const auto& v:visible.vertices)
+                assert(std::abs(v.position.x)+2*std::abs(v.position.y)<=20.05f);
+        }
+    }
+}
+void checkMotion(SDL_Color team){
+    for(unsigned i=0;i<5;++i){
+        Unit u;u.kind=static_cast<UnitKind>(i);u.id=i+1;
+        Mesh left,right;unit(left,u,0,0,team,false,0,-1);unit(right,u,0,0,team,false,0,1);
+        check(left);check(right);assert(!identical(left,right));
+        if(u.kind==UnitKind::Crew||u.kind==UnitKind::Guard||u.kind==UnitKind::Ranger){
+            u.order=Order::Move;u.route.push_back({1,0});
+            Mesh walk1,walk2;unit(walk1,u,0,0,team,false,0,1);unit(walk2,u,0,0,team,false,2,1);
+            assert(!identical(walk1,walk2));
+        }
+    }
+    Unit crew;crew.id=1;crew.order=Order::Gather;
+    Mesh idle,work,cargo;unit(idle,crew,0,0,team,false,0,1);
+    unit(work,crew,0,0,team,false,0,1,true);assert(!identical(idle,work));
+    crew.cargo=3;unit(cargo,crew,0,0,team,false,0,1,true);assert(!identical(work,cargo));
+    Unit guard;guard.kind=UnitKind::Guard;
+    Mesh normal,hit;unit(normal,guard,0,0,team,false,0,1);
+    guard.flash=3;unit(hit,guard,0,0,team,false,0,1);assert(!identical(normal,hit));
+    Mesh sparks;impact(sparks,0,0,4,team);check(sparks);
+    Building b;b.kind=BuildingKind::Core;b.hp=spec(b.kind).hp;b.work=spec(b.kind).work;
+    Mesh flag1,flag2;building(flag1,b,0,0,team,false,0);building(flag2,b,0,0,team,false,4);
+    assert(!identical(flag1,flag2));
+    b.kind=BuildingKind::Habitat;b.work=0;
+    Mesh start,progress;building(start,b,0,0,team,false);b.work=spec(b.kind).work/2;
+    building(progress,b,0,0,team,false);assert(!identical(start,progress));
+    for(unsigned kind=0;kind<3;++kind){
+        Mesh full,low;node(full,kind,0,0,team,260);node(low,kind,0,0,team,20);
+        assert(full.vertices.size()>low.vertices.size());
+    }
+}
 int main(int argc,char** argv){
     Mesh terrain,art;
     constexpr SDL_Color team{83,213,202,255};
     constexpr SDL_Color resource[]{SDL_Color{107,188,132,255},SDL_Color{230,183,81,255},
                                    SDL_Color{155,183,204,255},SDL_Color{225,125,111,255}};
+    checkTerrain();checkMotion(team);
     // Draw all terrain states and entity types using the actual renderer input.
     for(unsigned mission=0;mission<missionCount;++mission){
         for(int y=0;y<height;++y)for(int x=0;x<width;++x)
@@ -48,5 +105,5 @@ int main(int argc,char** argv){
 #else
     (void)argc;(void)argv;
 #endif
-    std::cout<<"All terrain themes, fog states, 8 building types, construction states, 5 units and 4 nodes produced bounded meshes\n";
+    std::cout<<"All terrain themes, fog states, 8 building types, construction states, 5 units and 4 nodes produced bounded meshes; deterministic terrain, fog bounds, pose changes and construction passed\n";
 }

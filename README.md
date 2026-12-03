@@ -57,10 +57,14 @@ recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same
 functions; Space toggles pause. Control groups reset on new or loaded matches.
 Selected
 units show the explored portion of their route. Each mission has a distinct
-terrain palette, shaded tiles, fog and shore details. Building, resource and
-unit silhouettes are drawn from original vector geometry, with construction
-frames, movement poses and actual-hit effects. Geometry batches use SDL's
-renderer, with simple rendering fallback. Tap visible sprite bodies/roofs
+terrain palette, coherent grass/earth patches, surface texture, fog and
+rippled shores. Original frontier-style vector artwork depicts timber and
+stone buildings, leafy trees, ore and supply caches, human workers and
+combatants, and wheeled equipment. Construction frames track build progress;
+flags, movement and reachable work targets animate, and strike feedback
+is tied to simulation hits. SDL terrain meshes are cached between camera/
+map/visibility changes, with simple rendering fallback. No imported data
+changes the playable artwork. Tap visible sprite bodies/roofs
 as well as their ground footprint to select or interact. The MATCH tab contains
 PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND, MISSIONS and GUIDE.
 The five-page GUIDE pauses time without changing the match's pause setting.

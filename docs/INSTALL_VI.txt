@@ -2,6 +2,9 @@ CÀI ĐẶT APK ARM64
 
 1. Giải nén ZIP tải từ GitHub Actions và cài app-debug.apk.
 2. Mở ứng dụng để chơi trận RTS độc lập, không cần nhập dữ liệu.
+   Đồ họa riêng có địa hình cỏ/đất/bờ nước, nhà gỗ/đá, cây, quặng,
+   nhân vật và hoạt ảnh di chuyển, làm việc, giao chiến. Nhập dữ liệu
+   chỉ dành cho thư viện kiểm tra; không thay đổi hình ảnh trong trận.
 3. Mở DATA LIBRARY để xem dữ liệu đã lưu. PLAY RTS trở lại trận.
 4. MATCH > SAVE lưu trận thủ công; LOAD tải lại trận đã lưu.
    App tự lưu định kỳ và khi chuyển nền. Khi mở lại, chọn MATCH >
