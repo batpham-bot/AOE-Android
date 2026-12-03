@@ -80,9 +80,15 @@ template<class Visible> Assignment assign(Match& m,int owner,Scope scope,const s
             // deposits. Fixed ID/index tie-breaks keep the choice deterministic.
             choices.push_back({n,int(p.size())+4*busy});
         }
-        std::sort(choices.begin(),choices.end(),[](auto a,auto b){return a.score==b.score?a.index<b.index:a.score<b.score;});
-        for(auto c:choices){
-            if(workNode(m,*u)==c.index||m.gather(id,c.index)==Result::Ok){++report.assigned;break;}
+        // Select the best remaining candidate without sorting the vector.
+        // GCC 15's inlined insertion-sort path can emit -Wnonnull for an
+        // empty vector; no sort is needed because the first accepted order wins.
+        const auto better=[](auto a,auto b){return a.score==b.score?a.index<b.index:a.score<b.score;};
+        while(!choices.empty()){
+            const auto next=std::min_element(choices.begin(),choices.end(),better);
+            const int n=next->index;
+            if(workNode(m,*u)==n||m.gather(id,n)==Result::Ok){++report.assigned;break;}
+            *next=choices.back();choices.pop_back();
         }
     }
     return report;
