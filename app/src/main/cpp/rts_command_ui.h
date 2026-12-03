@@ -11,20 +11,20 @@ struct Offer {
 };
 inline Offer basic(Result result){
     switch(result){
-        case Result::Ok:return {result,"READY","READY"};
-        case Result::NoFunds:return {result,"LOW STOCK","NOT ENOUGH RESOURCES"};
-        case Result::NoCapacity:return {result,"POP FULL","POPULATION RESERVED - BUILD HABITATS"};
-        case Result::NeedsTier:return {result,"NEED TIER","RESEARCH NEXT TIER FIRST"};
-        case Result::QueueFull:return {result,"QUEUE FULL","PRODUCER QUEUE FULL"};
-        case Result::NoProducer:return {result,"NO PRODUCER","NO COMPLETE PRODUCER"};
-        case Result::NoSelection:return {result,"SELECT CREW","SELECT A CREW FIRST"};
-        default:return {result,"UNAVAILABLE",resultText(result)};
+        case Result::Ok:return {result,"Sẵn sàng","Sẵn sàng"};
+        case Result::NoFunds:return {result,"Thiếu tài nguyên","Không đủ tài nguyên"};
+        case Result::NoCapacity:return {result,"Hết chỗ dân","Hết chỗ cho dân số, hãy xây nhà ở"};
+        case Result::NeedsTier:return {result,"Cần nâng cấp","Nghiên cứu cấp tiếp theo trước"};
+        case Result::QueueFull:return {result,"Hàng đợi đầy","Hàng đợi sản xuất đã đầy"};
+        case Result::NoProducer:return {result,"Thiếu công trình","Chưa có công trình sản xuất hoàn chỉnh"};
+        case Result::NoSelection:return {result,"Chọn công nhân","Chọn công nhân trước"};
+        default:return {result,"Chưa thể dùng",resultText(result)};
     }
 }
 inline Offer construction(const Match& m,int owner,const std::vector<Id>& selection,BuildingKind kind){
     for(auto id:selection)if(const auto* u=m.unit(id);u&&u->owner==owner&&u->kind==UnitKind::Crew){
         auto result=basic(m.constructionPrerequisites(owner,kind));
-        if(result.result==Result::NeedsTier)result.detail="NEED TIER "+std::to_string(spec(kind).tier);
+        if(result.result==Result::NeedsTier)result.detail="Cần cấp "+std::to_string(spec(kind).tier);
         return result;
     }
     return basic(Result::NoSelection);
@@ -34,43 +34,43 @@ inline Offer training(const Match& m,int owner,UnitKind kind,Id producer){
     auto info=basic(check.result);
     if(check.result==Result::Ok){
         const auto* b=m.building(check.producer);
-        info.detail="QUEUE "+std::to_string(b->queue.size())+"/3";
-        info.explanation=std::string("QUEUED AT ")+spec(b->kind).name;
+        info.detail="Chờ "+std::to_string(b->queue.size())+"/3";
+        info.explanation=std::string("Đã xếp hàng tại ")+spec(b->kind).name;
     }else if(check.result==Result::NoProducer){
         auto name=std::string(spec(spec(kind).producer).name);
         if(producer){
             const auto* b=m.building(producer);
             if(b&&b->owner==owner&&b->kind==spec(kind).producer)
-                info={check.result,"INCOMPLETE","FINISH "+name+" FIRST"};
-            else info={check.result,"WRONG SITE","SELECT "+name+" TO TRAIN "+spec(kind).name};
-        }else info={check.result,"NEED "+(name=="MACHINE SHOP"?std::string("SHOP"):name),"BUILD "+name+" FIRST"};
-    }else if(check.result==Result::NeedsTier)info.detail="NEED TIER "+std::to_string(spec(kind).tier);
+                info={check.result,"Chưa xây xong","Hoàn thành "+name+" trước"};
+            else info={check.result,"Sai công trình","Chọn "+name+" để đào tạo "+spec(kind).name};
+        }else info={check.result,"Cần "+name,"Xây "+name+" trước"};
+    }else if(check.result==Result::NeedsTier)info.detail="Cần cấp "+std::to_string(spec(kind).tier);
     return info;
 }
 inline Offer research(const Match& m,int owner,Research kind){
     const auto& t=m.teams[owner];
     auto result=basic(m.researchCheck(owner,kind));
     if(t.research!=Research::None){
-        if(t.research==kind)return {result.result,"IN PROGRESS","RESEARCH ALREADY IN PROGRESS"};
-        return {result.result,"TECH BUSY","WAIT FOR CURRENT RESEARCH"};
+        if(t.research==kind)return {result.result,"Đang nghiên cứu","Nghiên cứu đang tiến hành"};
+        return {result.result,"Chờ nghiên cứu","Chờ nghiên cứu hiện tại hoàn thành"};
     }
-    if(kind==Research::Tier&&t.tier>=3)return {result.result,"MAX TIER","HIGHEST TIER REACHED"};
+    if(kind==Research::Tier&&t.tier>=3)return {result.result,"Cấp tối đa","Đã đạt cấp cao nhất"};
     if(kind!=Research::None&&kind!=Research::Tier&&result.result==Result::NeedsTier&&t.tier>=3)
-        return {result.result,"MAX LEVEL","HIGHEST LEVEL REACHED"};
+        return {result.result,"Mức tối đa","Đã đạt mức cao nhất"};
     return result;
 }
 inline Offer rally(const Match& m,int owner,Id producer){
     const auto* b=m.building(producer);
     if(!b||b->owner!=owner||!b->complete()||!Match::producer(b->kind))
-        return {Result::NoProducer,"SELECT SITE","SELECT A COMPLETE PRODUCER"};
-    return {Result::Ok,b->hasRally?"RALLY SET":"READY","TAP RALLY DESTINATION"};
+        return {Result::NoProducer,"Chọn công trình","Chọn công trình sản xuất đã hoàn thành"};
+    return {Result::Ok,b->hasRally?"Đã đặt tập kết":"Sẵn sàng","Chạm điểm tập kết"};
 }
 inline Offer cancel(const Match& m,int owner,Id producer){
     const auto* b=m.building(producer);
     if(!b||b->owner!=owner||!Match::producer(b->kind))
-        return {Result::Invalid,"SELECT SITE","SELECT A PRODUCER"};
-    if(b->queue.empty())return {Result::Invalid,"EMPTY QUEUE","NO JOB TO CANCEL"};
-    return {Result::Ok,"REFUND LAST","CANCEL LAST JOB"};
+        return {Result::Invalid,"Chọn công trình","Chọn công trình sản xuất"};
+    if(b->queue.empty())return {Result::Invalid,"Hàng đợi trống","Không có lệnh để hủy"};
+    return {Result::Ok,"Hoàn tài nguyên","Hủy lệnh cuối"};
 }
 inline std::vector<Id> producers(const Match& m,int owner){
     std::vector<Id> ids;
@@ -79,9 +79,9 @@ inline std::vector<Id> producers(const Match& m,int owner){
     return ids;
 }
 inline std::string jobLabel(const Building& b,std::size_t slot){
-    if(slot>=b.queue.size())return "EMPTY";
+    if(slot>=b.queue.size())return "Trống";
     std::string label=spec(b.queue[slot]).name;
-    if(slot==0)label+=b.trainRemaining>0?" "+std::to_string((b.trainRemaining+hz-1)/hz)+"S":" WAIT";
+    if(slot==0)label+=b.trainRemaining>0?" "+std::to_string((b.trainRemaining+hz-1)/hz)+" giây":" Chờ";
     return label;
 }
 }

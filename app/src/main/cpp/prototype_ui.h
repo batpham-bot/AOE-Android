@@ -37,36 +37,36 @@ inline constexpr Rect guidePanel{130,100,700,314},guidePrev{154,365,146,36},
     guideNext{310,365,146,36},guideClose{664,365,142,36};
 struct GuidePage {const char* title;std::array<const char*,6> lines;};
 inline constexpr std::array<GuidePage,5> guidePages{{
-    {"TOUCH AND CAMERA",{{"TAP A FRIENDLY UNIT OR BUILDING TO SELECT IT.",
-        "TAP LAND TO MOVE. DRAG TO PAN. PINCH TO ZOOM.",
-        "TAP OR DRAG THE MINIMAP TO MOVE THE CAMERA.",
-        "ORDERS > BOX SELECT THEN DRAG A BOX AROUND YOUR UNITS.",
-        "SQUADS > SET STORES A GROUP. SELECT RECALLS IT.",
-        "MATCH > PAUSE FREEZES TIME. TAP RESUME MATCH TO PLAY."}}},
-    {"ECONOMY",{{"SELECT CREW THEN TAP A RESOURCE TO GATHER IT.",
-        "CREW DELIVER CARGO TO THE CORE OR A DEPOT.",
-        "ECONOMY > IDLE CREW FINDS A FREE WORKER.",
-        "HABITATS ADD POPULATION SPACE. GARDENS PRODUCE SUPPLY.",
-        "SELECT CREW, CHOOSE BUILDING, TAP LAND AND CONFIRM.",
-        "TAP A DAMAGED FRIENDLY BUILDING WITH CREW TO REPAIR."}}},
-    {"COMBAT",{{"SELECT COMBAT UNITS THEN TAP AN ENEMY TO ATTACK.",
-        "ATTACK MOVE ENGAGES ENEMIES ALONG A ONE-WAY ROUTE.",
-        "PATROL REPEATS BETWEEN THE START AND THE TAPPED TILE.",
-        "PATROL UNITS ENGAGE TARGETS IN RANGE THEN CONTINUE.",
-        "STOP CANCELS MOVEMENT OR PATROL. IDLE GUARDS DEFEND.",
-        "USE SQUADS FOR QUICK CONTROL OF SEPARATE GROUPS."}}},
-    {"TRAINING AND RESEARCH",{{"BUILD A YARD TO TRAIN GUARDS AND RANGERS.",
-        "NEXT TIER UNLOCKS THE MACHINE SHOP AND TOWERS.",
-        "TRAINING RESERVES RESOURCES AND POPULATION.",
-        "TRAIN > PRODUCERS LISTS ALL YOUR PRODUCTION SITES.",
-        "TRAIN > RALLY SETS THE DESTINATION FOR NEW UNITS.",
-        "BUTTONS SHOW COSTS, QUEUE SPACE AND RESEARCH LOCKS."}}},
-    {"MISSIONS AND SAVES",{{"MATCH > MISSIONS LETS YOU CHOOSE MISSION AND DIFFICULTY.",
-        "RELAXED GIVES YOU MORE TIME BEFORE ENEMY RAIDS.",
-        "STANDARD IS THE NORMAL CHALLENGE. VETERAN STARTS EARLY.",
-        "MATCH > SAVE STORES A MANUAL SLOT. LOAD RESTORES IT.",
-        "A COLD START RESTORES AUTOSAVE PAUSED. TAP RESUME.",
-        "DATA / IMPORT OPENS THE READ-ONLY DATA LIBRARY."}}}
+    {"Cảm ứng và camera",{{"Chạm vào đơn vị hoặc công trình của bạn để chọn.",
+        "Chạm đất để đi, kéo để xem, chụm hai ngón để thu phóng.",
+        "Chạm hoặc kéo bản đồ nhỏ để di chuyển camera.",
+        "Mệnh lệnh > Chọn vùng, kéo khung quanh các đơn vị.",
+        "Đội quân > Lập đội để lưu nhóm, Chọn đội để gọi lại.",
+        "Trận đấu > Tạm dừng; chạm Tiếp tục trận để chơi."}}},
+    {"Kinh tế",{{"Chọn công nhân rồi chạm tài nguyên để thu thập.",
+        "Công nhân chuyển hàng về căn cứ hoặc kho hàng.",
+        "Kinh tế > Dân rảnh để tìm công nhân đang rảnh.",
+        "Nhà ở tăng sức chứa dân số; vườn tạo tiếp tế.",
+        "Chọn công nhân, loại nhà, chạm đất và xác nhận.",
+        "Chọn công nhân rồi chạm nhà bị hỏng để sửa chữa."}}},
+    {"Chiến đấu",{{"Chọn quân chiến đấu, sau đó chạm kẻ địch để tấn công.",
+        "Vừa đi vừa đánh: tấn công kẻ địch dọc đường đi.",
+        "Tuần tra: di chuyển qua lại giữa hai điểm.",
+        "Quân tuần tra đánh địch trong tầm rồi tiếp tục đi.",
+        "Dừng hủy di chuyển hoặc tuần tra; quân rảnh tự phòng thủ.",
+        "Dùng Đội quân để điều khiển nhanh từng nhóm riêng."}}},
+    {"Huấn luyện và nghiên cứu",{{"Xây doanh trại để đào tạo bộ binh và xạ thủ.",
+        "Nâng cấp mở khóa xưởng máy và tháp canh.",
+        "Huấn luyện giữ trước tài nguyên và chỗ dân số.",
+        "Huấn luyện > Sản xuất: xem tất cả công trình sản xuất.",
+        "Huấn luyện > Tập kết: đặt điểm đến cho quân mới.",
+        "Nút lệnh hiển thị chi phí, hàng đợi và điều kiện mở khóa."}}},
+    {"Nhiệm vụ và lưu trận",{{"Trận đấu > Nhiệm vụ: chọn nhiệm vụ và độ khó.",
+        "Dễ: thêm thời gian chuẩn bị trước khi địch đột kích.",
+        "Thường: mức chuẩn; Khó: địch tấn công sớm.",
+        "Trận đấu > Lưu trận; Tải trận để mở lại.",
+        "Mở lại ứng dụng sẽ tải bản tự lưu ở trạng thái tạm dừng.",
+        "Dữ liệu mở thư viện kiểm tra chỉ đọc."}}}
 }};
 constexpr unsigned guideNavigate(unsigned page,int x,int y){
     if(guidePrev.contains(x,y)&&page>0)return page-1;
@@ -79,17 +79,17 @@ enum class Action : unsigned {
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
     Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers
 };
-inline constexpr std::array<const char*,7> pageNames{"ORDERS","ECONOMY","BUILD","TRAIN","RESEARCH","MATCH","SQUADS"};
+inline constexpr std::array<const char*,7> pageNames{"Mệnh lệnh","Kinh tế","Xây dựng","Huấn luyện","Nghiên cứu","Trận đấu","Đội quân"};
 struct Command { const char* label; Action action; };
-inline constexpr Command orders[]{{"ALL GUARDS",Action::AllGuards},{"ALL CREW",Action::AllCrew},{"BOX SELECT",Action::Box},
-    {"STOP",Action::Stop},{"RETURN",Action::Return},{"ATTACK MOVE",Action::AttackMove},{"PATROL",Action::Patrol}};
-inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound},{"MISSIONS",Action::Missions},{"GUIDE",Action::Guide}};
-inline constexpr Command economy[]{{"CREW",Action::Crew},{"HABITAT",Action::Habitat},{"GARDEN",Action::Garden},{"DEPOT",Action::Depot},{"IDLE CREW",Action::IdleCrew}};
-inline constexpr Command build[]{{"YARD",Action::Yard},{"MACHINE SHOP",Action::MachineShop},{"TOWER",Action::Tower},{"BARRIER",Action::Barrier}};
-inline constexpr Command train[]{{"CREW",Action::Crew},{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram},{"RALLY",Action::Rally},{"CANCEL LAST",Action::CancelQueue},{"PRODUCERS",Action::Producers}};
-inline constexpr Command research[]{{"NEXT TIER",Action::Tier},{"POWER",Action::Power},{"ARMOR",Action::Armor},{"LOGISTICS",Action::Logistics}};
-inline constexpr Command squads[]{{"SET 1",Action::Set1},{"SELECT 1",Action::Recall1},
-    {"SET 2",Action::Set2},{"SELECT 2",Action::Recall2},{"SET 3",Action::Set3},{"SELECT 3",Action::Recall3}};
+inline constexpr Command orders[]{{"Toàn quân",Action::AllGuards},{"Mọi công nhân",Action::AllCrew},{"Chọn vùng",Action::Box},
+    {"Dừng",Action::Stop},{"Trả hàng",Action::Return},{"Vừa đi vừa đánh",Action::AttackMove},{"Tuần tra",Action::Patrol}};
+inline constexpr Command match[]{{"Tạm dừng",Action::Pause},{"Chơi lại",Action::Restart},{"Lưu trận",Action::Save},{"Tải trận",Action::Load},{"Âm thanh",Action::Sound},{"Nhiệm vụ",Action::Missions},{"Hướng dẫn",Action::Guide}};
+inline constexpr Command economy[]{{"Công nhân",Action::Crew},{"Nhà ở",Action::Habitat},{"Vườn",Action::Garden},{"Kho hàng",Action::Depot},{"Dân rảnh",Action::IdleCrew}};
+inline constexpr Command build[]{{"Doanh trại",Action::Yard},{"Xưởng máy",Action::MachineShop},{"Tháp canh",Action::Tower},{"Hàng rào",Action::Barrier}};
+inline constexpr Command train[]{{"Công nhân",Action::Crew},{"Bộ binh",Action::Guard},{"Xạ thủ",Action::Ranger},{"Xe trinh sát",Action::Rover},{"Xe công thành",Action::Ram},{"Tập kết",Action::Rally},{"Hủy lệnh cuối",Action::CancelQueue},{"Sản xuất",Action::Producers}};
+inline constexpr Command research[]{{"Nâng cấp",Action::Tier},{"Sức mạnh",Action::Power},{"Giáp",Action::Armor},{"Hậu cần",Action::Logistics}};
+inline constexpr Command squads[]{{"Lập đội 1",Action::Set1},{"Chọn đội 1",Action::Recall1},
+    {"Lập đội 2",Action::Set2},{"Chọn đội 2",Action::Recall2},{"Lập đội 3",Action::Set3},{"Chọn đội 3",Action::Recall3}};
 struct Commands {const Command* data; unsigned count;};
 template<std::size_t N> constexpr Commands list(const Command (&a)[N]) {
     return {a,static_cast<unsigned>(N)};

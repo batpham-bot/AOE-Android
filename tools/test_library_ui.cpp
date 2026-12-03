@@ -26,16 +26,16 @@ int main(){
     assert(hit(maps,importButton.x,importButton.y,playButton.x,playButton.y)==Action::None);
     empty.canRescan=true;assert(tap(empty,rescanButton)==Action::Rescan);
     Transfer t;
-    assert(!t.busy()&&std::strstr(status(t,false,false,false,false),"NO LOCAL DATA"));
-    assert(std::strcmp(status(t,true,false,false,false),"LOCAL DATA STORED")==0);
-    assert(std::strstr(status(t,true,true,false,false),"SCANNING"));
-    assert(std::strstr(status(t,true,false,true,false,true),"PARTIAL"));
-    assert(std::strstr(status(t,true,false,false,true),"SCAN FAILED"));
+    assert(!t.busy()&&std::strstr(status(t,false,false,false,false),"Chưa có dữ liệu"));
+    assert(std::strcmp(status(t,true,false,false,false),"Đã lưu dữ liệu")==0);
+    assert(std::strstr(status(t,true,true,false,false),"Đang quét"));
+    assert(std::strstr(status(t,true,false,true,false,true),"một phần"));
+    assert(std::strstr(status(t,true,false,false,true),"Quét thất bại"));
     t.phase=TransferPhase::Copying;t.bytes=42*1024*1024;t.files=19;
-    assert(t.busy()&&std::strstr(status(t,false,false,false,false),"COPYING"));
-    t.phase=TransferPhase::Checking;assert(t.busy()&&std::strstr(status(t,true,false,false,false),"CHECKING"));
-    t.phase=TransferPhase::Failed;assert(!t.busy()&&std::strstr(status(t,true,true,false,false),"PREVIOUS DATA KEPT"));
-    assert(std::strstr(status(t,false,false,false,false),"NO LOCAL DATA"));
-    t.phase=TransferPhase::Canceled;assert(std::strstr(status(t,true,false,true,false),"PREVIOUS DATA KEPT"));
+    assert(t.busy()&&std::strstr(status(t,false,false,false,false),"Đang sao chép"));
+    t.phase=TransferPhase::Checking;assert(t.busy()&&std::strstr(status(t,true,false,false,false),"Đang kiểm tra"));
+    t.phase=TransferPhase::Failed;assert(!t.busy()&&std::strstr(status(t,true,true,false,false),"giữ dữ liệu cũ"));
+    assert(std::strcmp(status(t,false,false,false,false),"Nhập thất bại, chưa có dữ liệu")==0);
+    t.phase=TransferPhase::Canceled;assert(std::strstr(status(t,true,false,true,false),"giữ dữ liệu cũ"));
     std::cout<<"Library UI: empty/import/copy/check/failure/navigation states passed\n";
 }

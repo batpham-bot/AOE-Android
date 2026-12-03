@@ -26,6 +26,8 @@ jobs:
           "$RUNNER_TEMP/test-resource-inventory" "$(mktemp -d)"
           c++ -std=c++17 -I app/src/main/cpp tools/test_prototype_layout.cpp -o "$RUNNER_TEMP/test-prototype-layout"
           "$RUNNER_TEMP/test-prototype-layout"
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_vietnamese_text.cpp -lz -o "$RUNNER_TEMP/test-vietnamese-text"
+          "$RUNNER_TEMP/test-vietnamese-text"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_field_interaction.cpp -o "$RUNNER_TEMP/test-field-interaction"
           "$RUNNER_TEMP/test-field-interaction"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_session.cpp -o "$RUNNER_TEMP/test-rts-session"

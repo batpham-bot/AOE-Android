@@ -20,7 +20,7 @@ enum class Mission { Outpost, SupplyCrossing, HoldRelay };
 enum class Difficulty { Relaxed, Standard, Veteran };
 inline constexpr unsigned difficultyCount=3;
 inline constexpr const char* difficultyName(Difficulty d){
-    return d==Difficulty::Relaxed?"RELAXED":d==Difficulty::Veteran?"VETERAN":"STANDARD";
+    return d==Difficulty::Relaxed?"Dễ":d==Difficulty::Veteran?"Khó":"Thường";
 }
 inline constexpr unsigned raidSeconds(Mission m,Difficulty d){
     const unsigned normal=m==Mission::SupplyCrossing?75u:m==Mission::HoldRelay?35u:45u;
@@ -32,58 +32,58 @@ inline constexpr unsigned crewLimit(Difficulty d){
 inline constexpr unsigned missionCount=3;
 inline constexpr int supplyGoal=140,relaySeconds=150;
 inline constexpr const char* missionName(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "SUPPLY CROSSING";case Mission::HoldRelay:return "HOLD RELAY";default:return "OUTPOST";}
+    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";default:return "Tiền đồn";}
 }
 inline constexpr const char* missionGoal(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "BUILD 2 DEPOTS AND STOCK 140 SUPPLY";case Mission::HoldRelay:return "PROTECT CORE FOR 150 SECONDS";default:return "DESTROY THE OPPOSING CORE";}
+    switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";default:return "Phá căn cứ đối phương";}
 }
 enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol };
 inline constexpr const char* orderName(Order o){
     switch(o){
-        case Order::Move:return "MOVING";
-        case Order::Gather:return "GATHERING";
-        case Order::Deliver:return "DELIVERING";
-        case Order::Build:return "BUILDING";
-        case Order::Repair:return "REPAIRING";
-        case Order::Attack:return "ATTACKING";
-        case Order::AttackMove:return "ATTACK MOVE";
-        case Order::Patrol:return "PATROL";
-        default:return "IDLE";
+        case Order::Move:return "Di chuyển";
+        case Order::Gather:return "Thu thập";
+        case Order::Deliver:return "Chuyển hàng";
+        case Order::Build:return "Đang xây";
+        case Order::Repair:return "Đang sửa";
+        case Order::Attack:return "Tấn công";
+        case Order::AttackMove:return "Vừa đi vừa đánh";
+        case Order::Patrol:return "Tuần tra";
+        default:return "Rảnh";
     }
 }
 enum class Research { None, Tier, Power, Armor, Logistics };
 enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
 inline const char* resultText(Result result){
     switch(result){
-        case Result::Ok:return "ORDER ACCEPTED";
-        case Result::Blocked:return "PATH OR SITE BLOCKED";
-        case Result::NoFunds:return "NOT ENOUGH RESOURCES";
-        case Result::NoCapacity:return "BUILD HABITATS";
-        case Result::NeedsTier:return "NEED HIGHER TIER";
-        case Result::QueueFull:return "QUEUE FULL";
-        case Result::NoProducer:return "NO COMPLETE PRODUCER";
-        case Result::NoSelection:return "SELECT A CREW OR UNIT";
-        default:return "INVALID ORDER";
+        case Result::Ok:return "Đã nhận lệnh";
+        case Result::Blocked:return "Đường đi hoặc vị trí bị chặn";
+        case Result::NoFunds:return "Không đủ tài nguyên";
+        case Result::NoCapacity:return "Xây thêm nhà ở";
+        case Result::NeedsTier:return "Cần cấp cao hơn";
+        case Result::QueueFull:return "Hàng đợi đầy";
+        case Result::NoProducer:return "Chưa có công trình sản xuất hoàn chỉnh";
+        case Result::NoSelection:return "Chọn công nhân hoặc đơn vị";
+        default:return "Lệnh không hợp lệ";
     }
 }
 struct UnitSpec {const char* name;Stock cost;int hp,damage,interval,train,tier;float speed,range;BuildingKind producer;};
 inline constexpr std::array<UnitSpec,5> unitSpecs{{
-    {"CREW",{0,0,0,24},36,2,22,100,1,2.4f,1.1f,BuildingKind::Core},
-    {"GUARD",{0,8,0,18},70,9,18,130,1,2.6f,1.25f,BuildingKind::Yard},
-    {"RANGER",{16,0,0,20},46,7,23,150,1,2.3f,4.0f,BuildingKind::Yard},
-    {"ROVER",{0,14,0,30},82,10,18,170,2,4.0f,1.3f,BuildingKind::MachineShop},
-    {"RAM",{34,25,0,0},120,21,38,230,3,1.5f,3.0f,BuildingKind::MachineShop}
+    {"Công nhân",{0,0,0,24},36,2,22,100,1,2.4f,1.1f,BuildingKind::Core},
+    {"Bộ binh",{0,8,0,18},70,9,18,130,1,2.6f,1.25f,BuildingKind::Yard},
+    {"Xạ thủ",{16,0,0,20},46,7,23,150,1,2.3f,4.0f,BuildingKind::Yard},
+    {"Xe trinh sát",{0,14,0,30},82,10,18,170,2,4.0f,1.3f,BuildingKind::MachineShop},
+    {"Xe công thành",{34,25,0,0},120,21,38,230,3,1.5f,3.0f,BuildingKind::MachineShop}
 }};
 struct BuildingSpec {const char* name;Stock cost;int hp,work,tier,capacity;};
 inline constexpr std::array<BuildingSpec,8> buildingSpecs{{
-    {"CORE",{0,0,0,0},480,0,1,5},
-    {"HABITAT",{18,0,5,0},150,110,1,4},
-    {"DEPOT",{24,0,4,0},180,120,1,0},
-    {"GARDEN",{15,0,0,0},90,80,1,0},
-    {"YARD",{32,0,8,0},220,150,1,0},
-    {"MACHINE SHOP",{40,12,10,0},260,200,2,0},
-    {"TOWER",{12,0,25,0},180,150,2,0},
-    {"BARRIER",{0,0,6,0},130,55,1,0}
+    {"Căn cứ",{0,0,0,0},480,0,1,5},
+    {"Nhà ở",{18,0,5,0},150,110,1,4},
+    {"Kho hàng",{24,0,4,0},180,120,1,0},
+    {"Vườn",{15,0,0,0},90,80,1,0},
+    {"Doanh trại",{32,0,8,0},220,150,1,0},
+    {"Xưởng máy",{40,12,10,0},260,200,2,0},
+    {"Tháp canh",{12,0,25,0},180,150,2,0},
+    {"Hàng rào",{0,0,6,0},130,55,1,0}
 }};
 inline const UnitSpec& spec(UnitKind k){return unitSpecs[static_cast<unsigned>(k)];}
 inline const BuildingSpec& spec(BuildingKind k){return buildingSpecs[static_cast<unsigned>(k)];}

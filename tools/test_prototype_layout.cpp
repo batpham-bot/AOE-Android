@@ -1,4 +1,5 @@
 #include "prototype_ui.h"
+#include "vietnamese_text.h"
 #include "terrain_tile.h"
 #include <cassert>
 #include <set>
@@ -62,7 +63,7 @@ int main(){
         assert(guideNavigate(i,guidePrev.x,guidePrev.y)==(i?i-1:i));
         assert(guideNavigate(i,guideNext.x,guideNext.y)==std::min<unsigned>(i+1,guidePages.size()-1));
         assert(guideNavigate(i,guideClose.x,guideClose.y)==i);
-        for(const char* line:guidePages[i].lines)assert(std::char_traits<char>::length(line)*8<=636);
+        for(const char* line:guidePages[i].lines)assert(vi::width(line,2)<=636);
     }
     assert(!viewport.contains(100,80));
     genie::SlpFrame f;

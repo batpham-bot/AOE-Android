@@ -11,6 +11,7 @@
 #include <optional>
 #include "classic_scenario.h"
 #include "prototype_ui.h"
+#include "vietnamese_renderer.h"
 #include "field_interaction.h"
 #include "library_ui.h"
 #include "terrain_tile.h"
@@ -111,7 +112,7 @@ bool loadField(bool automatic);
 void initSaveSlots();
 std::optional<rts::BuildingKind> placing;
 std::optional<aoe::Cell> placementSite;
-std::string fieldStatus="SELECT A CREW OR GUARD";
+std::string fieldStatus="Chọn công nhân hoặc bộ binh";
 bool selected(rts::Id id){return std::find(selection.begin(),selection.end(),id)!=selection.end();}
 void pruneSelection(){
     if(auto* b=field.building(selectedBuilding);!b||b->owner!=0){selectedBuilding=0;rallyMode=false;}
@@ -160,7 +161,7 @@ std::optional<offers::Offer> commandOffer(ui::Action action){
     return {};
 }
 std::string costLabel(const rts::Stock& cost){
-    const char* abbrev[]{"T","M","S","P"};
+    const char* abbrev[]{"G","KL","Đ","TT"};
     std::string out;
     for(unsigned i=0;i<4;++i)if(cost[i]){if(!out.empty())out+=" ";out+=std::to_string(cost[i])+abbrev[i];}
     return out;
@@ -173,12 +174,12 @@ void focusSelection(){
 void groupCommand(unsigned slot,bool assign){
     pruneSelection();
     if(assign){
-        fieldStatus=squads.assign(field,0,slot,selection)?"SQUAD "+std::to_string(slot+1)+" ASSIGNED":"SELECT UNITS FIRST";
+        fieldStatus=squads.assign(field,0,slot,selection)?"Đội "+std::to_string(slot+1)+" đã lưu":"Chọn đơn vị trước";
     }else{
         auto group=squads.recall(field,0,slot);
-        if(group.empty()){fieldStatus="SQUAD EMPTY";return;}
+        if(group.empty()){fieldStatus="Đội trống";return;}
         selection=std::move(group);selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;
-        focusSelection();fieldStatus="SQUAD "+std::to_string(slot+1)+" SELECTED";
+        focusSelection();fieldStatus="Đội "+std::to_string(slot+1)+" đã chọn";
     }
 }
 void focusProducer(rts::Id id){
@@ -187,7 +188,7 @@ void focusProducer(rts::Id id){
         boxSelect=rallyMode=attackMoveMode=patrolMode=false;
         applyCamera(fui::center(camera(),{float(b->cell.x),float(b->cell.y)}));
         commandPage=ui::Page::Train;
-        fieldStatus=std::string(rts::spec(b->kind).name)+" SELECTED";
+        fieldStatus=std::string(rts::spec(b->kind).name)+" đã chọn";
         producerOpen=false;
     }
 }
@@ -200,14 +201,14 @@ void commandAction(ui::Action action){
     }
     if(action==ui::Action::Save){
         const bool ok=saveField(false);
-        fieldStatus=ok?"MATCH SAVED":"SAVE FAILED";
+        fieldStatus=ok?"Đã lưu trận":"Lưu trận thất bại";
         if(ok){autoSaveEnabled=true;saveField(true);}
         cue(ok?rts::audio::Cue::Completed:rts::audio::Cue::Rejected);return;
     }
     if(action==ui::Action::Sound){
         fieldSounds=!fieldSounds;
         if(!fieldSounds)stopFieldAudio();else cue(rts::audio::Cue::Accepted);
-        fieldStatus=fieldSounds?"SOUND ON":"SOUND OFF";saveField(true);return;
+        fieldStatus=fieldSounds?"Bật âm thanh":"Tắt âm thanh";saveField(true);return;
     }
     if(field.result)return;
     if(action==ui::Action::Producers){
@@ -216,7 +217,7 @@ void commandAction(ui::Action action){
     // An active placement can always be canceled, even if resources changed
     // since opening it. Failed offers do not change selection or target modes.
     if(auto kind=buildAction(action);kind&&placing&&*placing==*kind){
-        placing.reset();placementSite.reset();fieldStatus="PLACEMENT CANCELED";return;
+        placing.reset();placementSite.reset();fieldStatus="Đã hủy xây dựng";return;
     }
     const auto offered=commandOffer(action);
     if(offered&&offered->result!=rts::Result::Ok){
@@ -228,11 +229,11 @@ void commandAction(ui::Action action){
     }
     if(action==ui::Action::IdleCrew){
         const auto id=rts::nextIdleCrew(field,0,selection.size()==1?selection.front():0);
-        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;focusSelection();fieldStatus="IDLE CREW SELECTED";}
-        else fieldStatus="NO IDLE CREW";
+        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;focusSelection();fieldStatus="Đã chọn công nhân rảnh";}
+        else fieldStatus="Không có công nhân rảnh";
         return;
     }
-    if(action==ui::Action::Pause){fieldPaused=!fieldPaused;fieldStatus=fieldPaused?"PAUSED":"RESUMED";if(fieldPaused)stopFieldAudio();return;}
+    if(action==ui::Action::Pause){fieldPaused=!fieldPaused;fieldStatus=fieldPaused?"Đã tạm dừng":"Đã tiếp tục";if(fieldPaused)stopFieldAudio();return;}
     if(action!=ui::Action::AttackMove)attackMoveMode=false;
     if(action!=ui::Action::Patrol)patrolMode=false;
     if(action!=ui::Action::Rally)rallyMode=false;
@@ -240,12 +241,12 @@ void commandAction(ui::Action action){
         auto* b=field.building(selectedBuilding);
         if(!b||!b->complete()||!rts::Match::producer(b->kind)){tell(rts::Result::NoProducer);return;}
         rallyMode=!rallyMode;placing.reset();boxSelect=false;
-        fieldStatus=rallyMode?"TAP RALLY DESTINATION":"RALLY SELECTION OFF";return;
+        fieldStatus=rallyMode?"Chạm điểm tập kết":"Đã tắt chọn điểm tập kết";return;
     }
     if(action==ui::Action::CancelQueue){tell(field.cancelLast(0,selectedBuilding));return;}
     if(auto kind=buildAction(action)){
         placementSite.reset();
-        placing=kind;boxSelect=false;fieldStatus=std::string("CHOOSE SITE FOR ")+rts::spec(*kind).name;
+        placing=kind;boxSelect=false;fieldStatus=std::string("Chọn đất xây ")+rts::spec(*kind).name;
         return;
     }
     placing.reset();
@@ -259,29 +260,29 @@ void commandAction(ui::Action action){
         case ui::Action::Patrol:
         case ui::Action::AttackMove:
             if(!std::any_of(selection.begin(),selection.end(),[](auto id){auto* u=field.unit(id);return u&&u->kind!=rts::UnitKind::Crew;})){
-                fieldStatus="SELECT COMBAT UNITS";attackMoveMode=patrolMode=false;break;
+                fieldStatus="Chọn quân chiến đấu";attackMoveMode=patrolMode=false;break;
             }
             boxSelect=false;
             if(action==ui::Action::Patrol){
                 patrolMode=!patrolMode;
-                fieldStatus=patrolMode?"TAP A PATROL ENDPOINT":"PATROL MODE OFF";
+                fieldStatus=patrolMode?"Chạm điểm tuần tra":"Đã tắt tuần tra";
             }else{
                 attackMoveMode=!attackMoveMode;
-                fieldStatus=attackMoveMode?"TAP A DESTINATION TO ENGAGE ENEMIES":"ATTACK MOVE OFF";
+                fieldStatus=attackMoveMode?"Chạm đích để vừa đi vừa đánh":"Đã tắt vừa đi vừa đánh";
             }
             break;
         case ui::Action::AllCrew:case ui::Action::AllGuards:
             selection.clear();selectedBuilding=0;
             for(auto& u:field.units)if(u.owner==0&&u.hp>0&&((u.kind==rts::UnitKind::Crew)==(action==ui::Action::AllCrew)))selection.push_back(u.id);
-            fieldStatus=selection.empty()?"NO MATCHING UNITS":"GROUP SELECTED";break;
-        case ui::Action::Box:selectedBuilding=0;boxSelect=!boxSelect;fieldStatus=boxSelect?"DRAG TO SELECT":"BOX SELECT OFF";break;
+            fieldStatus=selection.empty()?"Không có đơn vị phù hợp":"Đã chọn nhóm";break;
+        case ui::Action::Box:selectedBuilding=0;boxSelect=!boxSelect;fieldStatus=boxSelect?"Kéo để chọn":"Đã tắt chọn vùng";break;
         case ui::Action::Stop:
             for(auto id:selection)field.stop(id);
-            fieldStatus=selection.empty()?"SELECT A UNIT":"UNITS STOPPED";break;
+            fieldStatus=selection.empty()?"Chọn một đơn vị":"Đã dừng các đơn vị";break;
         case ui::Action::Return:{
             bool ok=false;
             for(auto id:selection)ok|=field.deliver(id)==rts::Result::Ok;
-            fieldStatus=ok?"DELIVERING CARGO":"NO CARGO OR DEPOT";break;
+            fieldStatus=ok?"Đang chuyển hàng":"Không có hàng hoặc kho";break;
         }
         default:break;
     }
@@ -289,7 +290,7 @@ void commandAction(ui::Action action){
 bool seenAt(float x,float y,bool current);
 void confirmPlacement(){
     if(!placing||field.result)return;
-    if(!placementSite){fieldStatus="TAP LAND FIRST";return;}
+    if(!placementSite){fieldStatus="Chạm đất trước";return;}
     pruneSelection();
     const auto site=*placementSite;
     if(!fui::placementReady(field,selection,*placing,site,seenAt(site.x,site.y,true))){
@@ -308,13 +309,13 @@ void confirmPlacement(){
     }
     tell(result);
 }
-void cancelPlacement(){placing.reset();placementSite.reset();fieldStatus="PLACEMENT CANCELED";}
+void cancelPlacement(){placing.reset();placementSite.reset();fieldStatus="Đã hủy xây dựng";}
 void commandTile(int x,int y,rts::Id hitId=0){
     if(field.result)return;
     pruneSelection();
     const aoe::Cell to{x,y};
     if(rallyMode){
-        if(!seenAt(x,y,false)){fieldStatus="EXPLORE RALLY SITE FIRST";return;}
+        if(!seenAt(x,y,false)){fieldStatus="Khám phá điểm tập kết trước";return;}
         auto result=field.setRally(0,selectedBuilding,to);tell(result);
         if(result==rts::Result::Ok)rallyMode=false;
         return;
@@ -322,7 +323,7 @@ void commandTile(int x,int y,rts::Id hitId=0){
     if(patrolMode){
         if(selection.empty()){tell(rts::Result::NoSelection);return;}
         const auto result=selection.size()==1?field.patrol(selection.front(),to):field.patrolGroup(selection,to);
-        tell(result);if(result==rts::Result::Ok){patrolMode=false;fieldStatus="PATROL ORDER ACCEPTED";}
+        tell(result);if(result==rts::Result::Ok){patrolMode=false;fieldStatus="Đã nhận lệnh tuần tra";}
         return;
     }
     if(attackMoveMode){
@@ -335,7 +336,7 @@ void commandTile(int x,int y,rts::Id hitId=0){
         fieldStatus=fui::placementMessage(field,selection,*placing,to,seenAt(x,y,true));
         return;
     }
-    if(boxSelect){fieldStatus="DRAG A BOX AROUND YOUR UNITS";return;}
+    if(boxSelect){fieldStatus="Kéo khung quanh các đơn vị";return;}
     for(auto& u:field.units)if(u.owner==0&&u.hp>0&&(hitId?u.id==hitId:rts::distance(u.x,u.y,float(x),float(y))<0.72f)){
         selection={u.id};selectedBuilding=0;fieldStatus=rts::spec(u.kind).name;return;
     }
@@ -344,7 +345,7 @@ void commandTile(int x,int y,rts::Id hitId=0){
         if(rts::Match::producer(b->kind))commandPage=ui::Page::Train;
         return;
     }
-    if(selection.empty()){selectedBuilding=0;fieldStatus="SELECT A UNIT FIRST";return;}
+    if(selection.empty()){selectedBuilding=0;fieldStatus="Chọn đơn vị trước";return;}
     rts::Id enemy=0;
     if(seenAt(x,y,true)){
         for(auto& u:field.units)if(u.owner==1&&u.hp>0&&(hitId?u.id==hitId:rts::distance(u.x,u.y,float(x),float(y))<0.8f)){enemy=u.id;break;}
@@ -364,7 +365,7 @@ void commandTile(int x,int y,rts::Id hitId=0){
         }
         if(b->kind==rts::BuildingKind::Core||b->kind==rts::BuildingKind::Depot){
             for(auto id:selection)ok|=field.deliver(id)==rts::Result::Ok;
-            if(ok){fieldStatus="DELIVERING CARGO";return;}
+            if(ok){fieldStatus="Đang chuyển hàng";return;}
         }
         if(b->kind!=rts::BuildingKind::Garden||field.nodeAt(to)<0){
             selection.clear();selectedBuilding=b->id;fieldStatus=rts::spec(b->kind).name;
@@ -524,7 +525,7 @@ std::string pendingInventoryRoot,storedRoot,pendingResourceRoot;
 bool inventoryReady=false,inventoryScanning=false,inventoryFailed=false;
 std::size_t wavIndex=0,dbIndex=0,midiIndex=0,scriptIndex=0;
 SDL_AudioDeviceID previewAudio=0;
-const char* audioStatus="STOPPED";
+const char* audioStatus="Đã dừng";
 
 // Java posts status from the UI thread, so late callbacks from old requests
 // cannot change the status of the currently selected file.
@@ -541,7 +542,7 @@ void updateMidiState(std::int64_t token,int state){
 }
 const char* midiStatus(){
     std::lock_guard<std::mutex> lock(midiMutex);
-    constexpr const char* labels[]{"STOPPED","PREPARING","PLAYING","FINISHED","PLAY FAILED"};
+    constexpr const char* labels[]{"Đã dừng","Đang chuẩn bị","Đang phát","Đã kết thúc","Phát thất bại"};
     return labels[midiState];
 }
 void openImporter(){
@@ -600,30 +601,30 @@ void stopMidiPreview(){
 void stopPreviewAudio(){
     stopMidiPreview();
     if(previewAudio){SDL_CloseAudioDevice(previewAudio);previewAudio=0;}
-    audioStatus="STOPPED";
+    audioStatus="Đã dừng";
 }
 void playPreviewAudio(){
     stopPreviewAudio();
     if(!inventoryReady||wavIndex>=dataInventory.previewWavs.size())return;
     inventory::Bytes bytes;
     if(!inventory::readPreviewWav(dataInventory.previewWavs[wavIndex],bytes)){
-        audioStatus="FILE CHANGED";return;
+        audioStatus="Tệp đã thay đổi";return;
     }
-    if(!(SDL_WasInit(SDL_INIT_AUDIO)&SDL_INIT_AUDIO)&&SDL_InitSubSystem(SDL_INIT_AUDIO)!=0){audioStatus="AUDIO UNAVAILABLE";return;}
+    if(!(SDL_WasInit(SDL_INIT_AUDIO)&SDL_INIT_AUDIO)&&SDL_InitSubSystem(SDL_INIT_AUDIO)!=0){audioStatus="Không có âm thanh";return;}
     SDL_AudioSpec spec{};
     Uint8* buffer=nullptr;Uint32 length=0;
     SDL_RWops* rw=SDL_RWFromConstMem(bytes.data(),static_cast<int>(bytes.size()));
     if(!rw||!SDL_LoadWAV_RW(rw,1,&spec,&buffer,&length)){
-        audioStatus="WAV LOAD FAILED";return;
+        audioStatus="Lỗi đọc WAV";return;
     }
     spec.callback=nullptr;spec.userdata=nullptr;
     previewAudio=SDL_OpenAudioDevice(nullptr,0,&spec,nullptr,0);
     if(!previewAudio||SDL_QueueAudio(previewAudio,buffer,length)!=0){
-        SDL_FreeWAV(buffer);stopPreviewAudio();audioStatus="AUDIO PLAY FAILED";return;
+        SDL_FreeWAV(buffer);stopPreviewAudio();audioStatus="Lỗi phát âm thanh";return;
     }
     SDL_FreeWAV(buffer);
     SDL_PauseAudioDevice(previewAudio,0);
-    audioStatus="PLAYING";
+    audioStatus="Đang phát";
 }
 void playMidiPreview(){
     stopPreviewAudio();
@@ -674,7 +675,7 @@ void pollInventoryScan(){
         try{inventoryJob=std::async(std::launch::async,[root]{return inventory::scan(root);});}
         catch(...){inventoryFailed=true;inventoryScanning=false;}
     }
-    if(previewAudio&&SDL_GetQueuedAudioSize(previewAudio)==0)audioStatus="FINISHED";
+    if(previewAudio&&SDL_GetQueuedAudioSize(previewAudio)==0)audioStatus="Đã kết thúc";
 }
 
 using DatGraphic=aoe::catalog::Graphic;
@@ -682,7 +683,7 @@ std::vector<DatGraphic> datGraphics;
 
 // Runtime counters describe the latest resource-loading attempt, not gameplay readiness.
 struct ResourceDiagnostics {
-    const char* status = "NO IMPORT PATH";
+    const char* status = "Chưa có đường dẫn";
     std::size_t datGraphics = 0;
     std::size_t graphicsLayers = 0, interfaceLayers = 0;
     std::size_t paletteColors = 0;
@@ -705,7 +706,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     clearSprites();
     for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
     resourceDiagnostics = {};
-    resourceDiagnostics.status = "IMPORT STARTED";
+    resourceDiagnostics.status = "Bắt đầu nhập";
     datGraphics.clear();
     bool preferExpansion = false;
     for (const auto& dat : findGameFiles(root, "empires.dat", true)) {
@@ -721,7 +722,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     resourceDiagnostics.graphicsLayers = graphicsLayers.size();
     resourceDiagnostics.interfaceLayers = interfaceLayers.size();
     if (interfaceLayers.empty() || graphicsLayers.empty()) {
-        resourceDiagnostics.status = "ARCHIVES MISSING";
+        resourceDiagnostics.status = "Thiếu tệp lưu trữ";
         SDL_Log("AOE import: readable interface or graphics archives were not found.");
         return false;
     }
@@ -738,7 +739,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     }
     resourceDiagnostics.paletteColors = paletteSize;
     if (!paletteSize) {
-        resourceDiagnostics.status = "PALETTE INVALID";
+        resourceDiagnostics.status = "Bảng màu lỗi";
         SDL_Log("AOE palette lookup or parse failed: %s", error.c_str());
         return false;
     }
@@ -837,7 +838,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     for (const auto& set : spriteSets) resourceDiagnostics.spriteFrames += set.size();
     resourceDiagnostics.status =
         resourceDiagnostics.datGraphics && resourceDiagnostics.spriteRoles == spriteSets.size()
-        && resourceDiagnostics.flatTerrainFrames ? "SAMPLE DECODED" : "PARTIAL CHECK";
+        && resourceDiagnostics.flatTerrainFrames ? "Đã giải mã mẫu" : "Kiểm tra một phần";
     SDL_Log("AOE sprite roles loaded: %zu/%zu",static_cast<std::size_t>(loadedRoles),spriteSets.size());
     return true;
 }
@@ -854,33 +855,36 @@ bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate,int faci
     return true;
 }
 
-// Small dependency-free bitmap font for the prototype HUD.
-void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
-    const char* alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /-:>.?";
-    const unsigned glyphs[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf,
-    0x2bed,0x6bae,0x3923,0x6b6e,0x79e7,0x79e4,0x396b,0x5bed,0x7497,0x124e,0x5bad,0x4927,0x5fed,0x5fed,0x2b6a,0x6ba4,0x2b7b,0x6bad,0x39ce,0x7492,0x5b6f,0x5b6a,0x5bfd,0x5aad,0x5a92,0x72a7,0,0x12a4,0x01c0,0x0410,0b100010001010100,0b000000000000010,0b111001010000010};
-    for(char c:value){
-        const char* p=std::strchr(alphabet,c);
-        if(p){unsigned bits=glyphs[p-alphabet];for(int j=0;j<15;++j)if(bits&(1u<<(14-j)))fill(r,x+(j%3)*scale,y+(j/3)*scale,scale,scale,{240,225,190,255});}
-        x+=4*scale;
-    }
+// Embedded UTF-8 font; widths and clipping use glyphs, not byte counts.
+aoe::vi::Font hudFont;
+void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2,int available=-1){
+    if(available<0)available=kWidth-x-8;
+    hudFont.draw(r,x,y,value,aoe::vi::fit(value,scale,available),available);
+}
+void centeredText(SDL_Renderer* r,ui::Rect rect,const std::string& label,int preferred=3){
+    while(preferred>1&&aoe::vi::height(preferred)>rect.h+2)--preferred;
+    const int available=std::max(0,rect.w-10);
+    const int size=aoe::vi::fit(label,preferred,available);
+    const int width=std::min(available,aoe::vi::width(label,size));
+    hudText(r,rect.x+std::max(5,(rect.w-width)/2),
+            rect.y+(rect.h-aoe::vi::height(size))/2,label,size,available);
 }
 // Keep this panel separate from the map preview and avoid showing resource IDs.
 void drawResourceDiagnostics(SDL_Renderer* r) {
     const auto& d = resourceDiagnostics;
     constexpr int x = 710;
-    hudText(r,x,142,"RESOURCE CHECK");
+    hudText(r,x,142,"Kiểm tra tài nguyên");
     hudText(r,x,163,d.status);
-    hudText(r,x,184,"DAT GRAPHICS "+std::to_string(d.datGraphics));
-    hudText(r,x,206,"GRAPHICS DRS "+std::to_string(d.graphicsLayers));
-    hudText(r,x,228,"INTERFACE DRS "+std::to_string(d.interfaceLayers));
-    hudText(r,x,250,"PALETTE "+std::to_string(d.paletteColors));
-    hudText(r,x,272,"SPRITE ROLES "+std::to_string(d.spriteRoles)+"/"+std::to_string(spriteSets.size()));
-    hudText(r,x,294,"SPRITE FRAMES "+std::to_string(d.spriteFrames));
-    hudText(r,x,316,"FLAT TILES "+std::to_string(d.flatTerrainFrames));
-    hudText(r,x,338,"OTHER SHAPES "+std::to_string(d.otherTerrainShapes));
-    hudText(r,x,360,"SCENARIOS "+std::to_string(originalScenarios.size()));
-    hudText(r,x,400,"PREVIEW ONLY");
+    hudText(r,x,184,"Đồ họa DAT "+std::to_string(d.datGraphics));
+    hudText(r,x,206,"DRS đồ họa "+std::to_string(d.graphicsLayers));
+    hudText(r,x,228,"DRS giao diện "+std::to_string(d.interfaceLayers));
+    hudText(r,x,250,"Bảng màu "+std::to_string(d.paletteColors));
+    hudText(r,x,272,"Nhóm hình "+std::to_string(d.spriteRoles)+"/"+std::to_string(spriteSets.size()));
+    hudText(r,x,294,"Khung hình "+std::to_string(d.spriteFrames));
+    hudText(r,x,316,"Ô đất phẳng "+std::to_string(d.flatTerrainFrames));
+    hudText(r,x,338,"Hình dạng khác "+std::to_string(d.otherTerrainShapes));
+    hudText(r,x,360,"Kịch bản "+std::to_string(originalScenarios.size()));
+    hudText(r,x,400,"Chỉ xem trước");
     for(const auto& set:spriteSets)if(!set.empty()){
         const auto& f=set.front();
         const float scale=std::min({1.f,100.f/f.w,68.f/f.h});
@@ -924,126 +928,123 @@ constexpr ui::Rect wavPrev{24,466,190,50},wavPlay{230,466,190,50},
                    wavStop{436,466,190,50},wavNext{642,466,190,50};
 void inventoryButtonDraw(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool enabled=true){
     fill(r,rect.x,rect.y,rect.w,rect.h,enabled?Color{47,89,91,255}:Color{54,60,59,255});
-    hudText(r,rect.x+12,rect.y+14,label,2);
+    centeredText(r,rect,label,3);
 }
-std::string hudFilename(const std::filesystem::path& path,std::size_t length){
-    auto label=path.filename().string();
-    std::transform(label.begin(),label.end(),label.begin(),[](unsigned char c){
-        const auto upper=static_cast<char>(std::toupper(c));
-        return (upper>='A'&&upper<='Z')||(upper>='0'&&upper<='9')?upper:'-';
-    });
-    return label.substr(0,length);
+// Preserve filenames (including accents and extensions); pixel fitting is done
+// at the draw site and unsupported scripts use a replacement glyph.
+std::string hudFilename(const std::filesystem::path& path,std::size_t){
+    return path.filename().u8string();
 }
 void drawCatalogScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
-    hudText(r,24,20,"DATABASE REFERENCES",3);
-    inventoryButtonDraw(r,inventoryBack,"BACK");
-    if(!inventoryReady||dataInventory.databases.empty()){hudText(r,24,100,"NO COMPATIBLE DATABASE CATALOG");return;}
+    hudText(r,24,20,"Tham chiếu cơ sở dữ liệu",3);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
+    if(!inventoryReady||dataInventory.databases.empty()){hudText(r,24,100,"Không có danh mục dữ liệu tương thích");return;}
     const auto& d=dataInventory.databases[dbIndex];
     hudText(r,24,80,hudFilename(d.path.parent_path(),24)+" / "+hudFilename(d.path,50),2);
-    hudText(r,24,120,"SOUND GROUPS "+std::to_string(d.sounds),3);
-    hudText(r,24,172,"UNIQUE SLP IDS "+std::to_string(d.graphicLinked)+"/"+std::to_string(d.graphicRefs),3);
-    hudText(r,24,218,"UNIQUE WAV IDS "+std::to_string(d.waveLinked)+"/"+std::to_string(d.waveRefs),3);
-    hudText(r,24,278,"MATCHED HEADERS IN SAME DIRECTORY OR SIBLING BASE",2);
-    hudText(r,24,306,"MISSING IDS MAY BE EXTERNAL OR UNSUPPORTED",2);
-    hudText(r,24,334,"NOT UNIT STATS OR TECHNOLOGY DATA",2);
+    hudText(r,24,120,"Nhóm âm thanh "+std::to_string(d.sounds),3);
+    hudText(r,24,172,"Mã SLP riêng "+std::to_string(d.graphicLinked)+"/"+std::to_string(d.graphicRefs),3);
+    hudText(r,24,218,"Mã WAV riêng "+std::to_string(d.waveLinked)+"/"+std::to_string(d.waveRefs),3);
+    hudText(r,24,278,"Khớp tiêu đề trong cùng thư mục hoặc bộ dữ liệu gốc",2);
+    hudText(r,24,306,"Mã thiếu có thể nằm ngoài hoặc chưa hỗ trợ",2);
+    hudText(r,24,334,"Không phải chỉ số quân hoặc dữ liệu công nghệ",2);
     hudText(r,24,406,std::to_string(dbIndex+1)+"/"+std::to_string(dataInventory.databases.size()),3);
-    inventoryButtonDraw(r,wavPrev,"PREVIOUS",dbIndex>0);
-    inventoryButtonDraw(r,wavNext,"NEXT",dbIndex+1<dataInventory.databases.size());
+    inventoryButtonDraw(r,wavPrev,"Trang trước",dbIndex>0);
+    inventoryButtonDraw(r,wavNext,"Trang sau",dbIndex+1<dataInventory.databases.size());
 }
 void drawMidiScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
-    hudText(r,24,20,"LOCAL MIDI PREVIEW",3);
-    inventoryButtonDraw(r,inventoryBack,"BACK");
+    hudText(r,24,20,"Nghe thử MIDI",3);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
     const auto& entries=dataInventory.previewMidi;
-    hudText(r,24,82,"EVENT STREAMS "+std::to_string(dataInventory.midiEvents.valid)+"/"+std::to_string(dataInventory.midiEvents.seen));
-    if(entries.empty()){hudText(r,24,130,"NO SUPPORTED MIDI PREVIEWS",3);return;}
+    hudText(r,24,82,"Luồng sự kiện "+std::to_string(dataInventory.midiEvents.valid)+"/"+std::to_string(dataInventory.midiEvents.seen));
+    if(entries.empty()){hudText(r,24,130,"Không có MIDI hỗ trợ",3);return;}
     const auto& e=entries[midiIndex];
     hudText(r,24,122,hudFilename(e.path,90),2);
-    hudText(r,24,165,"FORMAT "+std::to_string(e.info.format)+" - TRACKS "+std::to_string(e.info.tracks),3);
-    hudText(r,24,211,"EVENTS "+std::to_string(e.info.events),3);
-    hudText(r,24,257,"DURATION MS "+std::to_string(e.info.durationMs),3);
-    hudText(r,24,306,"ANDROID PLAYBACK - LOCAL FILE - NO AUTOPLAY");
+    hudText(r,24,165,"Định dạng "+std::to_string(e.info.format)+" - Số rãnh "+std::to_string(e.info.tracks),3);
+    hudText(r,24,211,"Sự kiện "+std::to_string(e.info.events),3);
+    hudText(r,24,257,"Thời lượng (ms) "+std::to_string(e.info.durationMs),3);
+    hudText(r,24,306,"Phát tệp trên thiết bị, không tự phát");
     hudText(r,24,362,midiStatus(),3);
     hudText(r,444,362,std::to_string(midiIndex+1)+"/"+std::to_string(entries.size()),3);
-    inventoryButtonDraw(r,wavPrev,"PREVIOUS",midiIndex>0);
-    inventoryButtonDraw(r,wavPlay,"PLAY");
-    inventoryButtonDraw(r,wavStop,"STOP");
-    inventoryButtonDraw(r,wavNext,"NEXT",midiIndex+1<entries.size());
+    inventoryButtonDraw(r,wavPrev,"Trang trước",midiIndex>0);
+    inventoryButtonDraw(r,wavPlay,"Phát");
+    inventoryButtonDraw(r,wavStop,"Dừng");
+    inventoryButtonDraw(r,wavNext,"Trang sau",midiIndex+1<entries.size());
 }
 void drawScriptScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
-    hudText(r,24,20,"SCRIPT FILE INSPECTOR",3);
-    inventoryButtonDraw(r,inventoryBack,"BACK");
+    hudText(r,24,20,"Kiểm tra tệp kịch bản",3);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
     const auto& entries=dataInventory.scripts;
-    hudText(r,24,82,"AI TEXT "+std::to_string(dataInventory.ai.valid)+"/"+std::to_string(dataInventory.ai.seen)+
-            " - PER TEXT "+std::to_string(dataInventory.per.valid)+"/"+std::to_string(dataInventory.per.seen));
-    if(entries.empty()){hudText(r,24,130,"NO VALID TEXT FILES",3);return;}
+    hudText(r,24,82,"Văn bản AI "+std::to_string(dataInventory.ai.valid)+"/"+std::to_string(dataInventory.ai.seen)+
+            " - Văn bản PER "+std::to_string(dataInventory.per.valid)+"/"+std::to_string(dataInventory.per.seen));
+    if(entries.empty()){hudText(r,24,130,"Không có tệp văn bản hợp lệ",3);return;}
     const auto& e=entries[scriptIndex];
     hudText(r,24,122,hudFilename(e.path,90),2);
-    hudText(r,24,165,std::string(e.per?"PER":"AI")+" - BYTES "+std::to_string(e.bytes),3);
-    hudText(r,24,211,"LINES "+std::to_string(e.lines)+" - NONBLANK "+std::to_string(e.nonblank),3);
-    hudText(r,24,257,"LONGEST LINE "+std::to_string(e.longestLine)+" BYTES",3);
-    hudText(r,24,306,"TEXT METADATA ONLY - NO SCRIPT EXECUTION");
+    hudText(r,24,165,std::string(e.per?"PER":"AI")+" - byte "+std::to_string(e.bytes),3);
+    hudText(r,24,211,"Số dòng "+std::to_string(e.lines)+" - Có nội dung "+std::to_string(e.nonblank),3);
+    hudText(r,24,257,"Dòng dài nhất "+std::to_string(e.longestLine)+" byte",3);
+    hudText(r,24,306,"Chỉ kiểm tra thông tin văn bản, không chạy kịch bản");
     hudText(r,24,362,std::to_string(scriptIndex+1)+"/"+std::to_string(entries.size()),3);
     inventoryButtonDraw(r,localWavsButton,"AI",!entries.front().per);
     inventoryButtonDraw(r,archiveWavsButton,"PER",entries.back().per);
-    inventoryButtonDraw(r,wavPrev,"PREVIOUS",scriptIndex>0);
-    inventoryButtonDraw(r,wavNext,"NEXT",scriptIndex+1<entries.size());
+    inventoryButtonDraw(r,wavPrev,"Trang trước",scriptIndex>0);
+    inventoryButtonDraw(r,wavNext,"Trang sau",scriptIndex+1<entries.size());
 }
 void drawInventoryScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
-    hudText(r,24,20,"IMPORTED FILE CHECKS",3);
-    inventoryButtonDraw(r,catalogButton,"CATALOG",inventoryReady);
+    hudText(r,24,14,"Kiểm tra tệp đã nhập",3,310);
+    inventoryButtonDraw(r,catalogButton,"Danh mục",inventoryReady);
     inventoryButtonDraw(r,midiButton,"MIDI",inventoryReady);
-    inventoryButtonDraw(r,scriptButton,"SCRIPTS",inventoryReady);
-    inventoryButtonDraw(r,inventoryBack,"BACK");
+    inventoryButtonDraw(r,scriptButton,"Kịch bản",inventoryReady);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
     if(!inventoryReady){
-        hudText(r,24,95,inventoryScanning?"SCANNING LOCAL FILES":inventoryFailed?"SCAN FAILED":"NO IMPORT DATA",3);return;
+        hudText(r,24,95,inventoryScanning?"Đang quét tệp":inventoryFailed?"Quét thất bại":"Chưa nhập dữ liệu",3);return;
     }
     const auto& d=dataInventory;
     auto counts=[&](int x,int y,const std::string& label,inventory::Count c){
-        hudText(r,x,y,label+" "+std::to_string(c.valid)+"/"+std::to_string(c.seen));
+        hudText(r,x,y,label+" "+std::to_string(c.valid)+"/"+std::to_string(c.seen),2,410);
     };
-    hudText(r,24,70,"STRUCTURE VALID / FOUND",2);
-    counts(24,101,"DATABASE VERSION",{d.datCatalog.seen,d.dat.valid});
-    counts(24,127,"DRS TABLES",d.drs);
-    counts(24,153,"SCN HEADERS",d.scenario);
-    counts(24,179,"CPN CPX TABLES",d.campaign);
+    hudText(r,24,70,"Cấu trúc hợp lệ / tìm thấy",2);
+    counts(24,101,"Phiên bản dữ liệu",{d.datCatalog.seen,d.dat.valid});
+    counts(24,127,"Bảng DRS",d.drs);
+    counts(24,153,"Tiêu đề SCN",d.scenario);
+    counts(24,179,"Bảng CPN/CPX",d.campaign);
     counts(24,205,"PCM WAV",d.wav);
-    counts(24,231,"MIDI EVENTS",d.midiEvents);
-    counts(24,257,"AI TEXT",d.ai);
-    counts(24,283,"PER TEXT",d.per);
-    hudText(r,444,101,"DRS ENTRIES "+std::to_string(d.drsEntries));
-    hudText(r,444,127,"SLP HEADERS "+std::to_string(d.drsSlpHeaders)+"/"+std::to_string(d.slpEntries));
-    hudText(r,444,153,"DRS PCM WAV "+std::to_string(d.drsPcmWaves)+"/"+std::to_string(d.drsWaveEntries));
-    hudText(r,444,179,"CAMPAIGN HEADERS "+std::to_string(d.campaignClassicHeaders)+"/"+std::to_string(d.campaignMembers));
-    hudText(r,444,205,"STANDALONE MAPS "+std::to_string(d.standaloneMaps));
-    hudText(r,444,231,"CAMPAIGN MAPS "+std::to_string(d.campaignMaps));
-    hudText(r,444,257,"MAPS WITH OBJECTS "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
-    hudText(r,444,283,"READ ERRORS "+std::to_string(d.readErrors));
-    hudText(r,24,310,"OTHER DAT "+std::to_string(d.auxiliaryDat)+" - CATALOG "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen));
-    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited||d.midiLimited||d.scriptLimited?"SCAN LIMITED - COUNTS PARTIAL":"READ ONLY - AI NOT EXECUTED");
-    hudText(r,24,382,"WAV PREVIEW",3);
-    inventoryButtonDraw(r,localWavsButton,"FILES "+std::to_string(d.standaloneWavs),d.standaloneWavs>0);
+    counts(24,231,"Sự kiện MIDI",d.midiEvents);
+    counts(24,257,"Văn bản AI",d.ai);
+    counts(24,283,"Văn bản PER",d.per);
+    hudText(r,444,101,"Mục DRS "+std::to_string(d.drsEntries));
+    hudText(r,444,127,"Tiêu đề SLP "+std::to_string(d.drsSlpHeaders)+"/"+std::to_string(d.slpEntries));
+    hudText(r,444,153,"WAV PCM trong DRS "+std::to_string(d.drsPcmWaves)+"/"+std::to_string(d.drsWaveEntries));
+    hudText(r,444,179,"Tiêu đề chiến dịch "+std::to_string(d.campaignClassicHeaders)+"/"+std::to_string(d.campaignMembers));
+    hudText(r,444,205,"Bản đồ riêng "+std::to_string(d.standaloneMaps));
+    hudText(r,444,231,"Bản đồ chiến dịch "+std::to_string(d.campaignMaps));
+    hudText(r,444,257,"Bản đồ có đối tượng "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
+    hudText(r,444,283,"Lỗi đọc "+std::to_string(d.readErrors));
+    hudText(r,24,310,"DAT khác "+std::to_string(d.auxiliaryDat)+" - Danh mục "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen));
+    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited||d.midiLimited||d.scriptLimited?"Quét giới hạn, số liệu chưa đầy đủ":"Chỉ đọc, không chạy AI");
+    hudText(r,24,382,"Nghe thử WAV",3);
+    inventoryButtonDraw(r,localWavsButton,"Tệp "+std::to_string(d.standaloneWavs),d.standaloneWavs>0);
     inventoryButtonDraw(r,archiveWavsButton,"DRS "+std::to_string(d.archiveWavs),d.archiveWavs>0);
     const bool hasWav=!d.previewWavs.empty();
-    hudText(r,24,420,hasWav?std::to_string(wavIndex+1)+"/"+std::to_string(d.previewWavs.size()):"NONE");
+    hudText(r,24,420,hasWav?std::to_string(wavIndex+1)+"/"+std::to_string(d.previewWavs.size()):"Không có");
     hudText(r,444,420,audioStatus);
     if(hasWav){
         const auto& a=d.previewWavs[wavIndex];
         auto label=hudFilename(a.path,68);
-        if(a.size)label+=" / ID "+std::to_string(a.id);
+        if(a.size)label+=" / Mã "+std::to_string(a.id);
         hudText(r,24,444,label);
     }
-    inventoryButtonDraw(r,wavPrev,"PREVIOUS",hasWav);
-    inventoryButtonDraw(r,wavPlay,"PLAY",hasWav);
-    inventoryButtonDraw(r,wavStop,"STOP",hasWav);
-    inventoryButtonDraw(r,wavNext,"NEXT",hasWav);
+    inventoryButtonDraw(r,wavPrev,"Trang trước",hasWav);
+    inventoryButtonDraw(r,wavPlay,"Phát",hasWav);
+    inventoryButtonDraw(r,wavStop,"Dừng",hasWav);
+    inventoryButtonDraw(r,wavNext,"Trang sau",hasWav);
 }
 
 libui::State libraryState(){
@@ -1059,36 +1060,36 @@ void drawMapBrowser(SDL_Renderer* r){
     const auto st=libraryState();
     fill(r,0,0,960,540,{18,28,37,255});
     fill(r,0,0,960,55,{29,48,53,255});
-    hudText(r,24,20,"DATA LIBRARY",3);
-    inventoryButtonDraw(r,importButton,"IMPORT DATA",!st.busy);
-    inventoryButtonDraw(r,libui::exploreButton,"EXPLORE",st.preview);
-    inventoryButtonDraw(r,libui::viewButton,isoPreview?"TOP VIEW":"ISO VIEW",st.preview);
-    inventoryButtonDraw(r,libui::playButton,"PLAY RTS");
+    hudText(r,24,14,"Thư viện dữ liệu",3,174);
+    inventoryButtonDraw(r,importButton,"Nhập dữ liệu",!st.busy);
+    inventoryButtonDraw(r,libui::exploreButton,"Khám phá",st.preview);
+    inventoryButtonDraw(r,libui::viewButton,isoPreview?"Nhìn từ trên":"Nhìn phối cảnh",st.preview);
+    inventoryButtonDraw(r,libui::playButton,"Về trận đấu");
     fill(r,22,58,916,27,{31,50,62,255});
     const bool partial=inventoryReady&&(dataInventory.incomplete||dataInventory.readErrors||dataInventory.mapsLimited||
         dataInventory.audioLimited||dataInventory.midiLimited||dataInventory.scriptLimited);
-    hudText(r,30,66,libui::status(transfer,!storedRoot.empty(),inventoryScanning,inventoryReady,inventoryFailed,partial),2);
-    hudText(r,724,66,"READ ONLY",2);
-    inventoryButtonDraw(r,inventoryButton,"FILE CHECKS",st.ready);
+    hudText(r,30,66,libui::status(transfer,!storedRoot.empty(),inventoryScanning,inventoryReady,inventoryFailed,partial),2,680);
+    hudText(r,724,66,"Chỉ đọc",2);
+    inventoryButtonDraw(r,inventoryButton,"Kiểm tra tệp",st.ready);
     if(!st.hasMap){
         fill(r,22,100,668,388,{24,40,51,255});
         if(st.busy){
-            hudText(r,42,124,"IMPORT IN PROGRESS",3);
-            hudText(r,42,175,"PROCESSED MIB "+std::to_string(transfer.bytes/(1024*1024)),3);
-            hudText(r,42,213,"RETAINED FILES "+std::to_string(transfer.files),3);
-            hudText(r,42,269,"KEEP THE APP OPEN WHILE COPYING AND CHECKING.",2);
-            hudText(r,42,305,"YOUR PREVIOUS COPY IS NOT REPLACED UNTIL VALIDATED.",2);
-            hudText(r,42,351,"THIS IS LOCAL STORAGE ONLY.",2);
+            hudText(r,42,124,"Đang nhập",3);
+            hudText(r,42,175,"Đã xử lý (MiB) "+std::to_string(transfer.bytes/(1024*1024)),3);
+            hudText(r,42,213,"Số tệp đã giữ "+std::to_string(transfer.files),3);
+            hudText(r,42,269,"Giữ ứng dụng mở khi sao chép và kiểm tra.",2);
+            hudText(r,42,305,"Dữ liệu cũ chỉ được thay thế sau khi xác thực.",2);
+            hudText(r,42,351,"Dữ liệu chỉ lưu trên thiết bị.",2);
         }else{
-            hudText(r,42,124,inventoryScanning?"CHECKING LOCAL FILES":inventoryFailed?"SCAN FAILED":
-                st.ready?"NO SUPPORTED MAPS":storedRoot.empty()?"NO LOCAL DATA":"DATA STORED",3);
-            hudText(r,42,167,"1  TAP IMPORT DATA.",2);
-            hudText(r,42,193,"2  CHOOSE AOE1 ZIP OR YOUR EXTRACTED GAME FOLDER.",2);
-            hudText(r,42,219,"3  WAIT FOR LOCAL CHECKS, THEN OPEN FILE CHECKS.",2);
-            inventoryButtonDraw(r,libui::emptyImport,"IMPORT ZIP OR FOLDER");
-            if(st.canRescan)inventoryButtonDraw(r,libui::rescanButton,"RETRY FILE SCAN");
-            hudText(r,42,405,"IMPORT IS OPTIONAL. PLAY RTS RETURNS TO THE GAME.",2);
-            hudText(r,42,435,"IMPORTED DATA IS NOT USED FOR PLAYABLE MATCHES.",2);
+            hudText(r,42,124,inventoryScanning?"Đang kiểm tra tệp":inventoryFailed?"Quét thất bại":
+                st.ready?"Không có bản đồ được hỗ trợ":storedRoot.empty()?"Chưa có dữ liệu":"Đã lưu dữ liệu",3);
+            hudText(r,42,167,"1. Chạm Nhập dữ liệu.",2);
+            hudText(r,42,193,"2. Chọn aoe1.zip hoặc thư mục trò chơi đã giải nén.",2);
+            hudText(r,42,219,"3. Chờ kiểm tra rồi mở mục Kiểm tra tệp.",2);
+            inventoryButtonDraw(r,libui::emptyImport,"Nhập ZIP hoặc thư mục");
+            if(st.canRescan)inventoryButtonDraw(r,libui::rescanButton,"Quét lại tệp");
+            hudText(r,42,405,"Không bắt buộc nhập. Chọn Về trận đấu để chơi.",2);
+            hudText(r,42,435,"Dữ liệu đã nhập không được dùng trong trận đấu.",2);
         }
         if(st.ready)drawResourceDiagnostics(r);
         return;
@@ -1097,7 +1098,7 @@ void drawMapBrowser(SDL_Renderer* r){
     const auto& entry=originalScenarios[mapIndex];
     auto name=hudFilename(entry.path,65);
     if(entry.member)name+=" / "+std::to_string(entry.member);
-    hudText(r,30,98,name);
+    hudText(r,30,98,name,2,660);
     inventoryButtonDraw(r,standaloneJump,"SCN SCX "+std::to_string(dataInventory.standaloneMaps),dataInventory.standaloneMaps>0);
     inventoryButtonDraw(r,campaignJump,"CPN CPX "+std::to_string(dataInventory.campaignMaps),dataInventory.campaignMaps>0);
     hudText(r,30,122,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
@@ -1119,7 +1120,7 @@ void drawMapBrowser(SDL_Renderer* r){
             if(previewTexture){
                 SDL_Rect destination{previewX,previewY,previewW,previewH};
                 SDL_RenderCopy(r,previewTexture,nullptr,&destination);
-            }else hudText(r,previewX,previewY,"PREVIEW TEXTURE ERROR");
+            }else hudText(r,previewX,previewY,"Lỗi hình xem trước");
         }
     }
     if(previewMap.width&&previewMap.height){
@@ -1134,14 +1135,14 @@ void drawMapBrowser(SDL_Renderer* r){
             if(isoPreview){float scale=330.f/(m.width+m.height);x=int(310+(o.x+m.height-o.y)*scale);y=int(142+(o.x+o.y)*scale*.5f);}
             fill(r,x,y,1,1,colors[o.owner]);
         }
-        hudText(r,30,146,m.objectsValid?"OBJECTS "+std::to_string(m.objects.size()):"OBJECT DATA INVALID");
+        hudText(r,30,146,m.objectsValid?"Đối tượng "+std::to_string(m.objects.size()):"Dữ liệu đối tượng lỗi",2,260);
         for(unsigned i=0;i<9;++i){
             fill(r,30,171+int(i)*24,10,10,colors[i]);
             hudText(r,48,171+int(i)*24,std::to_string(i)+": "+std::to_string(counts[i]));
         }
-    }else hudText(r,30,146,"MAP DECODE FAILED");
-    inventoryButtonDraw(r,libui::previousButton,"PREVIOUS",st.previous);
-    inventoryButtonDraw(r,libui::nextButton,"NEXT",st.next);
+    }else hudText(r,30,146,"Giải mã bản đồ thất bại");
+    inventoryButtonDraw(r,libui::previousButton,"Trang trước",st.previous);
+    inventoryButtonDraw(r,libui::nextButton,"Trang sau",st.next);
     hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);
 
 }
@@ -1163,7 +1164,7 @@ void drawOriginalExplore(SDL_Renderer* r){
         if(px>=0&&px<kWidth&&py>=65&&py<kHeight)fill(r,px-2,py-2,4,4,o.owner==0?Color{190,190,190,255}:Color{70,140,255,255});
     }
     SDL_RenderSetClipRect(r,nullptr);
-    hudText(r,20,20,"ORIGINAL TERRAIN - EXPLORE ONLY",2);hudText(r,820,20,"BACK",3);
+    hudText(r,20,20,"Địa hình đã nhập - chỉ khám phá",2);hudText(r,820,20,"Quay lại",3);
 }
 std::vector<uint8_t> explored(kColumns*kRows,0),visible(kColumns*kRows,0);
 bool seenAt(float x,float y,bool current){
@@ -1217,7 +1218,7 @@ bool loadField(bool automatic){
     field=std::move(s.match);missionMenu=guideOpen=producerOpen=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
     selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
-    fieldStatus="MATCH LOADED - PRESS RESUME";commandPage=ui::Page::Match;
+    fieldStatus="Đã tải trận - chạm Tiếp tục";commandPage=ui::Page::Match;
     return true;
 }
 bool commandActive(const ui::Command& c){
@@ -1238,19 +1239,17 @@ bool commandActive(const ui::Command& c){
 void drawUiButton(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool active=false){
     fill(r,rect.x,rect.y,rect.w,rect.h,active?Color{45,109,104,255}:Color{42,56,65,255});
     fill(r,rect.x,rect.y+rect.h-3,rect.w,3,active?Color{104,204,177,255}:Color{65,84,94,255});
-    const int scale=label.size()*12+12<=std::size_t(rect.w)&&rect.h>=28?3:label.size()*8+10<=std::size_t(rect.w)?2:1;
-    hudText(r,rect.x+std::max(4,(rect.w-int(label.size())*4*scale)/2),
-            rect.y+(rect.h-5*scale)/2,label,scale);
+    centeredText(r,{rect.x,rect.y,rect.w,rect.h-3},label);
 }
 std::string actionCost(ui::Action action){
     if(auto kind=buildAction(action))return costLabel(rts::spec(*kind).cost);
     if(auto kind=trainAction(action))return costLabel(rts::spec(*kind).cost);
     if(auto kind=researchAction(action)){
         const auto& t=field.teams[0];
-        if(t.research==*kind)return "PAID";
+        if(t.research==*kind)return "Đã trả";
         const int level=*kind==rts::Research::Tier?t.tier:*kind==rts::Research::Power?t.power:*kind==rts::Research::Armor?t.armor:t.logistics;
-        if(*kind==rts::Research::Tier&&level>=3)return "TIER 3/3";
-        if(*kind!=rts::Research::Tier&&level>=t.tier)return "LEVEL "+std::to_string(level)+"/3";
+        if(*kind==rts::Research::Tier&&level>=3)return "Cấp 3/3";
+        if(*kind!=rts::Research::Tier&&level>=t.tier)return "Mức "+std::to_string(level)+"/3";
         return costLabel(field.researchCost(0,*kind));
     }
     return {};
@@ -1267,23 +1266,23 @@ void drawContextHud(SDL_Renderer* r){
     int done=0,total=0;
     if(const auto* b=field.building(selectedBuilding)){
         const auto& info=rts::spec(b->kind);
-        status=std::string(info.name)+" HP "+std::to_string(b->hp);
+        status=std::string(info.name)+" Máu "+std::to_string(b->hp);
         if(!b->complete()){
-            status+=" BUILD "+std::to_string(100*b->work/std::max(1,info.work))+" PCT";
+            status+=" Xây "+std::to_string(100*b->work/std::max(1,info.work))+"%";
             done=b->work;total=info.work;
         }else if(!b->queue.empty()){
             const auto& job=rts::spec(b->queue.front());
-            status+=" / "+std::string(job.name)+(b->trainRemaining>0?" "+std::to_string((b->trainRemaining+rts::hz-1)/rts::hz)+"S":" WAIT");
-            status+=" Q "+std::to_string(b->queue.size());
+            status+=" / "+std::string(job.name)+(b->trainRemaining>0?" "+std::to_string((b->trainRemaining+rts::hz-1)/rts::hz)+" giây":" Chờ");
+            status+=" Chờ "+std::to_string(b->queue.size());
             total=job.train;done=total-b->trainRemaining;
         }else{
-            status+=b->hasRally?" RALLY SET":"";
+            status+=b->hasRally?" Đã tập kết":"";
             done=b->hp;total=info.hp;
         }
     }else if(selection.size()==1){
         if(const auto* u=field.unit(selection.front())){
-            status=std::string(rts::spec(u->kind).name)+" "+rts::orderName(u->order)+" HP "+std::to_string(u->hp);
-            if(u->cargo>0)status+=" CARGO "+std::to_string(u->cargo);
+            status=std::string(rts::spec(u->kind).name)+" "+rts::orderName(u->order)+" Máu "+std::to_string(u->hp);
+            if(u->cargo>0)status+=" Hàng "+std::to_string(u->cargo);
             done=u->hp;total=rts::spec(u->kind).hp;
         }
     }else if(!selection.empty()){
@@ -1291,21 +1290,21 @@ void drawContextHud(SDL_Renderer* r){
         for(auto id:selection)if(auto* u=field.unit(id)){
             done+=u->hp;total+=rts::spec(u->kind).hp;patrolling+=u->order==rts::Order::Patrol;
         }
-        status=std::to_string(selection.size())+" SELECTED / "+std::to_string(patrolling)+" PATROL";
+        status=std::to_string(selection.size())+" đã chọn / "+std::to_string(patrolling)+" tuần tra";
     }else{
         const auto idle=std::count_if(field.units.begin(),field.units.end(),[](const auto& u){
             return u.owner==0&&u.hp>0&&u.kind==rts::UnitKind::Crew&&u.order==rts::Order::Idle;
         });
-        status=std::to_string(idle)+" IDLE CREW / SELECT A UNIT OR BUILDING";
+        status=std::to_string(idle)+" công nhân rảnh / Chọn quân hoặc nhà";
     }
-    hudText(r,30,77,status.substr(0,54),2);
+    hudText(r,30,74,status,2,438);
     contextBar(r,30,90,438,done,total,{111,190,165,255});
-    const char* names[]{"NONE","NEXT TIER","POWER","ARMOR","LOGISTICS"};
+    const char* names[]{"Không có","Nâng cấp","Sức mạnh","Giáp","Hậu cần"};
     int duration=rts::Match::researchDuration(t.research);
     if(duration){
-        hudText(r,490,77,std::string("RESEARCH ")+names[unsigned(t.research)]+" "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz)+"S",2);
+        hudText(r,490,74,std::string("Nghiên cứu ")+names[unsigned(t.research)]+" "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz)+" giây",2);
         contextBar(r,490,90,440,duration-t.researchRemaining,duration,{228,181,91,255});
-    }else hudText(r,490,77,"TECH / POWER "+std::to_string(t.power)+" ARMOR "+std::to_string(t.armor)+" LOG "+std::to_string(t.logistics),2);
+    }else hudText(r,490,74,"Công nghệ / Sức mạnh "+std::to_string(t.power)+" Giáp "+std::to_string(t.armor)+" Hậu cần "+std::to_string(t.logistics),2);
 }
 void drawProducerPanel(SDL_Renderer* r){
     const auto ids=offers::producers(field,0);
@@ -1314,32 +1313,32 @@ void drawProducerPanel(SDL_Renderer* r){
     const auto panel=ui::producerPanel;
     fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
     fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
-    hudText(r,128,115,"PRODUCTION SITES",3);
+    hudText(r,128,108,"Công trình sản xuất",3,500);
     hudText(r,650,117,std::to_string(producerPage+1)+"/"+std::to_string(pages),2);
-    hudText(r,128,136,"TAP A SITE TO SELECT / TIME PAUSED",2);
-    if(ids.empty())hudText(r,128,203,"NO PRODUCTION SITES",3);
+    hudText(r,128,132,"Chạm công trình để chọn / Đã tạm dừng",2,694);
+    if(ids.empty())hudText(r,128,203,"Chưa có công trình sản xuất",3);
     for(unsigned row=0;row<ui::producersPerPage;++row){
         const auto i=producerPage*ui::producersPerPage+row;
         if(i>=ids.size())break;
         const auto* b=field.building(ids[i]);if(!b)continue;
         const auto q=ui::producerRow(row);
         fill(r,q.x,q.y,q.w,q.h,b->id==selectedBuilding?Color{38,84,81,255}:Color{31,50,62,255});
-        hudText(r,q.x+8,q.y+6,std::string(rts::spec(b->kind).name)+"  "+std::to_string(b->cell.x)+"/"+std::to_string(b->cell.y),2);
-        const auto info=b->complete()?"HP "+std::to_string(b->hp)+"  Q "+std::to_string(b->queue.size())+"/3"+(b->hasRally?" RALLY":""):
-            "BUILD "+std::to_string(100*b->work/std::max(1,rts::spec(b->kind).work))+" PCT";
-        hudText(r,q.x+8,q.y+22,info,2);
+        hudText(r,q.x+8,q.y+6,std::string(rts::spec(b->kind).name)+"  "+std::to_string(b->cell.x)+"/"+std::to_string(b->cell.y),2,232);
+        const auto info=b->complete()?"Máu "+std::to_string(b->hp)+"  Chờ "+std::to_string(b->queue.size())+"/3"+(b->hasRally?" Tập kết":""):
+            "Xây "+std::to_string(100*b->work/std::max(1,rts::spec(b->kind).work))+"%";
+        hudText(r,q.x+8,q.y+22,info,2,232);
         for(unsigned j=0;j<3;++j){
             const auto cell=ui::queueSlot(row,j);
             const bool has=j<b->queue.size(),active=has&&j==0;
             fill(r,cell.x,cell.y,cell.w,cell.h,active?Color{45,109,104,255}:has?Color{43,65,76,255}:Color{20,37,47,255});
-            hudText(r,cell.x+5,cell.y+6,offers::jobLabel(*b,j),2);
+            hudText(r,cell.x+5,cell.y+6,offers::jobLabel(*b,j),2,cell.w-12);
             if(active){const auto& job=rts::spec(b->queue.front());contextBar(r,cell.x+5,cell.y+23,cell.w-10,job.train-b->trainRemaining,job.train,{111,190,165,255});}
         }
     }
-    if(producerPage>0)drawUiButton(r,ui::producerPrev,"PREVIOUS");
-    if(producerPage+1<pages)drawUiButton(r,ui::producerNext,"NEXT");
-    hudText(r,455,397,"SITES "+std::to_string(ids.size()),2);
-    drawUiButton(r,ui::producerClose,"CLOSE");
+    if(producerPage>0)drawUiButton(r,ui::producerPrev,"Trang trước");
+    if(producerPage+1<pages)drawUiButton(r,ui::producerNext,"Trang sau");
+    hudText(r,455,397,"Số nhà "+std::to_string(ids.size()),2);
+    drawUiButton(r,ui::producerClose,"Đóng");
 }
 void drawPrototypeHud(SDL_Renderer* r){
     const auto& t=field.teams[0];
@@ -1348,15 +1347,15 @@ void drawPrototypeHud(SDL_Renderer* r){
         std::to_string(field.population(0))+"/"+std::to_string(field.capacity(0)),
         std::to_string(t.stock[0]),std::to_string(t.stock[1]),std::to_string(t.stock[2]),
         std::to_string(t.stock[3]),std::to_string(t.tier)}};
-    const char* names[]={"POP","TIMBER","METAL","STONE","SUPPLY","TIER"};
+    const char* names[]={"Dân số","Gỗ","Kim loại","Đá","Tiếp tế","Cấp"};
     const Color accents[]={{130,173,212,255},{111,183,127,255},{218,177,80,255},
                            {153,169,178,255},{224,135,112,255},{123,201,181,255}};
     for(int i=0;i<6;++i){
         const int x=22+i*127;
         fill(r,x,5,120,36,{31,50,62,255});
-        fill(r,x,5,3,36,accents[i]);hudText(r,x+10,7,names[i],2);hudText(r,x+10,21,values[i],3);
+        fill(r,x,5,3,36,accents[i]);hudText(r,x+10,4,names[i],2,105);hudText(r,x+10,18,values[i],3,105);
     }
-    drawUiButton(r,ui::mapButton,storedRoot.empty()?"DATA / IMPORT":"DATA LIBRARY",storedRoot.empty());
+    drawUiButton(r,ui::mapButton,storedRoot.empty()?"Nhập dữ liệu":"Thư viện dữ liệu",storedRoot.empty());
     fill(r,ui::commandPanel.x,ui::commandPanel.y,ui::commandPanel.w,ui::commandPanel.h,{17,33,44,255});
     for(unsigned i=0;i<ui::pageNames.size();++i)drawUiButton(r,ui::tabRect(i),ui::pageNames[i],static_cast<unsigned>(commandPage)==i);
     auto commands=ui::commands(commandPage);
@@ -1364,69 +1363,68 @@ void drawPrototypeHud(SDL_Renderer* r){
         auto rect=ui::actionRect(i,commands.count);
         const auto& c=commands.data[i];const auto price=actionCost(c.action);
         const auto offer=commandOffer(c.action);
-        const auto label=c.action==ui::Action::Pause&&fieldPaused?"RESUME":c.action==ui::Action::Sound?(fieldSounds?"SOUND ON":"SOUND OFF"):c.label;
+        const auto label=c.action==ui::Action::Pause&&fieldPaused?"Tiếp tục":c.action==ui::Action::Sound?(fieldSounds?"Bật âm thanh":"Tắt âm thanh"):c.label;
         if(!offer){drawUiButton(r,rect,label,commandActive(c));continue;}
         const bool ready=offer->result==rts::Result::Ok;
         drawUiButton(r,{rect.x,rect.y,rect.w,20},label,commandActive(c));
         fill(r,rect.x,rect.y+20,rect.w,24,ready?Color{31,67,62,255}:
             offer->result==rts::Result::NoFunds?Color{110,57,48,255}:Color{53,55,65,255});
         const auto smallText=[&](int y,const std::string& value){
-            int scale=value.size()*8+8<=std::size_t(rect.w)?2:1;
-            hudText(r,rect.x+4,y,value,scale);
+            hudText(r,rect.x+4,y,value,1,rect.w-8);
         };
-        if(!price.empty())smallText(rect.y+21,price);
-        smallText(rect.y+(price.empty()?27:33),offer->detail);
+        if(!price.empty())smallText(rect.y+19,price);
+        smallText(rect.y+(price.empty()?25:31),offer->detail);
     }
     fill(r,22,46,916,27,{24,43,53,255});
-    hudText(r,30,48,rts::missionName(field.mission),2);
-    hudText(r,180,48,std::string(fieldPaused?"PAUSED ":"TIME ")+std::to_string(field.elapsed/rts::hz),2);
-    hudText(r,302,48,"QUEUE "+std::to_string(field.queued(0)),2);
-    if(t.research!=rts::Research::None)hudText(r,405,48,"TECH "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz),2);
-    hudText(r,510,48,"SEL "+std::to_string(selection.size()),2);
-    hudText(r,30,61,fieldStatus.substr(0,55),2);
-    hudText(r,846,61,rts::difficultyName(field.difficulty),2);
+    hudText(r,30,43,rts::missionName(field.mission),2,144);
+    hudText(r,180,43,std::string(fieldPaused?"Dừng ":"Thời gian ")+std::to_string(field.elapsed/rts::hz)+"s",2,116);
+    hudText(r,302,43,"Chờ "+std::to_string(field.queued(0)),2,96);
+    if(t.research!=rts::Research::None)hudText(r,405,43,"NC "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz)+"s",2,98);
+    hudText(r,510,43,"Chọn "+std::to_string(selection.size()),2,104);
+    hudText(r,30,59,fieldStatus,2,802);
+    hudText(r,846,59,rts::difficultyName(field.difficulty),2,90);
     drawContextHud(r);
     std::string objective=rts::missionGoal(field.mission);
     if(field.mission==rts::Mission::SupplyCrossing)
-        objective="DEPOTS "+std::to_string(field.completeDepots())+"/2  SUPPLY "+std::to_string(t.stock[3])+"/"+std::to_string(rts::supplyGoal);
+        objective="Kho "+std::to_string(field.completeDepots())+"/2  Tiếp tế "+std::to_string(t.stock[3])+"/"+std::to_string(rts::supplyGoal);
     else if(field.mission==rts::Mission::HoldRelay)
-        objective="HOLD "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" SEC";
-    hudText(r,620,48,objective,2);
+        objective="Giữ "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" giây";
+    hudText(r,620,43,objective,2,310);
     if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen)
-        drawUiButton(r,ui::resumeButton,"RESUME MATCH",true);
+        drawUiButton(r,ui::resumeButton,"Tiếp tục trận",true);
     if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen){
         const auto p=ui::placementPanel;
         fill(r,p.x,p.y,p.w,p.h,{18,33,44,255});
         const auto kind=*placing;
-        hudText(r,p.x+8,p.y+5,std::string("PLACE ")+rts::spec(kind).name+" / "+costLabel(rts::spec(kind).cost),2);
+        hudText(r,p.x+8,p.y+5,std::string("Xây ")+rts::spec(kind).name+" / "+costLabel(rts::spec(kind).cost),2,p.w-16);
         const bool visibleSite=placementSite&&seenAt(placementSite->x,placementSite->y,true);
         const bool ready=placementSite&&fui::placementReady(field,selection,kind,*placementSite,visibleSite);
-        hudText(r,p.x+8,p.y+20,placementSite?fui::placementMessage(field,selection,kind,*placementSite,visibleSite):"TAP LAND TO PREVIEW",2);
-        drawUiButton(r,ui::placementConfirm,ready?"CONFIRM SITE":"CHECK SITE",ready);
-        drawUiButton(r,ui::placementCancel,"CANCEL");
+        hudText(r,p.x+8,p.y+20,placementSite?fui::placementMessage(field,selection,kind,*placementSite,visibleSite):"Chạm đất để xem vị trí",2,p.w-16);
+        drawUiButton(r,ui::placementConfirm,ready?"Xác nhận đất":"Kiểm tra đất",ready);
+        drawUiButton(r,ui::placementCancel,"Hủy");
     }
     if(field.result||restartPrompt){
         fill(r,285,194,390,143,{18,33,44,255});
         fill(r,285,194,390,4,{91,181,164,255});
         if(restartPrompt){
-            hudText(r,310,218,confirmLoad?"LOAD SAVED MATCH":rts::missionName(pendingMission),3);
-            hudText(r,310,249,confirmLoad?"REPLACE CURRENT MATCH?":std::string("REPLACE MATCH - ")+rts::difficultyName(pendingDifficulty),2);
-            drawUiButton(r,ui::restartYes,"CONFIRM");
-            drawUiButton(r,ui::restartNo,"CANCEL");
+            hudText(r,310,218,confirmLoad?"Tải trận đã lưu":rts::missionName(pendingMission),3);
+            hudText(r,310,249,confirmLoad?"Thay trận hiện tại?":std::string("Thay trận - ")+rts::difficultyName(pendingDifficulty),2);
+            drawUiButton(r,ui::restartYes,"Xác nhận");
+            drawUiButton(r,ui::restartNo,"Hủy");
         }else{
-            hudText(r,370,222,field.result>0?"VICTORY":"DEFEAT",3);
-            hudText(r,328,255,std::string(rts::missionName(field.mission))+" COMPLETE",1);
-            drawUiButton(r,ui::restartOffer,"PLAY AGAIN");
+            hudText(r,370,222,field.result>0?"Chiến thắng":"Thất bại",3);
+            hudText(r,328,255,std::string(rts::missionName(field.mission))+" kết thúc",1);
+            drawUiButton(r,ui::restartOffer,"Chơi lại");
             if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::missionCount)
-                drawUiButton(r,ui::nextMission,"NEXT MISSION");
-            else drawUiButton(r,ui::nextMission,"MISSIONS");
+                drawUiButton(r,ui::nextMission,"Nhiệm vụ sau");
+            else drawUiButton(r,ui::nextMission,"Nhiệm vụ");
         }
     }
     if(missionMenu){
         const auto panel=ui::missionPanel;
         fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
         fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
-        hudText(r,204,96,"CHOOSE DIFFICULTY AND MISSION",3);
+        hudText(r,204,95,"Chọn độ khó và nhiệm vụ",3,552);
         for(unsigned i=0;i<rts::difficultyCount;++i){
             auto level=static_cast<rts::Difficulty>(i);
             drawUiButton(r,ui::difficultyRect(i),rts::difficultyName(level),level==pendingDifficulty);
@@ -1434,27 +1432,27 @@ void drawPrototypeHud(SDL_Renderer* r){
         for(unsigned i=0;i<rts::missionCount;++i){
             auto mission=static_cast<rts::Mission>(i);const auto row=ui::missionRow(i);
             fill(r,row.x,row.y,row.w,row.h,mission==field.mission?Color{39,91,88,255}:Color{32,51,64,255});
-            hudText(r,row.x+12,row.y+8,std::to_string(i+1)+"  "+rts::missionName(mission),3);
-            hudText(r,row.x+12,row.y+33,rts::missionGoal(mission),2);
+            hudText(r,row.x+12,row.y+8,std::to_string(i+1)+"  "+rts::missionName(mission),3,row.w-24);
+            hudText(r,row.x+12,row.y+33,rts::missionGoal(mission),2,row.w-24);
         }
-        hudText(r,204,355,pendingDifficulty==rts::Difficulty::Relaxed?"LATER RAIDS / AT MOST TWO ATTACKERS":
-            pendingDifficulty==rts::Difficulty::Veteran?"EARLY RAIDS / ADVANCED AI":"STANDARD OPENING / NORMAL RAIDS",2);
-        drawUiButton(r,ui::missionCancel,"CANCEL");
+        hudText(r,204,355,pendingDifficulty==rts::Difficulty::Relaxed?"Địch đến muộn / Tối đa 2 quân đột kích":
+            pendingDifficulty==rts::Difficulty::Veteran?"Địch đến sớm / AI nâng cao":"Khởi đầu và đột kích ở mức chuẩn",2);
+        drawUiButton(r,ui::missionCancel,"Hủy");
     }
     if(guideOpen){
         const auto p=ui::guidePanel;
         fill(r,p.x,p.y,p.w,p.h,{15,32,45,255});fill(r,p.x,p.y,p.w,4,{83,213,202,255});
         const auto& page=ui::guidePages[guidePage];
-        hudText(r,154,117,page.title,3);
-        hudText(r,690,117,std::to_string(guidePage+1)+"/"+std::to_string(ui::guidePages.size()),3);
-        hudText(r,154,143,"TIME PAUSED WHILE GUIDE IS OPEN",2);
+        hudText(r,154,112,page.title,3,520);
+        hudText(r,690,112,std::to_string(guidePage+1)+"/"+std::to_string(ui::guidePages.size()),3);
+        hudText(r,154,143,"Trận tạm dừng khi mở hướng dẫn",2);
         for(unsigned i=0;i<page.lines.size();++i){
             fill(r,154,166+int(i)*30,4,12,{83,213,202,255});
-            hudText(r,170,167+int(i)*30,page.lines[i],2);
+            hudText(r,170,167+int(i)*30,page.lines[i],2,636);
         }
-        if(guidePage>0)drawUiButton(r,ui::guidePrev,"PREVIOUS");
-        if(guidePage+1<ui::guidePages.size())drawUiButton(r,ui::guideNext,"NEXT");
-        drawUiButton(r,ui::guideClose,"CLOSE");
+        if(guidePage>0)drawUiButton(r,ui::guidePrev,"Trang trước");
+        if(guidePage+1<ui::guidePages.size())drawUiButton(r,ui::guideNext,"Trang sau");
+        drawUiButton(r,ui::guideClose,"Đóng");
     }
     if(producerOpen)drawProducerPanel(r);
 }
@@ -1661,7 +1659,7 @@ extern "C" int SDL_main(int, char**) {
     }
 
     SDL_Window* window = SDL_CreateWindow(
-        "AOE Android - SDL2 renderer test",
+        "AOE Android - Trận đấu",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         kWidth, kHeight,
         SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -1701,7 +1699,7 @@ extern "C" int SDL_main(int, char**) {
     initSaveSlots();
     std::error_code saveError;
     if(!autoSlot.empty()&&std::filesystem::exists(autoSlot,saveError)){
-        if(!loadField(true)){autoSaveEnabled=false;fieldStatus="AUTOSAVE INVALID - MANUAL SAVE AVAILABLE";}
+        if(!loadField(true)){autoSaveEnabled=false;fieldStatus="Bản tự lưu lỗi - có thể tải bản lưu tay";}
     }
     bool dragging=false, pointerDown=false, touchActive=false, pinching=false;
     SDL_FingerID secondFinger=0;
@@ -1747,7 +1745,7 @@ extern "C" int SDL_main(int, char**) {
             if(hit(ui::restartYes)){
                 if(confirmLoad){
                     if(loadField(false)){autoSaveEnabled=true;saveField(true);}
-                    else{restartPrompt=confirmLoad=false;fieldStatus="NO VALID SAVED MATCH";}
+                    else{restartPrompt=confirmLoad=false;fieldStatus="Không có trận lưu hợp lệ";}
                 }else{
                     const bool changed=field.mission!=pendingMission||field.difficulty!=pendingDifficulty;resetField(pendingMission,pendingDifficulty);
                     if(changed){fieldPaused=true;commandPage=ui::Page::Match;}
@@ -1873,7 +1871,7 @@ extern "C" int SDL_main(int, char**) {
             if(dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing),fieldPaused)){
                 selection=fui::boxUnits(field,camera(world!=nullptr),{float(downX),float(downY)},{float(x),float(y)},fieldPaused);
                 selectedBuilding=0;rallyMode=false;
-                boxSelect=false;fieldStatus=selection.empty()?"NO UNITS SELECTED":"GROUP SELECTED";
+                boxSelect=false;fieldStatus=selection.empty()?"Chưa chọn đơn vị":"Đã chọn nhóm";
             }else if(!dragging)tap(x,y);
         }
         pointerDown=false;dragging=false;
@@ -1881,6 +1879,7 @@ extern "C" int SDL_main(int, char**) {
     while (running) {
         SDL_Event event;
         while(SDL_PollEvent(&event)){
+            if(event.type==SDL_RENDER_DEVICE_RESET)hudFont.clear();
             // Handle lifecycle before input, even while the app is suspended.
             // SDL on Android emits both focus and app events; resume requires
             // all active suspension reasons to be cleared.
@@ -1949,7 +1948,7 @@ extern "C" int SDL_main(int, char**) {
                     else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat){commandAction(ui::Action::Pause);clock.rebase(SDL_GetTicks());}
                     else if(event.key.keysym.sym==SDLK_ESCAPE){
                         if(placing)cancelPlacement();
-                        else {boxSelect=attackMoveMode=patrolMode=rallyMode=false;fieldStatus="TARGET MODE CANCELED";}
+                        else {boxSelect=attackMoveMode=patrolMode=rallyMode=false;fieldStatus="Đã hủy chọn mục tiêu";}
                     }
                 }
                 switch(event.key.keysym.sym){
@@ -2039,6 +2038,7 @@ extern "C" int SDL_main(int, char**) {
     g_importedSprite=nullptr;
     clearSprites();
     if(world)SDL_DestroyTexture(world);
+    hudFont.clear();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();

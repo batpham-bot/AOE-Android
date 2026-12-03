@@ -206,8 +206,8 @@ public final class MainActivity extends SDLActivity {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Nhập dữ liệu game")
-                .setMessage("Chọn aoe1.zip hoặc thư mục dữ liệu bạn sở hữu. Tệp được lưu riêng trên thiết bị và chỉ dùng để kiểm tra/xem dữ liệu. Không cần nhập để chơi RTS độc lập.")
+                .setTitle("Nhập dữ liệu trò chơi")
+                .setMessage("Chọn aoe1.zip hoặc thư mục dữ liệu bạn sở hữu. Tệp được lưu riêng trên thiết bị và chỉ dùng để kiểm tra/xem dữ liệu. Không cần nhập để chơi chiến thuật độc lập.")
                 .setPositiveButton("Chọn ZIP", (dialog, which) -> chooseZip())
                 .setNeutralButton("Chọn thư mục", (dialog, which) -> chooseGameFolder())
                 .setNegativeButton("Đóng", (dialog, which) -> dialog.dismiss())
@@ -284,7 +284,7 @@ public final class MainActivity extends SDLActivity {
         copiedFiles=0;
         lastProgress=0;
         nativeImportProgress(COPY, 0, 0);
-        if (manual) Toast.makeText(this, "Đang sao chép dữ liệu game…", Toast.LENGTH_SHORT).show();
+        if (manual) Toast.makeText(this, "Đang sao chép dữ liệu trò chơi…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             File destination = new File(getFilesDir(), "game_data");
             File staging = new File(getFilesDir(), "game_data_pending");
@@ -318,7 +318,7 @@ public final class MainActivity extends SDLActivity {
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
                     nativeImportProgress(0, bytes, count);
                     nativeGameDataImported(destination.getAbsolutePath(), manual ? 1 : 0);
-                    if (manual) Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu game.", Toast.LENGTH_LONG).show();
+                    if (manual) Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu trò chơi.", Toast.LENGTH_LONG).show();
                 } else {
                     // Preserve a previously valid data set when replacement fails.
                     File previous = hasArchives(destination) ? destination : hasArchives(backup) ? backup : null;

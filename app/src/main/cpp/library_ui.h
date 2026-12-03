@@ -13,17 +13,17 @@ struct Transfer {
 };
 inline const char* status(const Transfer& t,bool stored,bool scanning,bool ready,bool failed,bool partial=false){
     switch(t.phase){
-        case TransferPhase::Copying:return "COPYING LOCAL DATA";
-        case TransferPhase::Checking:return "CHECKING COPIED FILES";
-        case TransferPhase::Failed:return stored?"IMPORT FAILED - PREVIOUS DATA KEPT":"IMPORT FAILED - NO LOCAL DATA";
-        case TransferPhase::Canceled:return stored?"IMPORT CANCELED - PREVIOUS DATA KEPT":"IMPORT CANCELED";
+        case TransferPhase::Copying:return "Đang sao chép dữ liệu";
+        case TransferPhase::Checking:return "Đang kiểm tra tệp đã chép";
+        case TransferPhase::Failed:return stored?"Nhập thất bại, giữ dữ liệu cũ":"Nhập thất bại, chưa có dữ liệu";
+        case TransferPhase::Canceled:return stored?"Đã hủy nhập, giữ dữ liệu cũ":"Đã hủy nhập";
         default:break;
     }
-    if(scanning)return "SCANNING LOCAL FILES";
-    if(failed)return "SCAN FAILED - DATA STILL STORED";
-    if(ready)return partial?"LOCAL DATA CHECKED - PARTIAL":"LOCAL DATA CHECKED";
-    if(stored)return "LOCAL DATA STORED";
-    return "NO LOCAL DATA - IMPORT OPTIONAL";
+    if(scanning)return "Đang quét tệp";
+    if(failed)return "Quét thất bại, vẫn giữ dữ liệu";
+    if(ready)return partial?"Đã kiểm tra một phần dữ liệu":"Đã kiểm tra dữ liệu";
+    if(stored)return "Đã lưu dữ liệu";
+    return "Chưa có dữ liệu, không bắt buộc nhập";
 }
 enum class Action { None, Import, Files, Explore, View, Play, Standalone, Campaign, Previous, Next, Rescan };
 inline constexpr Rect importButton{204,7,166,40},exploreButton{380,7,150,40},

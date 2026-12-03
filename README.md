@@ -5,6 +5,16 @@ separate **read-only** inspector for compatible local classic game data formats.
 
 ## Current status
 
+- Vietnamese is the default in-game language, including the command HUD,
+  match dialogs, help pages, local-data inspector and status messages.
+  Embedded licensed DejaVu Sans glyph atlases support all 146 Vietnamese
+  vowel/letter variants and UTF-8 clipping; no system font or network required.
+  The underlying enum IDs and save format are unchanged. The English command
+  names below describe mechanics; Vietnamese on-screen equivalents are in
+  `docs/INSTALL_VI.txt`. See `app/src/main/assets/licenses/DejaVu.txt`.
+  To regenerate the atlases, run `python tools/generate_vietnamese_font.py <path-to-DejaVuSans.ttf>`
+  with Pillow installed; normal Android builds use the checked-in atlas.
+
 - SDL2 Android app using native C++17; ARM64 APK build.
 - Independent RTS field match: three fixed 30 × 18 boards, original isometric vector art
   and original rules, with no external data requirement.

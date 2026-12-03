@@ -21,14 +21,14 @@ static void training(){
     trainCompare(m,UnitKind::Crew,core,Result::Ok);
     trainCompare(m,UnitKind::Guard,0,Result::NoProducer);
     trainCompare(m,UnitKind::Guard,core,Result::NoProducer);
-    assert(u::training(m,0,UnitKind::Guard,core).detail=="WRONG SITE");
+    assert(u::training(m,0,UnitKind::Guard,core).detail=="Sai công trình");
     trainCompare(m,UnitKind::Rover,0,Result::NeedsTier);
     assert(m.queueUnit(0,UnitKind::Crew)==Result::Ok);
     trainCompare(m,UnitKind::Crew,0,Result::NoCapacity);
     m.addBuilding(0,BuildingKind::Habitat,{3,9},true);
     auto yard=m.addBuilding(0,BuildingKind::Yard,{6,6},false);
     trainCompare(m,UnitKind::Guard,yard,Result::NoProducer);
-    assert(u::training(m,0,UnitKind::Guard,yard).detail=="INCOMPLETE");
+    assert(u::training(m,0,UnitKind::Guard,yard).detail=="Chưa xây xong");
     m.building(yard)->work=spec(BuildingKind::Yard).work;
     m.teams[0].stock={500,500,500,500};
     auto yard2=m.addBuilding(0,BuildingKind::Yard,{7,6},true);
@@ -41,14 +41,14 @@ static void training(){
     assert(m.queueUnit(0,UnitKind::Guard,yard)==Result::Ok);
     trainCompare(m,UnitKind::Guard,yard,Result::QueueFull);
     trainCompare(m,UnitKind::Guard,0,Result::Ok);
-    assert(u::jobLabel(*m.building(yard),0)=="GUARD 7S");
-    assert(u::jobLabel(*m.building(yard),1)=="RANGER");
-    assert(u::jobLabel(*m.building(yard),2)=="GUARD");
-    assert(u::jobLabel(*m.building(yard),3)=="EMPTY");
+    assert(u::jobLabel(*m.building(yard),0)=="Bộ binh 7 giây");
+    assert(u::jobLabel(*m.building(yard),1)=="Xạ thủ");
+    assert(u::jobLabel(*m.building(yard),2)=="Bộ binh");
+    assert(u::jobLabel(*m.building(yard),3)=="Trống");
     m.building(yard)->trainRemaining=0;
-    assert(u::jobLabel(*m.building(yard),0)=="GUARD WAIT");
+    assert(u::jobLabel(*m.building(yard),0)=="Bộ binh Chờ");
     assert(u::cancel(m,0,yard).result==Result::Ok);
-    assert(m.cancelLast(0,yard)==Result::Ok&&u::jobLabel(*m.building(yard),2)=="EMPTY");
+    assert(m.cancelLast(0,yard)==Result::Ok&&u::jobLabel(*m.building(yard),2)=="Trống");
     auto ids=u::producers(m,0);assert(ids==std::vector<Id>({core,yard,yard2}));
     m.building(yard2)->hp=0;assert(u::producers(m,0)==std::vector<Id>({core,yard}));
     assert(u::rally(m,0,yard).result==Result::Ok&&u::rally(m,0,m.core(1)).result==Result::NoProducer);
@@ -61,13 +61,13 @@ static void research(){
         assert(u::research(check,0,kind).result==Result::Ok&&check.teams[0].stock==before);
         assert(check.startResearch(0,kind)==Result::Ok);
         for(unsigned i=0;i<4;++i)assert(check.teams[0].stock[i]==before[i]-cost[i]);
-        assert(u::research(check,0,kind).detail=="IN PROGRESS");
-        assert(u::research(check,0,kind==Research::Tier?Research::Armor:Research::Tier).detail=="TECH BUSY");
+        assert(u::research(check,0,kind).detail=="Đang nghiên cứu");
+        assert(u::research(check,0,kind==Research::Tier?Research::Armor:Research::Tier).detail=="Chờ nghiên cứu");
     }
     m.teams[0].armor=1;assert(u::research(m,0,Research::Armor).result==Result::NeedsTier);
     m.teams[0].tier=m.teams[0].armor=3;
-    assert(u::research(m,0,Research::Tier).detail=="MAX TIER");
-    assert(u::research(m,0,Research::Armor).detail=="MAX LEVEL");
+    assert(u::research(m,0,Research::Tier).detail=="Cấp tối đa");
+    assert(u::research(m,0,Research::Armor).detail=="Mức tối đa");
     m.teams[0].stock={0,0,0,0};assert(u::research(m,0,Research::Power).result==Result::NoFunds);
 }
 static void construction(){
@@ -76,7 +76,7 @@ static void construction(){
     assert(u::construction(m,0,{},BuildingKind::Habitat).result==Result::NoSelection);
     assert(u::construction(m,0,{enemy},BuildingKind::Habitat).result==Result::NoSelection);
     assert(u::construction(m,0,{crew},BuildingKind::Habitat).result==Result::Ok);
-    assert(u::construction(m,0,{crew},BuildingKind::Tower).detail=="NEED TIER 2");
+    assert(u::construction(m,0,{crew},BuildingKind::Tower).detail=="Cần cấp 2");
     assert(m.teams[0].stock==before&&m.unit(crew)->order==Order::Idle);
     assert(m.construct(crew,BuildingKind::Habitat,{5,6})==Result::Ok);
     m.teams[0].stock={0,0,0,0};

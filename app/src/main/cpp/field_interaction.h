@@ -81,12 +81,12 @@ inline const char* placementMessage(const rts::Match& match,const std::vector<rt
                                     rts::BuildingKind kind,Cell site,bool visible){
     // No inspection of hidden cells. A free site is only a preliminary
     // check; construct() still checks a current route before charging.
-    if(!visible)return "EXPLORE SITE FIRST";
+    if(!visible)return "Khám phá vị trí trước";
     for(auto id:ids)if(const auto* u=match.unit(id);u&&u->owner==0&&u->kind==rts::UnitKind::Crew){
         const auto result=match.constructionCheck(id,kind,site);
-        return result==rts::Result::Ok?"SITE FREE - CONFIRM TO CHECK ROUTE":rts::resultText(result);
+        return result==rts::Result::Ok?"Đất trống, xác nhận để kiểm tra đường đi":rts::resultText(result);
     }
-    return "SELECT A CREW";
+    return "Chọn công nhân";
 }
 inline bool placementReady(const rts::Match& match,const std::vector<rts::Id>& ids,
                            rts::BuildingKind kind,Cell site,bool visible){

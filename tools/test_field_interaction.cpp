@@ -64,7 +64,7 @@ void placement(){
     auto kind=BuildingKind::Habitat;
     assert(f::placementReady(m,selected,kind,site,true));
     assert(!f::placementReady(m,selected,kind,site,false));
-    assert(std::string(f::placementMessage(m,selected,kind,site,false))=="EXPLORE SITE FIRST");
+    assert(std::string(f::placementMessage(m,selected,kind,site,false))=="Khám phá vị trí trước");
     assert(!f::placementReady(m,selected,kind,{4,7},true)); // core
     assert(!f::placementReady(m,selected,kind,{5,7},true)); // crew
     assert(!f::placementReady(m,selected,kind,{6,4},true)); // resource

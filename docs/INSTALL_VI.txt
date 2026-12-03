@@ -2,51 +2,53 @@ CÀI ĐẶT APK ARM64
 
 1. Giải nén ZIP tải từ GitHub Actions và cài app-debug.apk.
 2. Mở ứng dụng để chơi trận RTS độc lập, không cần nhập dữ liệu.
+   Giao diện mặc định dùng tiếng Việt có dấu. G = gỗ, KL = kim loại,
+   Đ = đá, TT = tiếp tế trong bảng chi phí.
    Đồ họa riêng có địa hình cỏ/đất/bờ nước, nhà gỗ/đá, cây, quặng,
    nhân vật và hoạt ảnh di chuyển, làm việc, giao chiến. Nhập dữ liệu
    chỉ dành cho thư viện kiểm tra; không thay đổi hình ảnh trong trận.
-3. Mở DATA LIBRARY để xem dữ liệu đã lưu. PLAY RTS trở lại trận.
-4. MATCH > SAVE lưu trận thủ công; LOAD tải lại trận đã lưu.
+3. Mở Thư viện dữ liệu để xem dữ liệu đã lưu. Về trận đấu trở lại trận.
+4. Trận đấu > Lưu trận lưu trận thủ công; Tải trận tải lại trận đã lưu.
    App tự lưu định kỳ và khi chuyển nền. Khi quay lại ứng dụng, trận
    đang chạy tự tiếp tục; không tính thời gian ở nền. Nếu bạn đã chủ
-   động PAUSE, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
-   RESUME MATCH ngay trên bản đồ (hoặc MATCH > RESUME).
-5. Chọn công trình huấn luyện, TRAIN > RALLY rồi chạm điểm tập kết.
-   TRAIN > PRODUCERS xem công trình sản xuất và đủ 3 ô hàng đợi; chạm
+   động Tạm dừng, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
+   Tiếp tục trận ngay trên bản đồ (hoặc Trận đấu > Tiếp tục).
+5. Chọn công trình huấn luyện, Huấn luyện > Tập kết rồi chạm điểm tập kết.
+   Huấn luyện > Sản xuất xem công trình sản xuất và đủ 3 ô hàng đợi; chạm
    công trình để chọn và đưa camera tới đó. Trận dừng trong lúc xem.
-   CANCEL LAST hủy và hoàn tài nguyên lệnh cuối. CREW có trong TRAIN
-   và ECONOMY. Nút lệnh hiển thị chi phí và lý do chưa thể thực hiện.
-   MATCH > SOUND bật/tắt các âm hiệu độc lập của trò chơi.
-6. MATCH > MISSIONS để chọn 3 nhiệm vụ độc lập: Outpost (phá căn cứ),
-   Supply Crossing (2 kho + 140 tiếp tế), Hold Relay (bảo vệ căn cứ
-   150 giây). Sau khi đổi nhiệm vụ chọn RESUME để bắt đầu. NEXT MISSION
+   Hủy lệnh cuối hủy và hoàn tài nguyên lệnh cuối. Công nhân có trong Huấn luyện
+   và Kinh tế. Nút lệnh hiển thị chi phí và lý do chưa thể thực hiện.
+   Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
+6. Trận đấu > Nhiệm vụ để chọn 3 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
+   Đường tiếp tế (2 kho + 140 tiếp tế), Giữ căn cứ (bảo vệ căn cứ
+   150 giây). Sau khi đổi nhiệm vụ chọn Tiếp tục để bắt đầu. Nhiệm vụ sau
    xuất hiện khi thắng nhiệm vụ trước. Chọn mức độ khó trước khi chọn nhiệm vụ:
-   RELAXED (đánh muộn, tối đa 2 đơn vị đột kích), STANDARD (như trước),
-   VETERAN (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).
+   Dễ (đánh muộn, tối đa 2 đơn vị đột kích), Thường (như trước),
+   Khó (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).
    Mọi mức dùng cùng chi phí; độ khó được lưu và giữ khi chuyển nhiệm vụ.
-   Bản lưu cũ v1/v2 vẫn đọc được ở mức STANDARD; v3 giữ mức độ khó.
-7. ECONOMY > IDLE CREW để tìm công nhân rảnh. SQUADS > SET 1/2/3 lưu
-   nhóm đang chọn; SELECT 1/2/3 chọn lại và đưa camera tới nhóm.
+   Bản lưu cũ v1/v2 vẫn đọc được ở mức Thường; v3 giữ mức độ khó.
+7. Kinh tế > Dân rảnh để tìm công nhân rảnh. Đội quân > Lập đội 1/2/3 lưu
+   nhóm đang chọn; Chọn đội 1/2/3 chọn lại và đưa camera tới nhóm.
    Nhóm tạm thời được xóa khi bắt đầu hoặc tải lại trận.
-8. Chọn quân chiến đấu, ORDERS > PATROL, chạm điểm đến để tuần tra
-   qua lại và tự chiến đấu trong tầm đánh. STOP hủy tuần tra. Bản lưu
+8. Chọn quân chiến đấu, Mệnh lệnh > Tuần tra, chạm điểm đến để tuần tra
+   qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
    v4 giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
    xây dựng, đào tạo và nghiên cứu. Chi phí thiếu có nền đỏ.
-9. Xây dựng: chọn CREW, chọn loại công trình, chạm ô đất. Ô xanh
+9. Xây dựng: chọn Công nhân, chọn loại công trình, chạm ô đất. Ô xanh
    đã qua kiểm tra ban đầu, ô đỏ bị chặn/thiếu tài nguyên hoặc chưa
-   khám phá. CONFIRM SITE kiểm tra đường đi và mới trừ tài nguyên
-   nếu xây thành công. CANCEL hủy. Chạm hoặc kéo bản đồ nhỏ để đổi
-   vị trí camera; chụm hai ngón để zoom tại vị trí đang chạm.
-10. MATCH > GUIDE mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
-   CLOSE đóng hướng dẫn và trở về trạng thái trận trước đó.
+   khám phá. Xác nhận đất kiểm tra đường đi và mới trừ tài nguyên
+   nếu xây thành công. Hủy hủy. Chạm hoặc kéo bản đồ nhỏ để đổi
+   vị trí camera; chụm hai ngón để thu phóng tại vị trí đang chạm.
+10. Trận đấu > Hướng dẫn mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
+   Đóng đóng hướng dẫn và trở về trạng thái trận trước đó.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 
-Từ game, bấm DATA / IMPORT ở góc trên bên phải (DATA LIBRARY nếu
-đã có dữ liệu); chọn IMPORT DATA hoặc IMPORT ZIP OR FOLDER. Chọn ZIP
+Từ game, bấm Nhập dữ liệu ở góc trên bên phải (Thư viện dữ liệu nếu
+đã có dữ liệu); chọn Nhập dữ liệu hoặc Nhập ZIP hoặc thư mục. Chọn ZIP
 hoặc thư mục dữ liệu bạn sở hữu. Màn hình báo dung lượng đã xử lý,
-số tệp đã sao chép, đang kiểm tra, thất bại hoặc đã lưu. FILE CHECKS
-xem kết quả kiểm tra các định dạng. PLAY RTS trở lại trận.
+số tệp đã sao chép, đang kiểm tra, thất bại hoặc đã lưu. Kiểm tra tệp
+xem kết quả kiểm tra các định dạng. Về trận đấu trở lại trận.
 Ứng dụng không tự mở thư viện khi khởi động bình thường. Hoặc từ trình quản lý tệp, chọn Mở bằng/Chia sẻ ZIP
 với ứng dụng. Chờ nhập hoàn tất; dữ liệu được lưu trong vùng riêng của
 ứng dụng và được sử dụng lại. Thao tác Mở bằng/Chia sẻ không thay thế
