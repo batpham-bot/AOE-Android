@@ -3,6 +3,8 @@
 #include "genie_resources.h"
 #include "pathfinding.h"
 #include "classic_scenario.h"
+#include "prototype_ui.h"
+#include "terrain_tile.h"
 #include <jni.h>
 #include <zlib.h>
 #include <cstring>
@@ -18,6 +20,8 @@
 #include <cstdint>
 
 namespace {
+namespace ui = aoe::prototype_ui;
+ui::Page commandPage=ui::Page::Economy;
 std::mutex g_importMutex;
 std::string g_pendingImportPath;
 bool g_importPending = false;
@@ -562,9 +566,17 @@ bool mapBrowser=false, originalExplore=false;
 int exploreX=0,exploreY=0;
 size_t mapIndex=0;
 aoe::scenario::Map previewMap;
-void loadPreview(){previewMap={};if(mapIndex>=originalScenarios.size())return;std::vector<uint8_t> bytes;if(readBinaryFile(originalScenarios[mapIndex].path,bytes))aoe::scenario::decode(bytes,previewMap);}
+SDL_Texture* previewTexture=nullptr;
+bool previewTextureDirty=true;
+void loadPreview(){
+    previewMap={};
+    previewTextureDirty=true;
+    if(mapIndex>=originalScenarios.size())return;
+    std::vector<uint8_t> bytes;
+    if(readBinaryFile(originalScenarios[mapIndex].path,bytes))aoe::scenario::decode(bytes,previewMap);
+}
 void scanOriginalScenarios(const std::filesystem::path& root) {
-    originalScenarios.clear();mapIndex=0;previewMap={};
+    originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
     std::error_code ec;
     for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
         if(ec){ec.clear();continue;}
@@ -710,9 +722,9 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
             for(unsigned frame=0;frame<25;++frame) {
                 aoe::genie::SlpFrame f;
                 if(!aoe::genie::decodeSlpFrame(tile,frame,1,palette,paletteSize,f,&error)) break;
-                // The current flat-tile renderer accepts only this footprint.
-                // Other dimensions may occur between valid flat variants.
-                if(f.width!=65||f.height!=33) {
+                // Accept only the exact opaque diamond footprint. Sloped
+                // frames can have the same dimensions and leave gaps.
+                if(!aoe::terrain::isFlatDiamond(f)) {
                     ++incompatibleFrames;
                     continue;
                 }
@@ -726,7 +738,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
             }
             resourceDiagnostics.flatTerrainFrames += g_terrain[i].size();
             resourceDiagnostics.otherTerrainShapes += incompatibleFrames;
-            SDL_Log("Flat terrain bank %u: %zu loaded, %u incompatible dimensions skipped",
+            SDL_Log("Flat terrain bank %u: %zu loaded, %u incompatible shapes skipped",
                     i,g_terrain[i].size(),incompatibleFrames);
         }
     }
@@ -842,20 +854,50 @@ void drawResourceDiagnostics(SDL_Renderer* r) {
 }
 
 bool isoPreview=false;
+// Build a diagnostic color texture only when the selected map changes.
+// A single scaled SDL copy replaces up to 129600 per-pixel draw calls each frame.
+void refreshPreviewTexture(SDL_Renderer* r) {
+    if(!previewTextureDirty)return;
+    previewTextureDirty=false;
+    if(previewTexture){SDL_DestroyTexture(previewTexture);previewTexture=nullptr;}
+    const auto& m=previewMap;
+    if(!m.width||!m.height||m.tiles.size()!=3ull*m.width*m.height)return;
+    std::vector<uint8_t> pixels(4ull*m.width*m.height);
+    for(std::size_t i=0;i<pixels.size()/4;++i){
+        unsigned t=m.tiles[3*i],e=m.tiles[3*i+1];
+        pixels[4*i]=uint8_t(40+(t*53)%160);
+        pixels[4*i+1]=uint8_t(45+(t*31)%160);
+        pixels[4*i+2]=uint8_t(40+(t*71+e*9)%160);
+        pixels[4*i+3]=255;
+    }
+    previewTexture=SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,int(m.width),int(m.height));
+    if(previewTexture && SDL_UpdateTexture(previewTexture,nullptr,pixels.data(),int(m.width)*4)!=0){
+        SDL_DestroyTexture(previewTexture);
+        previewTexture=nullptr;
+    }
+}
 void drawMapBrowser(SDL_Renderer* r){
     fill(r,0,0,960,540,{24,29,27,255});
-    hudText(r,30,22,"ORIGINAL MAP PREVIEW",3);
-    hudText(r,390,22,"EXPLORE",2);
-    hudText(r,570,22,isoPreview?"TOP VIEW":"ISO VIEW",2);
-    hudText(r,820,22,"CLOSE",3);
+    fill(r,0,0,960,55,{29,48,53,255});
+    hudText(r,24,20,"IMPORTED MAPS",3);
+    fill(r,382,7,160,37,{47,89,91,255});
+    fill(r,552,7,220,37,{47,89,91,255});
+    fill(r,782,7,164,37,{70,79,96,255});
+    hudText(r,400,20,"EXPLORE",2);
+    hudText(r,568,20,isoPreview?"TOP VIEW":"ISO VIEW",2);
+    hudText(r,798,20,"FIELD TEST",2);
     drawResourceDiagnostics(r);
     if(originalScenarios.empty()){hudText(r,30,100,"NO SUPPORTED MAPS");return;}
     auto name=originalScenarios[mapIndex].path.filename().string();
     std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(std::toupper(c));});
     hudText(r,30,65,name.substr(0,100));
     hudText(r,30,90,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
+    int previewX=300,previewY=120,previewW=360,previewH=360;
     if(previewMap.width&&previewMap.height){
         const auto& m=previewMap;
+        if(m.width>=m.height){previewH=std::max(1,int(360ull*m.height/m.width));previewY+=(360-previewH)/2;}
+        else{previewW=std::max(1,int(360ull*m.width/m.height));previewX+=(360-previewW)/2;}
+        fill(r,290,110,380,380,{12,24,27,255});
         if(isoPreview){
             const float scale=350.f/(m.width+m.height);
             for(unsigned y=0;y<m.height;++y)for(unsigned x=0;x<m.width;++x){
@@ -863,10 +905,12 @@ void drawMapBrowser(SDL_Renderer* r){
                 int px=int(300+(x+float(m.height)-y)*scale),py=int(120+(x+y)*scale*.5f-e*scale*.25f);
                 fill(r,px,py,std::max(1,int(scale+1)),std::max(1,int(scale*.5f+1)),{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
             }
-        }else for(unsigned py=0;py<360;++py)for(unsigned px=0;px<360;++px){
-            unsigned x=px*m.width/360,y=py*m.height/360;
-            unsigned t=m.tiles[3*(y*m.width+x)],e=m.tiles[3*(y*m.width+x)+1];
-            fill(r,300+int(px),120+int(py),1,1,{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
+        }else{
+            refreshPreviewTexture(r);
+            if(previewTexture){
+                SDL_Rect destination{previewX,previewY,previewW,previewH};
+                SDL_RenderCopy(r,previewTexture,nullptr,&destination);
+            }else hudText(r,previewX,previewY,"PREVIEW TEXTURE ERROR");
         }
     }
     if(previewMap.width&&previewMap.height){
@@ -877,7 +921,7 @@ void drawMapBrowser(SDL_Renderer* r){
             if(o.owner>=9)continue;
             ++counts[o.owner];
             if(o.x<0||o.y<0||o.x>=m.width||o.y>=m.height)continue;
-            int x=300+int(o.x*360/m.width),y=120+int(o.y*360/m.height);
+            int x=previewX+int(o.x*previewW/m.width),y=previewY+int(o.y*previewH/m.height);
             if(isoPreview){float scale=350.f/(m.width+m.height);x=int(300+(o.x+m.height-o.y)*scale);y=int(120+(o.x+o.y)*scale*.5f);}
             fill(r,x,y,1,1,colors[o.owner]);
         }
@@ -887,7 +931,11 @@ void drawMapBrowser(SDL_Renderer* r){
             hudText(r,48,160+int(i)*24,std::to_string(i)+": "+std::to_string(counts[i]));
         }
     }else hudText(r,30,130,"MAP DECODE FAILED");
-    hudText(r,30,505,"PREVIOUS",3);hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);hudText(r,800,505,"NEXT",3);
+    fill(r,22,494,220,40,{47,89,91,255});
+    fill(r,718,494,220,40,{47,89,91,255});
+    hudText(r,36,507,"PREVIOUS",3);
+    hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);
+    hudText(r,800,507,"NEXT",3);
 }
 void drawOriginalExplore(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
@@ -932,21 +980,74 @@ void updateVision(){
     for(const auto& h:houses)if(h.hp>0&&h.progress>=1.f)reveal(h.x,h.y,3);
     if(barracks)reveal(2,7,4);
 }
+bool commandActive(const ui::Command& c) {
+    if(c.legacyY==515){
+        if(c.legacyX==80)return groupSelect;
+        if(c.legacyX==690)return boxSelect;
+        if(c.legacyX==308)return placingHouse;
+        if(c.legacyX==449)return placingFarm;
+        if(c.legacyX==545)return ageTimer>0;
+    }
+    if(c.legacyY==53){
+        if(c.legacyX==75)return placingDepot==1;
+        if(c.legacyX==185)return placingDepot==2;
+    }
+    if(c.legacyY==73){
+        if(c.legacyX==660)return placingDefense==1;
+        if(c.legacyX==780)return placingDefense==2;
+        if(c.legacyX<382)return researchKind==(c.legacyX-22)/120;
+    }
+    return false;
+}
+
+void drawUiButton(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool active=false) {
+    fill(r,rect.x,rect.y,rect.w,rect.h,active?Color{45,109,104,255}:Color{42,56,65,255});
+    fill(r,rect.x,rect.y+rect.h-3,rect.w,3,active?Color{104,204,177,255}:Color{65,84,94,255});
+    const int scale=label.size()*8+10<=std::size_t(rect.w)?2:1;
+    hudText(r,rect.x+std::max(4,(rect.w-int(label.size())*4*scale)/2),
+            rect.y+(rect.h-5*scale)/2,label,scale);
+}
+
+void drawPrototypeHud(SDL_Renderer* r) {
+    fill(r,0,0,kWidth,43,{25,39,47,255});
+    const std::array<std::string,6> values{{
+        std::to_string(livingPopulation())+"/"+std::to_string(populationLimit),
+        std::to_string(stock[0]),std::to_string(stock[1]),std::to_string(stock[2]),
+        std::to_string(stock[3]),std::to_string(age)}};
+    const char* names[]={"POP","WOOD","GOLD","STONE","FOOD","AGE"};
+    const Color accents[]={{130,173,212,255},{111,183,127,255},{218,177,80,255},
+                           {153,169,178,255},{224,135,112,255},{123,201,181,255}};
+    for(int i=0;i<6;++i){
+        const int x=22+i*127;
+        fill(r,x,5,120,36,{37,53,61,255});
+        fill(r,x,5,3,36,accents[i]);
+        hudText(r,x+10,9,names[i],1);
+        hudText(r,x+10,21,values[i],2);
+    }
+    drawUiButton(r,ui::mapButton,"MAP LIBRARY");
+    fill(r,ui::commandPanel.x,ui::commandPanel.y,ui::commandPanel.w,ui::commandPanel.h,{25,39,47,255});
+    for(unsigned i=0;i<ui::pageNames.size();++i)
+        drawUiButton(r,ui::tabRect(i),ui::pageNames[i],static_cast<unsigned>(commandPage)==i);
+    const auto commands=ui::commands(commandPage);
+    for(unsigned i=0;i<commands.count;++i)
+        drawUiButton(r,ui::actionRect(i,commands.count),commands.data[i].label,commandActive(commands.data[i]));
+    hudText(r,30,52,"FIELD TEST",1);
+    if(training>0)hudText(r,160,52,"TRAIN "+std::to_string(int(std::ceil(training))),1);
+    if(researchKind>=0)hudText(r,320,52,"RESEARCH "+std::to_string(int(std::ceil(researchTimer))),1);
+    if(ageTimer>0)hudText(r,490,52,"AGE "+std::to_string(int(std::ceil(ageTimer))),1);
+    if(matchResult){
+        fill(r,350,205,260,40,matchResult>0?Color{40,120,80,255}:Color{150,60,55,255});
+        hudText(r,390,220,matchResult>0?"VICTORY":"DEFEAT",3);
+    }
+}
+
 void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int selectedY, int taps) {
     fill(renderer, 0, 0, kWidth, kHeight, {24, 29, 27, 255});
 
-    // Top status bar.
-    fill(renderer, 0, 0, kWidth, 64, {39, 43, 36, 255});
-    fill(renderer, 22, 17, 150, 30, {104, 82, 48, 255});
-    fill(renderer, 190, 17, 125, 30, {63, 74, 56, 255});
-    fill(renderer, 330, 17, 125, 30, {63, 74, 56, 255});
-    fill(renderer, 470, 17, 125, 30, {63, 74, 56, 255});
-    fill(renderer, 760, 17, 178, 30, {63, 74, 56, 255});
-
     updateVision();
-    // Isometric diagnostic map. Original terrain textures are not yet mapped.
-    fill(renderer, 22, 82, 916, 406, {15, 19, 17, 255});
-    SDL_Rect viewport{22,82,916,406};
+    // Isometric diagnostic map. Original terrain IDs are not yet mapped.
+    fill(renderer, ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h, {15, 19, 17, 255});
+    SDL_Rect viewport{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};
     bool offscreen=world && SDL_SetRenderTarget(renderer,world)==0;
     if(offscreen){SDL_SetRenderDrawColor(renderer,15,19,17,255);SDL_RenderClear(renderer);}
     SDL_RenderSetClipRect(renderer, offscreen?nullptr:&viewport);
@@ -1059,70 +1160,24 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     }
 
     // Minimap uses grid coordinates, independent of the isometric camera.
-    fill(renderer,756,376,182,112,{28,31,25,255});
+    fill(renderer,ui::minimap.x,ui::minimap.y,ui::minimap.w,ui::minimap.h,{28,43,49,255});
     constexpr int miniW=170,miniH=100;
     for(int py=0;py<miniH;++py)for(int px=0;px<miniW;++px){
         int mx=px*kColumns/miniW,my=py*kRows/miniH;
         Color c=seenAt(mx,my,false)?tileColor(mx,my):Color{8,10,9,255};
         if(!seenAt(mx,my,true)){c.r/=2;c.g/=2;c.b/=2;}
-        fill(renderer,762+px,382+py,1,1,c);
+        fill(renderer,ui::minimap.x+6+px,ui::minimap.y+6+py,1,1,c);
     }
     auto miniDot=[&](float x,float y,Color c){
         int px=std::clamp(int(x*miniW/kColumns),0,miniW-4);
         int py=std::clamp(int(y*miniH/kRows),0,miniH-4);
-        fill(renderer,762+px,382+py,4,4,c);
+        fill(renderer,ui::minimap.x+6+px,ui::minimap.y+6+py,4,4,c);
     };
     for(const auto& u:units)if(u.hp>0)miniDot(u.x,u.y,{65,145,255,255});
     for(const auto& e:enemies)if(e.hp>0&&seenAt(e.x,e.y,true))miniDot(e.x,e.y,{230,65,45,255});
     miniDot(townX,townY,{65,145,255,255});
     if(enemyTownHP>0&&seenAt(enemyTownX,enemyTownY,true))miniDot(enemyTownX,enemyTownY,{230,65,45,255});
-    // Bottom command bar and touch targets.
-    fill(renderer, 0, 500, kWidth, 40, {39, 43, 36, 255});
-    fill(renderer, 22, 505, 150, 28, {104, 82, 48, 255});
-    fill(renderer, 190, 505, 72, 28, {70, 79, 58, 255});
-    fill(renderer, 272, 505, 72, 28, {70, 79, 58, 255});
-    fill(renderer, 354, 505, 72, 28, {70, 79, 58, 255});
-    fill(renderer, 760, 505, 178, 28, {70, 79, 58, 255});
-
-    for(int i=0;i<4;++i) {
-        int width=std::min(110,stock[i]);
-        fill(renderer,195+i*140,39,width,5,{188,157,91,255});
-    }
-    fill(renderer,470,505,150,28,{70,79,58,255});
-    fill(renderer,480,512,age*25,10,{188,157,91,255});
-    if(matchResult) fill(renderer,350,65,260,14,matchResult>0?Color{40,170,80,255}:Color{190,50,40,255});
-    hudText(renderer,30,26,"POP "+std::to_string(livingPopulation())+"/"+std::to_string(populationLimit));
-    const char* names[]={"WOOD","GOLD","STONE","FOOD"};
-    for(int i=0;i<4;++i)hudText(renderer,195+i*140,23,std::string(names[i])+" "+std::to_string(stock[i]));
-    hudText(renderer,770,26,"AGE "+std::to_string(age));
-    fill(renderer,22,42,108,22,placingDepot==1?Color{150,125,60,255}:Color{70,79,58,255});
-    fill(renderer,132,42,110,22,placingDepot==2?Color{150,125,60,255}:Color{70,79,58,255});
-    hudText(renderer,28,49,"STORAGE 120",1);hudText(renderer,138,49,"GRANARY 120",1);
-    fill(renderer,250,42,110,22,{70,79,58,255});fill(renderer,360,42,110,22,{70,79,58,255});
-    hudText(renderer,256,49,"RANGE 150",1);hudText(renderer,366,49,"ARCHER 40W 20F",1);
-    fill(renderer,480,42,110,22,{70,79,58,255});fill(renderer,590,42,130,22,{70,79,58,255});
-    hudText(renderer,486,49,"STABLE 150",1);hudText(renderer,596,49,"CAV 70F 80G",1);
-    fill(renderer,730,42,104,22,{70,79,58,255});fill(renderer,834,42,104,22,{70,79,58,255});
-    hudText(renderer,734,49,"SIEGE 200",1);hudText(renderer,838,49,"CATAPULT",1);
-    const char* techNames[]={"ATTACK","ARMOR","GATHER"};
-    for(int i=0;i<3;++i){
-        fill(renderer,22+i*120,65,118,16,researchKind==i?Color{150,125,60,255}:Color{70,79,58,255});
-        hudText(renderer,27+i*120,70,std::string(techNames[i])+" "+std::to_string(techLevel[i]),1);
-    }
-    if(researchKind>=0)hudText(renderer,390,70,"RESEARCH "+std::to_string(int(std::ceil(researchTimer))),1);
-    fill(renderer,600,65,118,16,placingDefense==1?Color{150,125,60,255}:Color{70,79,58,255});fill(renderer,720,65,118,16,placingDefense==2?Color{150,125,60,255}:Color{70,79,58,255});hudText(renderer,605,70,"TOWER 150S",1);hudText(renderer,725,70,"WALL 5S",1);
-    hudText(renderer,196,514,"VILLAGER",1);
-    hudText(renderer,280,514,"HOUSE");
-    hudText(renderer,360,514,"BARRACKS",1);
-    fill(renderer,430,505,38,28,placingFarm?Color{150,125,60,255}:Color{70,79,58,255});
-    hudText(renderer,436,514,"FARM",1);
-    hudText(renderer,488,520,"NEXT AGE",1);
-    hudText(renderer,778,514,"SOLDIER");
-    hudText(renderer,28,514,placingHouse?"PLACE HOUSE":(groupSelect?"ARMY SELECTED":"SELECT ARMY"),1);
-    fill(renderer,630,505,120,28,boxSelect?Color{120,110,55,255}:Color{70,79,58,255});
-    hudText(renderer,640,514,boxSelect?"DRAG BOX":"BOX SELECT",1);
-    if(training>0)hudText(renderer,650,491,"TRAIN "+std::to_string(int(std::ceil(training))),1);
-    if(matchResult)hudText(renderer,400,67,matchResult>0?"VICTORY":"DEFEAT",1);
+    drawPrototypeHud(renderer);
 }
 } // namespace
 
@@ -1170,21 +1225,31 @@ extern "C" int SDL_main(int, char**) {
     int taps = 0;
     Uint32 lastTick=SDL_GetTicks();
     SDL_Texture* world=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,kWidth,kHeight);
+    // Center the test settlement instead of opening on a remote map edge.
+    cameraX=-(townX-townY-8)*20;
+    cameraY=ui::viewport.y+ui::viewport.h/2-85-(townX+townY)*10;
+    clampCamera();
     bool dragging=false, pointerDown=false, touchActive=false, pinching=false;
     SDL_FingerID secondFinger=0;
     float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
     SDL_FingerID finger=0;
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
-        if(commandBar(x,y))return;
-        if(x>=756&&x<938&&y>=376&&y<488){
-            int tx=std::clamp((x-762)*kColumns/170,0,kColumns-1),ty=std::clamp((y-382)*kRows/100,0,kRows-1);
+        if(ui::commandPanel.contains(x,y)){
+            const int tab=ui::tabHit(x,y);
+            if(tab>=0)commandPage=static_cast<ui::Page>(tab);
+            else if(const auto* cmd=ui::actionHit(commandPage,x,y))commandBar(cmd->legacyX,cmd->legacyY);
+            return;
+        }
+        if(matchResult)return;
+        if(ui::minimap.contains(x,y)){
+            int tx=std::clamp((x-ui::minimap.x-6)*kColumns/170,0,kColumns-1),ty=std::clamp((y-ui::minimap.y-6)*kRows/100,0,kRows-1);
             cameraX=-(tx-ty-8)*20;
             cameraY=200-(tx+ty)*10;
             clampCamera();
             return;
         }
-        if(x<22||x>=938||y<82||y>=488)return;
+        if(!ui::viewport.contains(x,y))return;
         const float z=world?zoom:1.f;
         const double a=((x-480)/z-cameraX)/20.0+8;
         const double b=((y-285)/z+200-cameraY)/10.0;
@@ -1194,7 +1259,7 @@ extern "C" int SDL_main(int, char**) {
     auto begin=[&](int x,int y){pointerDown=true;dragging=false;downX=lastX=x;downY=lastY=y;};
     auto motion=[&](int x,int y){
         if(originalExplore&&pointerDown&&downY>=65){exploreX=std::clamp(exploreX+x-lastX,-int(previewMap.width)*20,int(previewMap.height)*20);exploreY=std::clamp(exploreY+y-lastY,-int(previewMap.width+previewMap.height)*10,200);lastX=x;lastY=y;return;}
-        if(mapBrowser||!pointerDown||downY<82||downY>=488)return;
+        if(mapBrowser||!pointerDown||!ui::viewport.contains(downX,downY)||ui::minimap.contains(downX,downY))return;
         if(!dragging && std::hypot(x-downX,y-downY)>12){dragging=true;lastX=downX;lastY=downY;}
         if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
@@ -1207,7 +1272,7 @@ extern "C" int SDL_main(int, char**) {
             else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
             pointerDown=dragging=false;return;
         }
-        if(pointerDown && downY<17 && y<17 && x>760){mapBrowser=true;loadPreview();pointerDown=dragging=false;return;}
+        if(pointerDown && ui::mapButton.contains(downX,downY) && ui::mapButton.contains(x,y)){mapBrowser=true;loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
             if(dragging && boxSelect){
@@ -1280,7 +1345,18 @@ extern "C" int SDL_main(int, char**) {
                 g_importPending = false;
             }
         }
-        if (!importPath.empty()) {loadImportedSprite(renderer, importPath);scanOriginalScenarios(importPath);}
+        if (!importPath.empty()) {
+            loadImportedSprite(renderer, importPath);
+            scanOriginalScenarios(importPath);
+            if(!originalScenarios.empty()){
+                // Prefer the actual imported map library over the field-test
+                // map. This remains a read-only preview, not scenario gameplay.
+                loadPreview();
+                mapBrowser=true;
+                originalExplore=false;
+                pointerDown=dragging=pinching=false;
+            }
+        }
 
         // Clear the complete drawable before drawing inside SDL's 16:9 logical
         // viewport. Without this, letterbox regions on taller displays can show
@@ -1327,10 +1403,10 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else {drawScene(renderer, world, selectedX, selectedY, taps);hudText(renderer,770,2,"MAPS",2);}
-        if(pointerDown&&dragging&&boxSelect){
+        if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
+        if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
-            SDL_Rect clip{22,82,916,406};SDL_RenderSetClipRect(renderer,&clip);
+            SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);
             SDL_SetRenderDrawColor(renderer,245,220,139,255);SDL_RenderDrawRect(renderer,&rect);SDL_RenderSetClipRect(renderer,nullptr);
         }
         // Diagnostic sprite is not part of the playable map.
@@ -1339,6 +1415,7 @@ extern "C" int SDL_main(int, char**) {
     }
 
     if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
+    if (previewTexture) SDL_DestroyTexture(previewTexture);
     for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
     g_importedSprite=nullptr;
     clearSprites();

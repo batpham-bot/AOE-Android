@@ -12,6 +12,21 @@ Native Android engineering prototype for a mobile implementation of Age of Empir
 
 This is not yet a playable game. The current map is still a renderer/input prototype; full gameplay, terrain, units, AI, campaigns and audio remain future work.
 
+When compatible scenario files are present, startup now opens the imported map
+library. The map library is a read-only diagnostic preview using decoded terrain
+and object locations, not scenario gameplay. The FIELD TEST button opens the
+separate simulation prototype, with a touch-friendly command panel organized by
+orders, economy, building, training and research. The MAP LIBRARY button returns
+to the imported map list. The flat terrain renderer rejects frames whose opaque
+shape does not match its diamond footprint.
+
+Run the synthetic UI/terrain layout checks on a development host with:
+```
+g++ -std=c++17 -I app/src/main/cpp tools/test_prototype_layout.cpp -o /tmp/test-prototype-layout
+/tmp/test-prototype-layout
+```
+These checks do not build an Android APK or run an emulator.
+
 ## Importing game data
 
 Install the ARM64 APK. From an Android file manager, open or share your own compatible data ZIP with the app. The app validates and imports the archive in private storage without opening the in-game data picker. If a valid installed data set already exists, it is reused rather than replaced. You can also use the DATA button to import a ZIP or folder manually.

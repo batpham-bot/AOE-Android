@@ -1,0 +1,45 @@
+#include "prototype_ui.h"
+#include "terrain_tile.h"
+#include <cassert>
+#include <set>
+#include <utility>
+#include <iostream>
+using namespace aoe;
+
+int main(){
+    using namespace prototype_ui;
+    std::set<std::pair<int,int>> actions;
+    for (unsigned i=0;i<pageNames.size();++i){
+        const auto tab=tabRect(i);
+        assert(tabHit(tab.x+tab.w/2,tab.y+tab.h/2)==int(i));
+        assert(commandPanel.contains(tab.x,tab.y));
+        assert(tabHit(tab.x+tab.w,tab.y)==-1);
+        const auto page=static_cast<Page>(i);
+        const auto c=commands(page);
+        for(unsigned j=0;j<c.count;++j){
+            const auto r=actionRect(j,c.count);
+            assert(r.w>=96 && r.h>=40 && commandPanel.contains(r.x,r.y));
+            assert(actionHit(page,r.x,r.y)==c.data+j);
+            assert(actionHit(page,r.x+r.w-1,r.y+r.h-1)==c.data+j);
+            assert(actionHit(page,r.x+r.w,r.y)==nullptr);
+            assert(actions.emplace(c.data[j].legacyX,c.data[j].legacyY).second);
+            assert(!viewport.contains(r.x,r.y));
+        }
+        assert(actionHit(page,480,250)==nullptr);
+    }
+    assert(actions.size()==21);
+    assert(!viewport.contains(mapButton.x,mapButton.y));
+    assert(viewport.contains(minimap.x,minimap.y));
+    assert(viewport.contains(minimap.x+minimap.w-1,minimap.y+minimap.h-1));
+
+    genie::SlpFrame f;
+    f.width=65;f.height=33;f.rgba.resize(65*33*4);
+    for(int y=0;y<33;++y)for(int x=0;x<65;++x)
+        if(std::abs(x-32)+2*std::abs(y-16)<=32)f.rgba[4*(y*65+x)+3]=255;
+    assert(terrain::isFlatDiamond(f));
+    f.rgba[4*(16*65+32)+3]=0; assert(!terrain::isFlatDiamond(f));
+    f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
+    f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
+    f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
+    std::cout<<"21 command targets and five flat-diamond cases passed\n";
+}
