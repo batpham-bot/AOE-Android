@@ -6,6 +6,7 @@
 #include "prototype_ui.h"
 #include "terrain_tile.h"
 #include "resource_inventory.h"
+#include "classic_catalog.h"
 #include <future>
 #include <chrono>
 #include <jni.h>
@@ -565,7 +566,7 @@ bool findLayeredResource(const std::vector<ArchiveLayer>& layers, const char* ex
 
 namespace inventory = aoe::inventory;
 std::vector<inventory::ScenarioEntry> originalScenarios;
-bool mapBrowser=false, originalExplore=false, inventoryOpen=false;
+bool mapBrowser=false, originalExplore=false, inventoryOpen=false, catalogOpen=false;
 int exploreX=0,exploreY=0;
 size_t mapIndex=0;
 aoe::scenario::Map previewMap;
@@ -575,7 +576,7 @@ inventory::Inventory dataInventory;
 std::future<inventory::Inventory> inventoryJob;
 std::string pendingInventoryRoot;
 bool inventoryReady=false,inventoryScanning=false,inventoryFailed=false;
-std::size_t wavIndex=0;
+std::size_t wavIndex=0,dbIndex=0;
 SDL_AudioDeviceID previewAudio=0;
 const char* audioStatus="STOPPED";
 
@@ -614,7 +615,7 @@ void loadPreview(){
 }
 // Worker returns a complete snapshot; only the SDL thread changes UI or audio.
 void requestInventoryScan(const std::string& root){
-    stopPreviewAudio();wavIndex=0;
+    stopPreviewAudio();wavIndex=0;dbIndex=0;catalogOpen=false;
     pendingInventoryRoot=root;inventoryReady=false;inventoryFailed=false;inventoryScanning=true;
     originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
     dataInventory={};originalExplore=false;mapBrowser=true;
@@ -642,7 +643,7 @@ void pollInventoryScan(){
     if(previewAudio&&SDL_GetQueuedAudioSize(previewAudio)==0)audioStatus="FINISHED";
 }
 
-struct DatGraphic { unsigned index; int slp; unsigned frames,angles; float seconds; std::string name; };
+using DatGraphic=aoe::catalog::Graphic;
 std::vector<DatGraphic> datGraphics;
 
 // Runtime counters describe the latest resource-loading attempt, not gameplay readiness.
@@ -655,64 +656,14 @@ struct ResourceDiagnostics {
     std::size_t flatTerrainFrames = 0, otherTerrainShapes = 0;
 };
 ResourceDiagnostics resourceDiagnostics;
-bool parseGraphicCatalog(const std::vector<std::uint8_t>& d) {
-    std::size_t p=8;
-    auto skip=[&](std::size_t n){if(p>d.size()||n>d.size()-p)throw 1;p+=n;};
-    auto u16=[&](){auto q=p;skip(2);return unsigned(d[q])|(unsigned(d[q+1])<<8);};
-    auto u32=[&](){auto q=p;skip(4);return std::uint32_t(d[q])|(std::uint32_t(d[q+1])<<8)|(std::uint32_t(d[q+2])<<16)|(std::uint32_t(d[q+3])<<24);};
-    auto count=[&](unsigned max){auto n=u16();if(n>max)throw 1;return n;};
-    std::vector<DatGraphic> result;
-    try {
-        auto restrictions=count(1024), terrains=count(1024);
-        skip(4ull*restrictions*(1+terrains));
-        skip(36ull*count(1024));
-        auto sounds=count(4096);
-        for(unsigned i=0;i<sounds;++i){skip(4);auto items=count(4096);skip(4+19ull*items);}
-        auto graphics=count(16384);
-        std::vector<std::uint32_t> pointers;
-        for(unsigned i=0;i<graphics;++i)pointers.push_back(u32());
-        for(unsigned i=0;i<graphics;++i){
-            if(!pointers[i])continue;
-            auto start=p;skip(34);
-            auto slp=u32();skip(14);
-            auto deltas=count(4096);skip(2);
-            auto flag=p;skip(1);
-            auto frames=u16(),angles=count(360);
-            skip(4);
-            auto durationBits=u32();float seconds=0;
-            std::memcpy(&seconds,&durationBits,4);
-            skip(8);
-            skip(16ull*deltas+(d[flag]?12ull*angles:0));
-            std::string name(reinterpret_cast<const char*>(d.data()+start),21);
-            auto end=name.find(char(0));if(end!=std::string::npos)name.resize(end);
-            if(slp<=2147483647u)result.push_back({i,int(slp),frames,angles,seconds,name});
-        }
-    }catch(int){return false;}
-    datGraphics.swap(result);
-    return !datGraphics.empty();
-}
 bool inspectDat(const std::filesystem::path& path) {
-    std::vector<std::uint8_t> compressed;
-    if (!readBinaryFile(path, compressed) || compressed.size() > 32u*1024*1024) return false;
-    std::vector<std::uint8_t> decoded(32u*1024*1024);
-    z_stream stream{};
-    stream.next_in=compressed.data();
-    stream.avail_in=static_cast<uInt>(compressed.size());
-    stream.next_out=decoded.data();
-    stream.avail_out=static_cast<uInt>(decoded.size());
-    if(inflateInit2(&stream,-MAX_WBITS)!=Z_OK) return false;
-    const int status=inflate(&stream,Z_FINISH);
-    const auto size=stream.total_out;
-    const bool valid=status==Z_STREAM_END && stream.avail_in==0 && size>=12;
-    inflateEnd(&stream);
-    if(!valid || std::memcmp(decoded.data(),"VER 3.7",8)!=0) return false;
-    decoded.resize(size);
-    datGraphics.clear();
-    if(!parseGraphicCatalog(decoded)) {
-        SDL_Log("DAT graphic catalog unsupported: %s",path.string().c_str());
-        return false;
-    }
-    SDL_Log("DAT graphic catalog: %zu entries (%s)",datGraphics.size(),path.string().c_str());
+    inventory::Bytes compressed,decoded;
+    aoe::catalog::Catalog catalog;
+    std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
+    if(ec||size>32u*1024u*1024u||!readBinaryFile(path,compressed)||!aoe::catalog::inflateClassic(compressed,decoded)||
+       !aoe::catalog::parse(decoded,catalog)||catalog.graphics.empty())return false;
+    datGraphics=std::move(catalog.graphics);
+    SDL_Log("DAT graphic catalog: %zu entries",datGraphics.size());
     return true;
 }
 
@@ -923,6 +874,7 @@ void refreshPreviewTexture(SDL_Renderer* r) {
 }
 constexpr ui::Rect inventoryButton{710,66,220,38};
 constexpr ui::Rect inventoryBack{780,7,166,38};
+constexpr ui::Rect catalogButton{560,7,200,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
 // Jump directly between the two groups, without changing scenario data.
 constexpr ui::Rect standaloneJump{22,390,220,38},campaignJump{22,434,220,38};
 constexpr ui::Rect wavPrev{24,466,190,50},wavPlay{230,466,190,50},
@@ -939,10 +891,29 @@ std::string hudFilename(const std::filesystem::path& path,std::size_t length){
     });
     return label.substr(0,length);
 }
+void drawCatalogScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    hudText(r,24,20,"DATABASE REFERENCES",3);
+    inventoryButtonDraw(r,inventoryBack,"BACK");
+    if(!inventoryReady||dataInventory.databases.empty()){hudText(r,24,100,"NO COMPATIBLE DATABASE CATALOG");return;}
+    const auto& d=dataInventory.databases[dbIndex];
+    hudText(r,24,80,hudFilename(d.path.parent_path(),24)+" / "+hudFilename(d.path,50),2);
+    hudText(r,24,120,"SOUND GROUPS "+std::to_string(d.sounds),3);
+    hudText(r,24,172,"UNIQUE SLP IDS "+std::to_string(d.graphicLinked)+"/"+std::to_string(d.graphicRefs),3);
+    hudText(r,24,218,"UNIQUE WAV IDS "+std::to_string(d.waveLinked)+"/"+std::to_string(d.waveRefs),3);
+    hudText(r,24,278,"MATCHED HEADERS IN SAME DIRECTORY OR SIBLING BASE",2);
+    hudText(r,24,306,"MISSING IDS MAY BE EXTERNAL OR UNSUPPORTED",2);
+    hudText(r,24,334,"NOT UNIT STATS OR TECHNOLOGY DATA",2);
+    hudText(r,24,406,std::to_string(dbIndex+1)+"/"+std::to_string(dataInventory.databases.size()),3);
+    inventoryButtonDraw(r,wavPrev,"PREVIOUS",dbIndex>0);
+    inventoryButtonDraw(r,wavNext,"NEXT",dbIndex+1<dataInventory.databases.size());
+}
 void drawInventoryScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
     hudText(r,24,20,"IMPORTED FILE CHECKS",3);
+    inventoryButtonDraw(r,catalogButton,"DAT CATALOG",inventoryReady);
     inventoryButtonDraw(r,inventoryBack,"BACK");
     if(!inventoryReady){
         hudText(r,24,95,inventoryScanning?"SCANNING LOCAL FILES":inventoryFailed?"SCAN FAILED":"NO IMPORT DATA",3);return;
@@ -952,7 +923,7 @@ void drawInventoryScreen(SDL_Renderer* r){
         hudText(r,x,y,label+" "+std::to_string(c.valid)+"/"+std::to_string(c.seen));
     };
     hudText(r,24,70,"STRUCTURE VALID / FOUND",2);
-    counts(24,101,"DAT VERSION",d.dat);
+    counts(24,101,"DATABASE VERSION",{d.datCatalog.seen,d.dat.valid});
     counts(24,127,"DRS TABLES",d.drs);
     counts(24,153,"SCN HEADERS",d.scenario);
     counts(24,179,"CPN CPX TABLES",d.campaign);
@@ -961,20 +932,27 @@ void drawInventoryScreen(SDL_Renderer* r){
     counts(24,257,"AI TEXT",d.ai);
     counts(24,283,"PER TEXT",d.per);
     hudText(r,444,101,"DRS ENTRIES "+std::to_string(d.drsEntries));
-    hudText(r,444,127,"SLP ENTRIES "+std::to_string(d.slpEntries));
-    hudText(r,444,153,"DRS WAV ENTRIES "+std::to_string(d.drsWaveEntries));
+    hudText(r,444,127,"SLP HEADERS "+std::to_string(d.drsSlpHeaders)+"/"+std::to_string(d.slpEntries));
+    hudText(r,444,153,"DRS PCM WAV "+std::to_string(d.drsPcmWaves)+"/"+std::to_string(d.drsWaveEntries));
     hudText(r,444,179,"CAMPAIGN HEADERS "+std::to_string(d.campaignClassicHeaders)+"/"+std::to_string(d.campaignMembers));
     hudText(r,444,205,"STANDALONE MAPS "+std::to_string(d.standaloneMaps));
     hudText(r,444,231,"CAMPAIGN MAPS "+std::to_string(d.campaignMaps));
     hudText(r,444,257,"MAPS WITH OBJECTS "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
     hudText(r,444,283,"READ ERRORS "+std::to_string(d.readErrors));
-    hudText(r,24,318,d.incomplete||d.mapsLimited?"SCAN LIMITED - COUNTS PARTIAL":"READ ONLY CHECKS - NOT GAMEPLAY");
-    hudText(r,24,342,"DAT VERSION ONLY - MIDI NO PLAYER - AI NOT EXECUTED");
-    hudText(r,24,382,"LOCAL WAV PREVIEW",3);
+    hudText(r,24,310,"OTHER DAT "+std::to_string(d.auxiliaryDat)+" - CATALOG "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen));
+    hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited?"SCAN LIMITED - COUNTS PARTIAL":"READ ONLY - MIDI NO PLAYER - AI NOT EXECUTED");
+    hudText(r,24,382,"WAV PREVIEW",3);
+    inventoryButtonDraw(r,localWavsButton,"FILES "+std::to_string(d.standaloneWavs),d.standaloneWavs>0);
+    inventoryButtonDraw(r,archiveWavsButton,"DRS "+std::to_string(d.archiveWavs),d.archiveWavs>0);
     const bool hasWav=!d.previewWavs.empty();
     hudText(r,24,420,hasWav?std::to_string(wavIndex+1)+"/"+std::to_string(d.previewWavs.size()):"NONE");
     hudText(r,444,420,audioStatus);
-    if(hasWav)hudText(r,24,444,hudFilename(d.previewWavs[wavIndex],90));
+    if(hasWav){
+        const auto& a=d.previewWavs[wavIndex];
+        auto label=hudFilename(a.path,68);
+        if(a.size)label+=" / ID "+std::to_string(a.id);
+        hudText(r,24,444,label);
+    }
     inventoryButtonDraw(r,wavPrev,"PREVIOUS",hasWav);
     inventoryButtonDraw(r,wavPlay,"PLAY",hasWav);
     inventoryButtonDraw(r,wavStop,"STOP",hasWav);
@@ -1375,9 +1353,16 @@ extern "C" int SDL_main(int, char**) {
     auto release=[&](int x,int y){
         if(pointerDown && inventoryOpen){
             auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
-            if(hit(inventoryBack)){stopPreviewAudio();inventoryOpen=false;}
+            if(catalogOpen){
+                if(hit(inventoryBack))catalogOpen=false;
+                else if(hit(wavPrev)&&dbIndex>0)--dbIndex;
+                else if(hit(wavNext)&&dbIndex+1<dataInventory.databases.size())++dbIndex;
+            }else if(hit(inventoryBack)){stopPreviewAudio();inventoryOpen=false;}
+            else if(hit(catalogButton)&&inventoryReady){stopPreviewAudio();catalogOpen=true;dbIndex=0;}
             else if(inventoryReady&&!dataInventory.previewWavs.empty()){
-                if(hit(wavPlay))playPreviewAudio();
+                if(hit(localWavsButton)&&dataInventory.standaloneWavs){stopPreviewAudio();wavIndex=0;}
+                else if(hit(archiveWavsButton)&&dataInventory.archiveWavs){stopPreviewAudio();wavIndex=dataInventory.standaloneWavs;}
+                else if(hit(wavPlay))playPreviewAudio();
                 else if(hit(wavStop))stopPreviewAudio();
                 else if(hit(wavPrev)){stopPreviewAudio();if(wavIndex>0)--wavIndex;}
                 else if(hit(wavNext)){stopPreviewAudio();if(wavIndex+1<dataInventory.previewWavs.size())++wavIndex;}
@@ -1524,7 +1509,7 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        if(inventoryOpen)drawInventoryScreen(renderer);else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
+        if(inventoryOpen){if(catalogOpen)drawCatalogScreen(renderer);else drawInventoryScreen(renderer);}else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
         if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);

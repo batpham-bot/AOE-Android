@@ -8,7 +8,16 @@ namespace aoe::inventory {
 
 using Bytes = std::vector<std::uint8_t>;
 struct Count { std::size_t seen=0, valid=0; };
-struct DrsInfo { std::size_t entries=0, slp=0, wav=0; };
+enum class MediaKind { Slp, Wav };
+struct MediaEntry {
+    MediaKind kind=MediaKind::Slp;
+    std::uint32_t id=0,offset=0,size=0;
+    bool headerValid=false;
+};
+struct DrsInfo {
+    std::size_t entries=0, slp=0, wav=0;
+    std::vector<MediaEntry> media;
+};
 struct CampaignMember { std::uint32_t size=0, offset=0; };
 struct CampaignInfo {
     std::vector<CampaignMember> members;
@@ -25,6 +34,11 @@ bool inspectCampaign(const Bytes& bytes, CampaignInfo& out);
 bool inspectWave(const Bytes& bytes, WaveInfo& out);
 bool inspectMidi(const Bytes& bytes);
 bool readPreviewWav(const std::filesystem::path& path, Bytes& bytes);
+struct AudioEntry {
+    std::filesystem::path path;
+    std::uint32_t id=0,offset=0,size=0; // size == 0 for a standalone file
+};
+bool readPreviewWav(const AudioEntry& entry,Bytes& bytes);
 bool classicScenarioHeader(const std::uint8_t* bytes,std::size_t size);
 bool classicDat(const Bytes& compressed);
 bool scriptText(const Bytes& bytes);
@@ -38,8 +52,14 @@ struct ScenarioEntry {
 };
 bool readScenario(const ScenarioEntry& entry, Bytes& bytes);
 
+struct DatSummary {
+    std::filesystem::path path;
+    std::size_t sounds=0,graphicRefs=0,graphicLinked=0,waveRefs=0,waveLinked=0;
+};
 struct Inventory {
-    Count dat,drs,campaign,scenario,wav,midi,ai,per;
+    Count dat,datCatalog,drs,campaign,scenario,wav,midi,ai,per;
+    std::size_t auxiliaryDat=0,drsSlpHeaders=0,drsPcmWaves=0;
+    std::vector<DatSummary> databases;
     std::size_t drsEntries=0,slpEntries=0,drsWaveEntries=0;
     std::size_t campaignMembers=0,campaignClassicHeaders=0;
     std::size_t standaloneMaps=0,campaignMaps=0,mapsWithObjects=0;
@@ -48,7 +68,9 @@ struct Inventory {
     std::size_t otherAudio=0,readErrors=0;
     bool incomplete=false;
     // Only bounded PCM WAV inputs suitable for an explicit preview action.
-    std::vector<std::filesystem::path> previewWavs;
+    std::size_t standaloneWavs=0,archiveWavs=0;
+    bool audioLimited=false;
+    std::vector<AudioEntry> previewWavs;
 };
 Inventory scan(const std::filesystem::path& root);
 

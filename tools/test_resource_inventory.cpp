@@ -1,5 +1,6 @@
 #include "resource_inventory.h"
 #include "classic_scenario.h"
+#include "classic_catalog.h"
 #include <cassert>
 #include <cstring>
 #include <filesystem>
@@ -44,6 +45,25 @@ Bytes wav(){
     put32(b,16,16);put16(b,20,1);put16(b,22,1);put32(b,24,22050);put32(b,28,22050);
     put16(b,32,1);put16(b,34,8);tag(b,36,"data");put32(b,40,4);return b;
 }
+Bytes mediaDrs(){
+    auto wave=wav();
+    constexpr size_t slpStart=112,wavStart=176;
+    Bytes b(wavStart);tag(b,40,"1.00");put32(b,56,2);put32(b,60,slpStart);
+    tag(b,64," pls");put32(b,68,88);put32(b,72,1);
+    tag(b,76," vaw");put32(b,80,100);put32(b,84,1);
+    put32(b,88,42);put32(b,92,slpStart);put32(b,96,64);
+    put32(b,100,71);put32(b,104,wavStart);put32(b,108,wave.size());
+    tag(b,slpStart,"2.0N");put32(b,slpStart+4,1);
+    b.insert(b.end(),wave.begin(),wave.end());return b;
+}
+Bytes decodedDat(){
+    Bytes b(128);
+    std::memcpy(b.data(),"VER 3.7",8);
+    put16(b,14,1);put16(b,20,1);put32(b,39,71);
+    put16(b,45,1);put32(b,47,1);
+    put32(b,85,42);put16(b,108,1);put16(b,110,1);
+    return b;
+}
 Bytes midi(){return {'M','T','h','d',0,0,0,6,0,0,0,1,0,96,'M','T','r','k',0,0,0,4,0,0xff,0x2f,0};}
 void write(const std::filesystem::path& p,const Bytes& b){
     std::ofstream f(p,std::ios::binary);f.write(reinterpret_cast<const char*>(b.data()),b.size());assert(f.good());
@@ -61,6 +81,12 @@ int main(int argc,char** argv){
     bad=c;put32(bad,260,0xffffffff);assert(!inspectCampaign(bad,ci));
     bad=c;bad.pop_back();assert(!inspectCampaign(bad,ci));
     auto d=drs();DrsInfo di;assert(inspectDrs(d,di)&&di.entries==1&&di.slp==1);
+    assert(di.media.size()==1&&!di.media[0].headerValid);
+    auto media=mediaDrs();
+    assert(inspectDrs(media,di)&&di.entries==2&&di.slp==1&&di.wav==1&&di.media.size()==2);
+    assert(di.media[0].headerValid&&di.media[1].headerValid);
+    bad=media;put32(bad,108,0xffffffff);assert(!inspectDrs(bad,di));
+    bad=media;bad[176]='X';assert(inspectDrs(bad,di)&&!di.media[1].headerValid);
     bad=d;put32(bad,80,0);assert(!inspectDrs(bad,di));
     bad=d;put32(bad,68,0);assert(!inspectDrs(bad,di));
     bad=d;put32(bad,84,0xffffffff);assert(!inspectDrs(bad,di));
@@ -72,24 +98,44 @@ int main(int argc,char** argv){
     auto m=midi();assert(inspectMidi(m));
     bad=m;bad[11]=2;assert(!inspectMidi(bad));
     bad=m;bad.pop_back();assert(!inspectMidi(bad));
-    Bytes dat{'V','E','R',' ','3','.','7',0,0,0,0,0};dat=deflateRaw(dat);
+    auto decoded=decodedDat();aoe::catalog::Catalog catalog;
+    assert(aoe::catalog::parse(decoded,catalog)&&catalog.sounds==1&&catalog.waveRefs.size()==1&&catalog.waveRefs[0]==71);
+    assert(catalog.graphics.size()==1&&catalog.graphics[0].slp==42);
+    bad=decoded;bad.pop_back();assert(!aoe::catalog::parse(bad,catalog)&&catalog.graphics.empty());
+    bad=decoded;put16(bad,20,65535);assert(!aoe::catalog::parse(bad,catalog));
+    auto dat=deflateRaw(decoded);Bytes restored;
+    assert(aoe::catalog::inflateClassic(dat,restored)&&restored==decoded);
     assert(classicDat(dat));bad=dat;bad.pop_back();assert(!classicDat(bad));
     bad=dat;bad.push_back(0);assert(!classicDat(bad));
     assert(scriptText({'x',10,13,9}));assert(!scriptText({'x',0}));assert(!scriptText({10,13,9}));
     write(root/"fixture.SCN",s);write(root/"fixture.CPX",c);write(root/"fixture.DRS",d);
-    write(root/"fixture.WAV",w);write(root/"fixture.MID",m);write(root/"fixture.DAT",dat);
+    write(root/"fixture.WAV",w);write(root/"fixture.MID",m);write(root/"auxiliary.DAT",{'x'});
+    for(const char* folder:{"data","data2","unrelated"}) {
+        std::filesystem::create_directory(root/folder);
+        write(root/folder/"Empires.DAT",dat);
+    }
+    write(root/"data"/"media.DRS",media);
     write(root/"fixture.AI",{'x',10});write(root/"fixture.PER",{'x',0});
     write(root/"broken.SCN",{'1','.'});write(root/"broken.WAV",{'R'});
     auto i=scan(root);
     assert(i.scenario.seen==2&&i.scenario.valid==1&&i.standaloneMaps==1);
     assert(i.campaign.valid==1&&i.campaignMembers==2&&i.campaignMaps==2&&i.mapsWithObjects==3);
     assert(i.maps.size()==3&&i.maps[0].member==0&&i.maps[1].member==1&&i.maps[2].member==2);
-    assert(i.drs.valid==1&&i.slpEntries==1&&i.wav.seen==2&&i.wav.valid==1&&i.previewWavs.size()==1);
-    assert(i.dat.valid==1&&i.midi.valid==1&&i.ai.valid==1&&i.per.valid==0&&i.per.seen==1);
+    assert(i.drs.valid==2&&i.slpEntries==2&&i.drsSlpHeaders==1&&i.drsPcmWaves==1);
+    assert(i.wav.seen==2&&i.wav.valid==1&&i.previewWavs.size()==2&&i.standaloneWavs==1&&i.archiveWavs==1);
+    assert(i.datCatalog.seen==3&&i.datCatalog.valid==3&&i.auxiliaryDat==1&&i.databases.size()==3);
+    for(size_t j=0;j<3;++j){
+        const auto& row=i.databases[j];assert(row.graphicRefs==1&&row.waveRefs==1);
+        assert(row.graphicLinked==(j<2?1:0)&&row.waveLinked==(j<2?1:0));
+    }
+    assert(i.dat.valid==3&&i.midi.valid==1&&i.ai.valid==1&&i.per.valid==0&&i.per.seen==1);
     assert(!i.incomplete&&!i.mapsLimited&&!i.readErrors);
     for(const auto& entry:i.maps){Bytes raw;assert(readScenario(entry,raw)&&raw==s);}
     Bytes raw;assert(readPreviewWav(i.previewWavs[0],raw)&&raw==w);
+    assert(readPreviewWav(i.previewWavs[1],raw)&&raw==w);
+    auto badAudio=i.previewWavs[1];++badAudio.id;assert(!readPreviewWav(badAudio,raw));
     auto changed=i.maps[2];changed.offset=0xffffffff;assert(!readScenario(changed,raw));
     write(root/"fixture.WAV",{'R'});assert(!readPreviewWav(i.previewWavs[0],raw));
-    std::cout<<"Resource inventory: valid and malformed inputs, 3 map references, and changed WAV checks passed\n";
+    write(root/"data"/"media.DRS",{'R'});assert(!readPreviewWav(i.previewWavs[1],raw));
+    std::cout<<"Resource inventory: malformed input rejection, map/WAV rereads, and isolated base/expansion metadata links passed\n";
 }

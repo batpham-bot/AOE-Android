@@ -1,5 +1,8 @@
 #include "resource_inventory.h"
 #include "classic_scenario.h"
+#include "classic_catalog.h"
+#include <map>
+#include <set>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -37,6 +40,19 @@ bool readBounded(const std::filesystem::path& path,std::size_t limit,Bytes& out)
 }
 }
 
+namespace {
+bool inspectWaveView(const std::uint8_t* b,std::size_t size,WaveInfo& out);
+bool previewable(const WaveInfo& w,std::size_t size){
+    return size<=8*MiB&&(w.bits==8||w.bits==16)&&w.dataBytes<=30ull*w.sampleRate*w.blockAlign;
+}
+bool inspectSlpHeader(const std::uint8_t* b,std::size_t size){
+    return size>=32&&tag(b,"2.0N")&&le32(b+4)>0&&le32(b+4)<=10000&&range(size,32,32ull*le32(b+4));
+}
+std::string lowerName(const std::filesystem::path& p){
+    auto s=p.filename().string();std::transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return char(std::tolower(c));});return s;
+}
+}
+
 bool inspectDrs(const Bytes& b,DrsInfo& out){
     out={};
     if(b.size()<64||!tag(b.data()+40,"1.00"))return false;
@@ -47,12 +63,19 @@ bool inspectDrs(const Bytes& b,DrsInfo& out){
     for(std::uint32_t i=0;i<tables;++i){
         const auto* p=b.data()+64+12*i;
         const auto offset=le32(p+4),count=le32(p+8);
-        if(count>10000000-info.entries||offset<tableEnd||!range(first,offset,12ull*count))return false;
+        if(count>100000-info.entries||offset<tableEnd||!range(first,offset,12ull*count))return false;
         std::string ext(reinterpret_cast<const char*>(p),4);
         ext.erase(std::remove(ext.begin(),ext.end(),' '),ext.end());
         for(std::uint32_t j=0;j<count;++j){
             const auto* entry=b.data()+offset+12ull*j;
-            if(le32(entry+4)<first||!range(b.size(),le32(entry+4),le32(entry+8)))return false;
+            const auto id=le32(entry),pos=le32(entry+4),size=le32(entry+8);
+            if(pos<first||!range(b.size(),pos,size))return false;
+            if(ext=="slp"||ext=="pls"){
+                info.media.push_back({MediaKind::Slp,id,pos,size,inspectSlpHeader(b.data()+pos,size)});
+            }else if(ext=="wav"||ext=="vaw"){
+                WaveInfo w;
+                info.media.push_back({MediaKind::Wav,id,pos,size,inspectWaveView(b.data()+pos,size,w)});
+            }
         }
         info.entries+=count;
         if(ext=="slp"||ext=="pls")info.slp+=count;
@@ -92,16 +115,17 @@ bool inspectCampaign(const Bytes& b,CampaignInfo& out){
     out=std::move(candidate);return true;
 }
 
-bool inspectWave(const Bytes& b,WaveInfo& out){
+namespace {
+bool inspectWaveView(const std::uint8_t* b,std::size_t size,WaveInfo& out){
     out={};
-    if(b.size()<12||!tag(b.data(),"RIFF")||!tag(b.data()+8,"WAVE"))return false;
-    const auto end=8ull+le32(b.data()+4);
-    if(end<12||end>b.size())return false;
+    if(size<12||!tag(b,"RIFF")||!tag(b+8,"WAVE"))return false;
+    const auto end=8ull+le32(b+4);
+    if(end<12||end>size)return false;
     WaveInfo candidate;
     bool haveFmt=false,haveData=false;
     for(std::uint64_t pos=12;pos<end;){
         if(!range(end,pos,8))return false;
-        const auto* p=b.data()+pos;
+        const auto* p=b+pos;
         const auto len=le32(p+4);
         const auto next=pos+8ull+len+(len&1u);
         if(next>end)return false;
@@ -125,10 +149,26 @@ bool inspectWave(const Bytes& b,WaveInfo& out){
     out=candidate;return true;
 }
 
+} // namespace
+bool inspectWave(const Bytes& b,WaveInfo& out){return inspectWaveView(b.data(),b.size(),out);}
 bool readPreviewWav(const std::filesystem::path& path,Bytes& bytes){
     WaveInfo w;
-    return readBounded(path,8*MiB,bytes)&&inspectWave(bytes,w)&&
-           (w.bits==8||w.bits==16)&&w.dataBytes<=30ull*w.sampleRate*w.blockAlign;
+    return readBounded(path,8*MiB,bytes)&&inspectWave(bytes,w)&&previewable(w,bytes.size());
+}
+bool readPreviewWav(const AudioEntry& entry,Bytes& bytes){
+    if(!entry.size)return readPreviewWav(entry.path,bytes);
+    bytes.clear();
+    if(entry.size>8*MiB)return false;
+    Bytes archive;
+    DrsInfo info;
+    if(!readBounded(entry.path,64*MiB,archive)||!inspectDrs(archive,info))return false;
+    for(const auto& m:info.media){
+        if(m.kind!=MediaKind::Wav||m.id!=entry.id||m.offset!=entry.offset||m.size!=entry.size||!m.headerValid)continue;
+        WaveInfo w;
+        if(!inspectWaveView(archive.data()+m.offset,m.size,w)||!previewable(w,m.size))return false;
+        bytes.assign(archive.begin()+m.offset,archive.begin()+m.offset+m.size);return true;
+    }
+    return false;
 }
 
 bool inspectMidi(const Bytes& b){
@@ -194,7 +234,16 @@ bool readScenario(const ScenarioEntry& entry, Bytes& bytes) {
 Inventory scan(const std::filesystem::path& root){
     Inventory result;
     std::error_code ec;
-    std::size_t visited=0;
+    std::size_t visited=0,indexedMedia=0,indexedReferences=0;
+    struct PendingDat {std::filesystem::path path;std::set<std::uint32_t> slp,wav;std::size_t sounds=0;};
+    struct MediaIds {std::set<std::uint32_t> slp,wav;};
+    std::vector<PendingDat> pending;
+    std::map<std::filesystem::path,MediaIds> directories;
+    auto addWav=[&](AudioEntry entry){
+        if(result.previewWavs.size()>=4096){result.audioLimited=true;return;}
+        if(entry.size)++result.archiveWavs;else ++result.standaloneWavs;
+        result.previewWavs.push_back(std::move(entry));
+    };
     auto addMap=[&](const Bytes& raw,const std::filesystem::path& path,unsigned member,
                     std::uint32_t offset,std::uint32_t size){
         if(result.maps.size()>=512){result.mapsLimited=true;return;}
@@ -224,13 +273,49 @@ Inventory scan(const std::filesystem::path& root){
         else if(ext==".mp3"||ext==".ogg"){++result.otherAudio;continue;}
         else continue;
         ++count->seen;
+        if(count==&result.dat){
+            if(lowerName(path)!="empires.dat"){++result.auxiliaryDat;continue;}
+            ++result.datCatalog.seen;
+        }
         Bytes b;
         if(!readBounded(path,limit,b)){++result.readErrors;continue;}
         bool valid=false;
-        if(count==&result.dat)valid=classicDat(b);
+        if(count==&result.dat){
+            Bytes decoded;valid=aoe::catalog::inflateClassic(b,decoded);
+            aoe::catalog::Catalog catalog;
+            if(valid&&aoe::catalog::parse(decoded,catalog)){
+                ++result.datCatalog.valid;
+                const auto references=catalog.graphics.size()+catalog.waveRefs.size();
+                if(pending.size()>=64||references>200000-indexedReferences){
+                    result.incomplete=true;
+                }else{
+                    indexedReferences+=references;
+                    PendingDat db;db.path=path;db.sounds=catalog.sounds;
+                    for(auto& g:catalog.graphics)if(g.slp>=0)db.slp.insert(static_cast<std::uint32_t>(g.slp));
+                    db.wav.insert(catalog.waveRefs.begin(),catalog.waveRefs.end());
+                    pending.push_back(std::move(db));
+                }
+            }
+        }
         else if(count==&result.drs){
             DrsInfo d;valid=inspectDrs(b,d);
-            if(valid){result.drsEntries+=d.entries;result.slpEntries+=d.slp;result.drsWaveEntries+=d.wav;}
+            if(valid){
+                result.drsEntries+=d.entries;result.slpEntries+=d.slp;result.drsWaveEntries+=d.wav;
+                auto& ids=directories[path.parent_path()];
+                for(const auto& m:d.media){
+                    if(!m.headerValid)continue;
+                    auto& set=m.kind==MediaKind::Slp?ids.slp:ids.wav;
+                    if(indexedMedia<200000){if(set.insert(m.id).second)++indexedMedia;}
+                    else if(!set.count(m.id))result.incomplete=true;
+                    if(m.kind==MediaKind::Slp){++result.drsSlpHeaders;}
+                    else{
+                        ++result.drsPcmWaves;
+                        WaveInfo w;
+                        if(inspectWaveView(b.data()+m.offset,m.size,w)&&previewable(w,m.size))
+                            addWav({path,m.id,m.offset,m.size});
+                    }
+                }
+            }
         }else if(count==&result.campaign){
             CampaignInfo c;valid=inspectCampaign(b,c);
             if(valid){
@@ -249,14 +334,33 @@ Inventory scan(const std::filesystem::path& root){
         }
         else if(count==&result.wav){
             WaveInfo w;valid=inspectWave(b,w);
-            if(valid&&b.size()<=8*MiB&&w.dataBytes<=30ull*w.sampleRate*w.blockAlign&&
-               (w.bits==8||w.bits==16))result.previewWavs.push_back(path);
+            if(valid&&previewable(w,b.size()))addWav({path,0,0,0});
         }else if(count==&result.midi)valid=inspectMidi(b);
         else valid=scriptText(b);
         if(valid)++count->valid;
     }
     if(ec)result.incomplete=true;
-    std::sort(result.previewWavs.begin(),result.previewWavs.end());
+    // Compare unique IDs only in a database's directory and its sibling base
+    // directory for an expansion. No matches across unrelated installations.
+    for(const auto& db:pending){
+        const auto group=db.path.parent_path();
+        std::vector<const MediaIds*> layers;
+        for(const auto& kv:directories){
+            if(kv.first==group||(lowerName(group)=="data2"&&
+               kv.first.parent_path()==group.parent_path()&&lowerName(kv.first)=="data"))
+                layers.push_back(&kv.second);
+        }
+        DatSummary row;row.path=db.path;row.sounds=db.sounds;
+        row.graphicRefs=db.slp.size();row.waveRefs=db.wav.size();
+        for(auto id:db.slp)if(std::any_of(layers.begin(),layers.end(),[&](auto p){return p->slp.count(id)!=0;}))++row.graphicLinked;
+        for(auto id:db.wav)if(std::any_of(layers.begin(),layers.end(),[&](auto p){return p->wav.count(id)!=0;}))++row.waveLinked;
+        result.databases.push_back(std::move(row));
+    }
+    std::sort(result.databases.begin(),result.databases.end(),[](auto& a,auto& b){return a.path<b.path;});
+    std::sort(result.previewWavs.begin(),result.previewWavs.end(),[](auto& a,auto& b){
+        if(bool(a.size)!=bool(b.size))return !a.size;
+        return a.path==b.path?a.id<b.id:a.path<b.path;
+    });
     std::sort(result.maps.begin(),result.maps.end(),[](const auto& a,const auto& b){
         // Standalone maps first, then campaign members in directory order.
         if(bool(a.member)!=bool(b.member))return !a.member;

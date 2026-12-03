@@ -33,21 +33,35 @@ between the standalone and campaign map groups. These are still preview-only
 maps; mission objectives, triggers and progression are not implemented.
 
 Open **FILES** in the map library for a background scan of local imported data:
-- DAT: bounded raw-DEFLATE validation and the known classic version header,
-  not a full unit/technology decoder.
-- DRS: validated directory and resource byte ranges, with SLP/WAV entry counts.
+- DAT: bounded raw-DEFLATE validation and classic version header for
+  `empires.dat`; other DAT files are counted separately as auxiliary files
+  (their formats are not interpreted). The DAT CATALOG page parses sound and
+  graphic metadata from each compatible database and counts unique resource
+  IDs found in valid SLP headers or PCM WAV entries in local DRS archives.
+  It looks in the same directory and, for a data2 database, its sibling data
+  directory. Matches are availability checks, not proof of renderer or audio
+  behavior, a full unit/technology decoder, or engine loading precedence.
+- DRS: validated directory and resource byte ranges, with SLP header and PCM
+  WAV checks. SLP header validity is not proof that every frame decodes.
 - SCN/SCX and CPN/CPX: header checks and counts of successfully decoded maps
   and object sections; up to 512 previews.
-- WAV: PCM chunk validation; explicitly select PLAY/STOP and PREVIOUS/NEXT
-  to preview a local mono/stereo 8/16-bit sample (at most 8 MiB and 30 seconds).
+- WAV: PCM chunk validation for both loose files and embedded DRS records.
+  The FILES and DRS buttons jump between the two groups. Explicitly select
+  PLAY/STOP and PREVIOUS/NEXT to preview a mono/stereo 8/16-bit sample (at
+  most 8 MiB and 30 seconds); malformed chunks remain unsupported. Archived
+  samples are reread and validated by record ID and byte range before playback,
+  without exporting asset files.
 - MIDI: header/track container checks only; no synthesizer or event playback.
 - AI/PER: plausible text checks only, no script execution or interpretation.
 
 These counts describe structural compatibility, not gameplay readiness.
 Unsupported variants and read errors are reported separately from decoded maps.
 The scan reads at most 10,000 directory entries and size-limits each file and
-inflated DAT/scenario. No game data is written to CI, logs or the APK by the
-inventory scanner.
+inflated DAT/scenario. The reference index is capped at 64 databases and
+200,000 media/reference IDs each; the preview list is capped at 4,096 sounds.
+The DAT prefix layout is checked against the pinned
+[genieutils serializers](https://github.com/Tapsa/genieutils/tree/6c4a05ab307dd8137b08618bb8cf00596455f9ef/src/dat).
+No game data is written to CI, logs or the APK by the inventory scanner.
 
 The ARM64 APK workflow runs synthetic host parser/layout regression tests
 before building. To run the native inventory tests locally:
