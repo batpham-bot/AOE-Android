@@ -277,7 +277,7 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
             } else {
                 return fail(error, "Unsupported SLP drawing command");
             }
-            if (x > width + 1) return fail(error, "SLP drawing command exceeds row width");
+            if (x > width) return fail(error, "SLP drawing command exceeds row width");
         }
     }
     return true;
