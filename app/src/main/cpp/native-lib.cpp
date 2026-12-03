@@ -9,6 +9,7 @@
 #include "rts_save.h"
 #include "rts_session_clock.h"
 #include "rts_command_ui.h"
+#include "rts_planner_ui.h"
 #include "rts_economy_ui.h"
 #include "rts_audio.h"
 #include "rts_visual.h"
@@ -46,6 +47,7 @@ namespace ui = aoe::prototype_ui;
 namespace fui = aoe::field_ui;
 namespace rts = aoe::rts;
 namespace offers = aoe::rts::command_ui;
+namespace planner = aoe::rts::planner_ui;
 namespace eco = aoe::rts::economy_ui;
 namespace army = aoe::rts::army_ui;
 namespace construction = aoe::rts::construction_ui;
@@ -88,7 +90,9 @@ rts::ControlGroups squads;
 rts::Formation formation=rts::Formation::Compact;
 rts::Id selectedBuilding=0,pendingCancelSite=0;int inspectedNode=-1;bool rallyMode=false;
 // Explicit player/load pause only. System suspension lives in SessionClock.
-bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false,producerOpen=false,economyOpen=false,armyOpen=false;
+bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false,producerOpen=false,economyOpen=false,armyOpen=false,plannerOpen=false;
+planner::View plannerView;
+std::string plannerStatus;
 eco::Scope economyScope=eco::Scope::Idle;
 bool economyAll=false;
 std::string economyStatus,armyStatus;
@@ -103,6 +107,9 @@ SDL_AudioDeviceID fieldAudio=0;
 Uint32 nextStrikeSound=0;
 void stopFieldAudio(){
     if(fieldAudio){SDL_CloseAudioDevice(fieldAudio);fieldAudio=0;}
+}
+void openPlanner(planner::Tab tab){
+    producerOpen=false;plannerOpen=true;plannerView={};plannerView.change(tab);plannerStatus.clear();stopFieldAudio();
 }
 void openMissionMenu(){missionMenu=true;pendingDifficulty=field.difficulty;stopFieldAudio();}
 void cue(rts::audio::Cue type){
@@ -178,7 +185,7 @@ std::optional<rts::Research> researchAction(ui::Action a){
 std::optional<offers::Offer> commandOffer(ui::Action action){
     if(auto kind=buildAction(action))return offers::construction(field,0,selection,*kind);
     if(auto kind=trainAction(action))return offers::training(field,0,*kind,selectedBuilding);
-    if(auto kind=researchAction(action))return offers::research(field,0,*kind);
+    if(auto kind=researchAction(action))return planner::researchButton(field,0,*kind);
     if(action==ui::Action::Rally)return offers::rally(field,0,selectedBuilding);
     if(action==ui::Action::CancelQueue)return offers::cancel(field,0,selectedBuilding);
     if(action==ui::Action::SupportBuild){
@@ -310,6 +317,7 @@ void commandAction(ui::Action action){
         fieldStatus=fieldSounds?"Bật âm thanh":"Tắt âm thanh";saveField(true);return;
     }
     if(field.result)return;
+    if(action==ui::Action::ResearchManager){openPlanner(planner::Tab::Research);return;}
     if(action==ui::Action::ArmyManager){armyOpen=true;armyStatus.clear();stopFieldAudio();return;}
     if(action==ui::Action::EconomyManager){
         economyOpen=true;economyScope=eco::Scope::Idle;economyAll=false;economyStatus.clear();stopFieldAudio();return;
@@ -383,7 +391,11 @@ void commandAction(ui::Action action){
         if(result==rts::Result::Ok&&offered)fieldStatus=offered->explanation;
         return;
     }
-    if(auto kind=researchAction(action)){tell(field.startResearch(0,*kind));return;}
+    if(auto kind=researchAction(action)){
+        const auto result=field.queueResearch(0,*kind);tell(result);
+        if(result==rts::Result::Ok&&offered)fieldStatus=offered->explanation;
+        return;
+    }
     switch(action){
         case ui::Action::Patrol:
         case ui::Action::AttackMove:
@@ -1620,7 +1632,7 @@ void centerField(){
     zoom=1.4f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
-    field.reset(mission,difficulty);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
+    field.reset(mission,difficulty);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
     centerField();updateVision();
@@ -1647,7 +1659,7 @@ bool saveField(bool automatic){
 bool loadField(bool automatic){
     rts::save::Snapshot s;
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
-    field=std::move(s.match);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=false;pendingCancelSite=0;inspectedNode=-1;squads=std::move(s.squads);formation=s.formation;cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
+    field=std::move(s.match);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=false;pendingCancelSite=0;inspectedNode=-1;squads=std::move(s.squads);formation=s.formation;cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
     selection=std::move(s.selection);selectedBuilding=s.selectedBuilding;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
     fieldStatus="Đã tải trận - chạm Tiếp tục";commandPage=ui::Page::Match;
@@ -1683,12 +1695,9 @@ std::string actionCost(ui::Action action){
     if(auto kind=buildAction(action))return costLabel(rts::spec(*kind).cost);
     if(auto kind=trainAction(action))return costLabel(rts::spec(*kind).cost);
     if(auto kind=researchAction(action)){
-        const auto& t=field.teams[0];
-        if(t.research==*kind)return "Đã trả";
-        const int level=*kind==rts::Research::Tier?t.tier:*kind==rts::Research::Power?t.power:*kind==rts::Research::Armor?t.armor:t.logistics;
-        if(*kind==rts::Research::Tier&&level>=3)return "Cấp 3/3";
-        if(*kind!=rts::Research::Tier&&level>=t.tier)return "Mức "+std::to_string(level)+"/3";
-        return costLabel(field.researchCost(0,*kind));
+        const auto offer=field.researchOffer(0,*kind);
+        if(offer.targetLevel>3)return "Mức tối đa";
+        return costLabel(offer.cost);
     }
     return {};
 }
@@ -1747,7 +1756,7 @@ void drawContextHud(SDL_Renderer* r){
     const char* names[]{"Không có","Nâng cấp","Sức mạnh","Giáp","Hậu cần"};
     int duration=rts::Match::researchDuration(t.research);
     if(duration){
-        hudText(r,490,74,std::string("Nghiên cứu ")+names[unsigned(t.research)]+" "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz)+" giây",2);
+        hudText(r,490,74,std::string("Nghiên cứu ")+names[unsigned(t.research)]+" "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz)+" giây / "+std::to_string(rts::Match::researchJobs(t))+" lệnh",2);
         contextBar(r,490,90,440,duration-t.researchRemaining,duration,{228,181,91,255});
     }else hudText(r,490,74,"Công nghệ / Sức mạnh "+std::to_string(t.power)+" Giáp "+std::to_string(t.armor)+" Hậu cần "+std::to_string(t.logistics),2);
 }
@@ -1798,7 +1807,7 @@ void drawProducerPanel(SDL_Renderer* r){
     hudText(r,485,369,canCancel?(producerJobSlot==0?"Lệnh đang huấn luyện":"Lệnh đang chờ"):"Chưa chọn lệnh",2,360);
     if(producerPage>0)drawUiButton(r,ui::producerPrev,"Trang trước");
     if(producerPage+1<pages)drawUiButton(r,ui::producerNext,"Trang sau");
-    hudText(r,435,415,"Số nhà "+std::to_string(ids.size()),2,250);
+    drawUiButton(r,ui::producerPlan,"Lô huấn luyện");
     drawUiButton(r,ui::producerClose,"Đóng");
 }
 void drawArmyPanel(SDL_Renderer* r){
@@ -1854,6 +1863,90 @@ void drawEconomyPanel(SDL_Renderer* r){
     hudText(r,120,388,"Đang chuyển hàng riêng: "+std::to_string(summary.returning)+"  /  Việc khác: "+std::to_string(summary.other),2,552);
     drawUiButton(r,ui::economyClose,"Đóng");
 }
+void drawPlannerPanel(SDL_Renderer* r){
+    const auto p=planner::panel;
+    const auto& t=field.teams[0];
+    const auto jobs=rts::Match::researchJobs(t);
+    fill(r,p.x,p.y,p.w,p.h,{15,32,45,255});fill(r,p.x,p.y,p.w,4,{83,213,202,255});
+    hudText(r,84,80,"Điều phối căn cứ",3,520);
+    hudText(r,650,85,"Trận tạm dừng",2,226);
+    for(unsigned i=0;i<planner::tabNames.size();++i)
+        drawUiButton(r,planner::tab(i),planner::tabNames[i],static_cast<unsigned>(plannerView.tab)==i);
+    if(plannerView.tab==planner::Tab::Research){
+        hudText(r,84,145,"Xếp nâng cấp tiếp theo",2,382);
+        hudText(r,494,145,"Đã trả trước / "+std::to_string(jobs)+"/4 lệnh",2,382);
+        for(unsigned i=0;i<4;++i){
+            const auto kind=static_cast<rts::Research>(i+1);
+            const auto offer=field.researchOffer(0,kind);
+            const auto info=planner::researchButton(field,0,kind);
+            const auto row=planner::researchRow(i);
+            fill(r,row.x,row.y,row.w,row.h,{31,50,62,255});
+            hudText(r,row.x+6,row.y+2,std::string(rts::researchName(kind))+" "+std::to_string(rts::researchLevel(t.levels(),kind))+
+                (offer.targetLevel<=3?" > "+std::to_string(offer.targetLevel):" / Tối đa"),2,272);
+            hudText(r,row.x+6,row.y+21,offer.result==rts::Result::Ok?
+                costLabel(offer.cost)+" / "+info.detail:info.detail,2,272);
+            drawUiButton(r,planner::enqueue(i),"Xếp",offer.result==rts::Result::Ok);
+        }
+        auto levels=t.levels();int wait=0;
+        for(unsigned i=0;i<rts::researchJobLimit;++i){
+            const auto row=planner::jobRow(i);const auto kind=rts::Match::researchJob(t,i);
+            const bool exists=kind!=rts::Research::None,selected=exists&&plannerView.selected==i;
+            fill(r,row.x,row.y,row.w,row.h,selected?Color{103,86,48,255}:exists?Color{31,64,72,255}:Color{24,40,51,255});
+            if(!exists){hudText(r,row.x+8,row.y+10,"Trống",2,366);continue;}
+            const auto paid=rts::researchPrice(levels,kind);
+            const auto duration=i==0?t.researchRemaining:rts::Match::researchDuration(kind);
+            hudText(r,row.x+8,row.y+2,std::to_string(i+1)+". "+rts::researchName(kind)+" mức "+std::to_string(rts::researchLevel(levels,kind)+1),2,366);
+            hudText(r,row.x+8,row.y+21,(i==0?"Còn ":"Xong sau ")+std::to_string((wait+duration+rts::hz-1)/rts::hz)+" giây / "+costLabel(paid),2,366);
+            if(i==0)contextBar(r,row.x+6,row.y+38,row.w-12,rts::Match::researchDuration(kind)-duration,rts::Match::researchDuration(kind),{111,190,165,255});
+            wait+=duration;rts::applyResearch(levels,kind);
+        }
+        if(plannerView.cancellable(t)){
+            const auto kind=rts::Match::researchJob(t,plannerView.selected);
+            hudText(r,84,351,std::string("Hủy từ ")+rts::researchName(kind)+" / "+std::to_string(jobs-plannerView.selected)+" lệnh",2,400);
+            hudText(r,84,371,"Hoàn "+costLabel(rts::Match::researchReserved(t,plannerView.selected)),2,400);
+            drawUiButton(r,planner::cancel,"Hủy từ lệnh đã chọn",true);
+        }else{
+            hudText(r,84,353,"Chạm lệnh để xem phần hoàn.",2,400);
+            hudText(r,84,373,"Hủy từ lệnh đó đến hết hàng.",2,400);
+            drawUiButton(r,planner::cancel,"Chưa chọn lệnh",false);
+        }
+    }else if(plannerView.tab==planner::Tab::Training){
+        const auto* b=field.building(selectedBuilding);
+        const bool canScope=b&&b->owner==0&&rts::Match::producer(b->kind);
+        const auto preferred=plannerView.preferred&&canScope?selectedBuilding:0;
+        const auto pop=field.population(0),queued=field.queued(0),cap=field.capacity(0);
+        hudText(r,84,143,"Đang sống "+std::to_string(pop)+" + Chờ "+std::to_string(queued)+" / "+std::to_string(cap),2,520);
+        drawUiButton(r,planner::trainScope,preferred?std::string("Nhà: ")+rts::spec(b->kind).name:canScope?"Tự chọn nhà (đổi)":"Tự chọn nhà",canScope);
+        for(unsigned i=0;i<rts::unitSpecs.size();++i){
+            const auto kind=static_cast<rts::UnitKind>(i);const auto row=planner::trainRow(i);
+            const auto one=field.trainingBatchOffer(0,kind,1,preferred);
+            const auto three=field.trainingBatchOffer(0,kind,3,preferred);
+            fill(r,row.x,row.y,row.w,row.h,{31,50,62,255});
+            hudText(r,row.x+8,row.y+1,rts::spec(kind).name,2,232);
+            hudText(r,row.x+8,row.y+18,costLabel(rts::spec(kind).cost)+" / Cấp "+std::to_string(rts::spec(kind).tier),1,232);
+            hudText(r,row.x+250,row.y+8,three.accepted?"Có thể "+std::to_string(three.accepted)+"/3":rts::resultText(three.limit),2,226);
+            drawUiButton(r,planner::trainButton(i,1),"Xếp 1",one.accepted>0);
+            drawUiButton(r,planner::trainButton(i,3),"Xếp "+std::to_string(three.accepted)+"/3",three.accepted>0);
+        }
+        hudText(r,84,362,"Lô tối đa 3, chỉ trừ tiền số lệnh nhận được.",2,792);
+        hudText(r,84,382,"Tự chọn nhà ít tắc và ít việc; không vượt chỗ dân.",2,792);
+    }else{
+        const auto b=planner::budget(field,0);
+        hudText(r,84,150,"Tài nguyên trong kho và chi phí đã trả cho các lệnh còn chờ",2,792);
+        const std::array<const char*,5> headers{"Loại","Trong kho","Huấn luyện","Nghiên cứu","Tổng đã trả"};
+        for(unsigned i=0;i<headers.size();++i)hudText(r,92+156*int(i),177,headers[i],2,150);
+        for(unsigned i=0;i<4;++i){
+            const auto row=planner::budgetRow(i);
+            fill(r,row.x,row.y,row.w,row.h,{31,50,62,255});
+            const std::array<std::string,5> vals{eco::resourceNames[i],std::to_string(b.available[i]),std::to_string(b.training[i]),std::to_string(b.research[i]),std::to_string(b.paid[i])};
+            for(unsigned j=0;j<vals.size();++j)hudText(r,92+156*int(j),row.y+8,vals[j],2,150);
+        }
+        hudText(r,84,370,"Không cộng tiền đã trả vào kho; không gồm chi phí xây dựng.",2,792);
+    }
+    hudText(r,84,412,plannerStatus.empty()?(plannerView.tab==planner::Tab::Research?"Chạm tên nâng cấp để xem tác dụng.":"Đóng để trở về trận đấu."):plannerStatus,2,646);
+    drawUiButton(r,planner::close,"Đóng");
+}
+
 void drawPrototypeHud(SDL_Renderer* r){
     const auto& t=field.teams[0];
     fill(r,0,0,kWidth,43,{17,33,44,255});
@@ -1908,9 +2001,9 @@ void drawPrototypeHud(SDL_Renderer* r){
     else if(field.mission==rts::Mission::HoldRelay)
         objective="Giữ "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" giây";
     hudText(r,620,43,objective,2,310);
-    if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen)
+    if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen)
         drawUiButton(r,ui::resumeButton,"Tiếp tục trận",true);
-    if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen){
+    if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen){
         const auto p=ui::placementPanel;
         fill(r,p.x,p.y,p.w,p.h,{18,33,44,255});
         const auto kind=*placing;
@@ -1975,6 +2068,7 @@ void drawPrototypeHud(SDL_Renderer* r){
     if(producerOpen)drawProducerPanel(r);
     if(economyOpen)drawEconomyPanel(r);
     if(armyOpen)drawArmyPanel(r);
+    if(plannerOpen)drawPlannerPanel(r);
 }
 void diamond(SDL_Renderer* r,int x,int y,int half,int tall,Color c){
     SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);
@@ -2230,7 +2324,7 @@ extern "C" int SDL_main(int, char**) {
     float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
     fui::Camera gestureCamera{};
     fui::Point pinchStart{};
-    auto interactiveField=[&]{return !mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!field.result;};
+    auto interactiveField=[&]{return !mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen&&!field.result;};
     auto jumpMinimap=[&](int x,int y){
         const auto tile=fui::minimapCell({float(x),float(y)});
         applyCamera(fui::center(camera(),{float(tile.x),float(tile.y)}));
@@ -2239,6 +2333,57 @@ extern "C" int SDL_main(int, char**) {
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
         auto hit=[&](ui::Rect rect){return fui::sameTarget(rect,downX,downY,x,y);};
+        if(plannerOpen){
+            const auto& team=field.teams[0];
+            if(hit(planner::close)){plannerOpen=false;return;}
+            for(unsigned i=0;i<planner::tabNames.size();++i)if(hit(planner::tab(i))){
+                plannerView.change(static_cast<planner::Tab>(i));plannerStatus.clear();return;
+            }
+            if(plannerView.tab==planner::Tab::Research){
+                if(hit(planner::cancel)&&plannerView.cancellable(team)){
+                    const auto count=rts::Match::researchJobs(team)-plannerView.selected;
+                    const auto refund=rts::Match::researchReserved(team,plannerView.selected);
+                    const auto result=field.cancelResearch(0,plannerView.selected);
+                    tell(result);
+                    if(result==rts::Result::Ok){
+                        plannerView.selected=planner::noSlot;
+                        plannerStatus="Đã hủy "+std::to_string(count)+" lệnh / Hoàn "+costLabel(refund);
+                    }else plannerStatus=rts::resultText(result);
+                    return;
+                }
+                for(unsigned i=0;i<4;++i){
+                    if(hit(planner::enqueue(i))){
+                        const auto kind=static_cast<rts::Research>(i+1);
+                        const auto offer=planner::researchButton(field,0,kind);
+                        const auto result=field.queueResearch(0,kind);tell(result);
+                        plannerStatus=result==rts::Result::Ok?offer.explanation:offers::basic(result).explanation;
+                        return;
+                    }
+                    if(hit(planner::researchRow(i))){
+                        plannerStatus=planner::effect(static_cast<rts::Research>(i+1));return;
+                    }
+                    if(hit(planner::jobRow(i))){plannerView.select(team,i);plannerStatus.clear();return;}
+                }
+            }else if(plannerView.tab==planner::Tab::Training){
+                if(hit(planner::trainScope)){
+                    const auto* b=field.building(selectedBuilding);
+                    if(b&&b->owner==0&&rts::Match::producer(b->kind))plannerView.preferred=!plannerView.preferred;
+                    else plannerView.preferred=false;
+                    plannerStatus.clear();return;
+                }
+                for(unsigned i=0;i<rts::unitSpecs.size();++i)for(unsigned n:{1u,3u})if(hit(planner::trainButton(i,n))){
+                    const auto kind=static_cast<rts::UnitKind>(i);
+                    const auto placed=field.queueTrainingBatch(0,kind,n,plannerView.preferred?selectedBuilding:0);
+                    plannerStatus=planner::batchStatus(placed,n);
+                    if(placed.accepted){
+                        plannerStatus+=" "+std::string(rts::spec(kind).name)+" / Trả "+costLabel(placed.cost);
+                        if(placed.accepted<n)plannerStatus+=" / "+std::string(rts::resultText(placed.limit));
+                    }
+                    fieldStatus=plannerStatus;cue(placed.accepted?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);return;
+                }
+            }
+            return;
+        }
         if(armyOpen){
             if(hit(ui::armyClose))armyOpen=false;
             else if(hit(ui::armyWounded))selectArmy(army::combat(field,0,true));
@@ -2267,6 +2412,7 @@ extern "C" int SDL_main(int, char**) {
             const auto ids=offers::producers(field,0);
             const unsigned pages=std::max(1u,unsigned((ids.size()+ui::producersPerPage-1)/ui::producersPerPage));
             if(hit(ui::producerClose))producerOpen=false;
+            else if(hit(ui::producerPlan))openPlanner(planner::Tab::Training);
             else if(hit(ui::producerPrev)&&producerPage>0){--producerPage;clearProducerJob();}
             else if(hit(ui::producerNext)&&producerPage+1<pages){++producerPage;clearProducerJob();}
             else if(hit(ui::producerPriority))editProducerJob(true);
@@ -2470,7 +2616,7 @@ extern "C" int SDL_main(int, char**) {
             }
             pointerDown=dragging=false;return;
         }
-        if(pointerDown && !dragging && !fui::dragged(downX,downY,x,y) && !missionMenu && !guideOpen && !producerOpen&&!economyOpen&&!armyOpen && !restartPrompt && fui::sameTarget(ui::mapButton,downX,downY,x,y)){pendingCancelSite=0;saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
+        if(pointerDown && !dragging && !fui::dragged(downX,downY,x,y) && !missionMenu && !guideOpen && !producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen && !restartPrompt && fui::sameTarget(ui::mapButton,downX,downY,x,y)){pendingCancelSite=0;saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
             if(dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing),fieldPaused)){
@@ -2537,6 +2683,10 @@ extern "C" int SDL_main(int, char**) {
             }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
                 release(event.button.x,event.button.y);
             }else if(event.type==SDL_KEYDOWN){
+                if(plannerOpen){
+                    if(event.key.keysym.sym==SDLK_ESCAPE)plannerOpen=false;
+                    continue;
+                }
                 if(armyOpen){
                     if(event.key.keysym.sym==SDLK_ESCAPE)armyOpen=false;
                     continue;
@@ -2555,7 +2705,7 @@ extern "C" int SDL_main(int, char**) {
                     else if(event.key.keysym.sym==SDLK_RIGHT&&guidePage+1<ui::guidePages.size())++guidePage;
                     continue;
                 }
-                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!field.result){
+                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen&&!field.result){
                     if(event.key.keysym.sym>=SDLK_1&&event.key.keysym.sym<=SDLK_3&&!event.key.repeat)
                         groupCommand(unsigned(event.key.keysym.sym-SDLK_1),(event.key.keysym.mod&KMOD_CTRL)!=0);
                     else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat){commandAction(ui::Action::Pause);clock.rebase(SDL_GetTicks());}
@@ -2597,7 +2747,7 @@ extern "C" int SDL_main(int, char**) {
             resourceDiagnostics={};
             if(inventoryOpen){inventoryOpen=false;mapBrowser=true;}
             if(revealLibrary&&!mapBrowser){
-                saveField(true);stopFieldAudio();mapBrowser=true;guideOpen=missionMenu=producerOpen=economyOpen=armyOpen=restartPrompt=false;pendingCancelSite=0;inspectedNode=-1;
+                saveField(true);stopFieldAudio();mapBrowser=true;guideOpen=missionMenu=producerOpen=economyOpen=armyOpen=plannerOpen=restartPrompt=false;pendingCancelSite=0;inspectedNode=-1;
                 pointerDown=dragging=pinching=false;
             }
         }
@@ -2615,7 +2765,7 @@ extern "C" int SDL_main(int, char**) {
         const Uint32 now=SDL_GetTicks();
         // Browsing/overlays and manual pause block time without altering
         // the OS suspension flags. No accumulated background time is replayed.
-        clock.frame(now,mapBrowser||originalExplore||inventoryOpen||fieldPaused||restartPrompt||missionMenu||guideOpen||producerOpen||economyOpen||armyOpen||field.result);
+        clock.frame(now,mapBrowser||originalExplore||inventoryOpen||fieldPaused||restartPrompt||missionMenu||guideOpen||producerOpen||economyOpen||armyOpen||plannerOpen||field.result);
         while(!field.result&&clock.consume(rts::step)){
             field.tick();
             if(field.result){cue(field.result>0?rts::audio::Cue::Victory:rts::audio::Cue::Defeat);saveField(true);}

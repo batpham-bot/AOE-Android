@@ -58,6 +58,30 @@ inline constexpr const char* orderName(Order o){
     }
 }
 enum class Research { None, Tier, Power, Armor, Logistics };
+inline constexpr unsigned researchJobLimit=4;
+inline constexpr const char* researchName(Research kind){
+    switch(kind){case Research::Tier:return "Nâng cấp";case Research::Power:return "Sức mạnh";
+    case Research::Armor:return "Giáp";case Research::Logistics:return "Hậu cần";default:return "Không có";}
+}
+struct TechLevels {int tier=1,power=0,armor=0,logistics=0;};
+inline int researchLevel(const TechLevels& levels,Research kind){
+    switch(kind){case Research::Tier:return levels.tier;case Research::Power:return levels.power;
+    case Research::Armor:return levels.armor;case Research::Logistics:return levels.logistics;default:return 0;}
+}
+inline Stock researchPrice(const TechLevels& levels,Research kind){
+    if(kind==Research::None)return {};
+    if(kind==Research::Tier)return {30*levels.tier,15*levels.tier,10,45*levels.tier};
+    const int level=researchLevel(levels,kind);
+    return {10+5*level,12+5*level,0,16+8*level};
+}
+inline bool validResearch(Research kind){return kind>=Research::Tier&&kind<=Research::Logistics;}
+inline bool researchAllowed(const TechLevels& levels,Research kind){
+    return validResearch(kind)&&(kind==Research::Tier?levels.tier<3:researchLevel(levels,kind)<levels.tier);
+}
+inline void applyResearch(TechLevels& levels,Research kind){
+    switch(kind){case Research::Tier:++levels.tier;break;case Research::Power:++levels.power;break;
+    case Research::Armor:++levels.armor;break;case Research::Logistics:++levels.logistics;break;default:break;}
+}
 enum class ProductionState { Unfinished, Empty, Training, Ready, NoCapacity, ExitBlocked };
 enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
 inline const char* resultText(Result result){
@@ -141,6 +165,11 @@ struct Team {
     int tier=1,power=0,armor=0,logistics=0;
     Research research=Research::None;
     int researchRemaining=0;
+    // Waiting jobs have already paid their projected price. Order is
+    // significant because changing levels can alter prices/prerequisites.
+    std::deque<Research> researchQueue;
+    TechLevels levels()const{return {tier,power,armor,logistics};}
+    void levels(const TechLevels& l){tier=l.tier;power=l.power;armor=l.armor;logistics=l.logistics;}
 };
 enum Event : unsigned { Strike=1, Completed=2 };
 struct Match {
@@ -573,29 +602,123 @@ struct Match {
         pay(owner,spec(kind).cost);if(best->queue.empty())best->trainRemaining=spec(kind).train;
         best->queue.push_back(kind);return Result::Ok;
     }
+    struct BatchOffer {unsigned accepted=0;Result limit=Result::Invalid;Stock cost{};};
+    BatchOffer trainingBatchOffer(int owner,UnitKind kind,unsigned requested,Id preferred=0)const{
+        if(owner<0||owner>=2||unsigned(kind)>=unitSpecs.size()||!requested||requested>3||result)return {};
+        const auto first=trainingOffer(owner,kind,preferred);
+        if(first.result!=Result::Ok)return {0,first.result,{}};
+        const auto& t=teams[owner];const auto& price=spec(kind).cost;
+        const unsigned capacityJobs=unsigned(std::max(0,capacity(owner)-population(owner)-queued(owner)));
+        unsigned funds=requested;
+        for(unsigned i=0;i<4;++i)if(price[i]>0)funds=std::min(funds,unsigned(t.stock[i]/price[i]));
+        unsigned slots=0;
+        for(const auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==spec(kind).producer&&(!preferred||preferred==b.id))
+            slots+=unsigned(3-b.queue.size());
+        BatchOffer offer;offer.accepted=std::min({requested,capacityJobs,funds,slots});
+        offer.limit=offer.accepted==requested?Result::Ok:capacityJobs==offer.accepted?Result::NoCapacity:
+            funds==offer.accepted?Result::NoFunds:Result::QueueFull;
+        for(unsigned i=0;i<4;++i)offer.cost[i]=price[i]*int(offer.accepted);
+        return offer;
+    }
+    BatchOffer queueTrainingBatch(int owner,UnitKind kind,unsigned requested,Id preferred=0){
+        const auto offer=trainingBatchOffer(owner,kind,requested,preferred);
+        BatchOffer actual;actual.limit=offer.limit;
+        for(unsigned i=0;i<offer.accepted;++i){
+            const auto next=queueUnit(owner,kind,preferred);
+            if(next!=Result::Ok){actual.limit=next;break;}
+            ++actual.accepted;for(unsigned j=0;j<4;++j)actual.cost[j]+=spec(kind).cost[j];
+        }
+        return actual;
+    }
     Stock researchCost(int owner,Research kind)const{
-        const auto& t=teams[owner];
-        if(kind==Research::None)return {};
-        if(kind==Research::Tier)return {30*t.tier,15*t.tier,10,45*t.tier};
-        const int level=kind==Research::Power?t.power:kind==Research::Armor?t.armor:t.logistics;
-        return {10+5*level,12+5*level,0,16+8*level};
+        return owner>=0&&owner<2&&validResearch(kind)?researchPrice(teams[owner].levels(),kind):Stock{};
     }
     static constexpr int researchDuration(Research kind){return kind==Research::None?0:kind==Research::Tier?240:180;}
     Result researchCheck(int owner,Research kind)const{
-        const auto& t=teams[owner];if(kind==Research::None||t.research!=Research::None)return Result::Invalid;
-        if(kind==Research::Tier){if(t.tier>=3)return Result::Invalid;}
-        else{
-            int level=kind==Research::Power?t.power:kind==Research::Armor?t.armor:t.logistics;
-            if(level>=t.tier)return Result::NeedsTier;
-        }
-        const auto cost=researchCost(owner,kind);
-        if(!canPay(owner,cost))return Result::NoFunds;
-        return Result::Ok;
+        if(owner<0||owner>=2||!validResearch(kind))return Result::Invalid;
+        const auto& t=teams[owner];
+        if(t.research!=Research::None)return Result::Invalid;
+        if(!researchAllowed(t.levels(),kind))return kind==Research::Tier?Result::Invalid:Result::NeedsTier;
+        return canPay(owner,researchCost(owner,kind))?Result::Ok:Result::NoFunds;
     }
+    // Kept as an immediate-only engine API for the AI and original callers.
     Result startResearch(int owner,Research kind){
         const auto check=researchCheck(owner,kind);if(check!=Result::Ok)return check;
         pay(owner,researchCost(owner,kind));auto& t=teams[owner];
         t.research=kind;t.researchRemaining=researchDuration(kind);return Result::Ok;
+    }
+    static std::size_t researchJobs(const Team& t){
+        return t.research==Research::None?0:1+t.researchQueue.size();
+    }
+    static Research researchJob(const Team& t,std::size_t slot){
+        if(slot==0)return t.research;
+        return slot<=t.researchQueue.size()?t.researchQueue[slot-1]:Research::None;
+    }
+    static TechLevels projectedLevels(const Team& t,std::size_t jobs=researchJobLimit){
+        auto levels=t.levels();
+        for(std::size_t slot=0;slot<std::min(jobs,researchJobs(t));++slot)
+            applyResearch(levels,researchJob(t,slot));
+        return levels;
+    }
+    struct ResearchOffer {Result result=Result::Invalid;Stock cost{};int targetLevel=0,waitTicks=0;};
+    ResearchOffer researchOffer(int owner,Research kind)const{
+        if(owner<0||owner>=2||!validResearch(kind)||result)return {};
+        const auto& t=teams[owner];const auto future=projectedLevels(t);
+        ResearchOffer offer;offer.cost=researchPrice(future,kind);
+        offer.targetLevel=researchLevel(future,kind)+1;
+        offer.waitTicks=t.researchRemaining;
+        for(auto pending:t.researchQueue)offer.waitTicks+=researchDuration(pending);
+        if(!researchAllowed(future,kind))offer.result=kind==Research::Tier?Result::Invalid:Result::NeedsTier;
+        else if(researchJobs(t)>=researchJobLimit)offer.result=Result::QueueFull;
+        else offer.result=canPay(owner,offer.cost)?Result::Ok:Result::NoFunds;
+        return offer;
+    }
+    Result queueResearch(int owner,Research kind){
+        const auto offer=researchOffer(owner,kind);if(offer.result!=Result::Ok)return offer.result;
+        auto& t=teams[owner];pay(owner,offer.cost);
+        if(t.research==Research::None){t.research=kind;t.researchRemaining=researchDuration(kind);}
+        else t.researchQueue.push_back(kind);
+        return Result::Ok;
+    }
+    static Stock researchReserved(const Team& t,std::size_t from=0){
+        Stock paid{};auto levels=t.levels();
+        for(std::size_t slot=0;slot<researchJobs(t);++slot){
+            const auto kind=researchJob(t,slot);
+            if(slot>=from){
+                const auto cost=researchPrice(levels,kind);
+                for(unsigned i=0;i<4;++i)paid[i]+=cost[i];
+            }
+            applyResearch(levels,kind);
+        }
+        return paid;
+    }
+    // Cancel a suffix to avoid repricing already-paid jobs or breaking a
+    // later prerequisite. Earlier jobs keep their exact price and progress.
+    Result cancelResearch(int owner,std::size_t from){
+        if(owner<0||owner>=2||result)return Result::Invalid;
+        auto& t=teams[owner];if(from>=researchJobs(t))return Result::Invalid;
+        const auto refund=researchReserved(t,from);
+        for(unsigned i=0;i<4;++i)t.stock[i]+=refund[i];
+        if(!from){t.research=Research::None;t.researchRemaining=0;t.researchQueue.clear();}
+        else t.researchQueue.resize(from-1);
+        return Result::Ok;
+    }
+    static bool validResearchQueue(const Team& t){
+        if(t.researchQueue.size()>=researchJobLimit)return false;
+        if(t.research==Research::None)return t.researchQueue.empty()&&t.researchRemaining==0;
+        if(!validResearch(t.research)||t.researchRemaining<=0||t.researchRemaining>researchDuration(t.research))return false;
+        auto levels=t.levels();
+        for(std::size_t slot=0;slot<researchJobs(t);++slot){
+            const auto kind=researchJob(t,slot);if(!researchAllowed(levels,kind))return false;
+            applyResearch(levels,kind);
+        }
+        return true;
+    }
+    Stock trainingReserved(int owner)const{
+        Stock paid{};if(owner<0||owner>=2)return paid;
+        for(const auto& b:buildings)if(b.hp>0&&b.owner==owner)
+            for(auto kind:b.queue)for(unsigned i=0;i<4;++i)paid[i]+=spec(kind).cost[i];
+        return paid;
     }
     void hit(Id id,int amount){
         if(auto* u=unit(id))u->hp=std::max(0,u->hp-std::max(1,amount-teams[u->owner].armor));
@@ -819,11 +942,12 @@ struct Match {
     }
     void researchTick(Team& t){
         if(t.research==Research::None||--t.researchRemaining>0)return;
-        if(t.research==Research::Tier)++t.tier;
-        else if(t.research==Research::Power)++t.power;
-        else if(t.research==Research::Armor)++t.armor;
-        else if(t.research==Research::Logistics)++t.logistics;
+        auto levels=t.levels();applyResearch(levels,t.research);t.levels(levels);
         t.research=Research::None;t.researchRemaining=0;
+        if(!t.researchQueue.empty()){
+            t.research=t.researchQueue.front();t.researchQueue.pop_front();
+            t.researchRemaining=researchDuration(t.research);
+        }
         if(&t==&teams[0])events|=Completed;
     }
     bool hasBuilding(int owner,BuildingKind kind)const{

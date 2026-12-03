@@ -29,7 +29,7 @@ int main(){
         }
         assert(actionHit(page,480,250)==nullptr);
     }
-    assert(actions.size()==46);
+    assert(actions.size()==47);
     for(unsigned i=0;i<5;++i){
         auto row=armyRow(i),button=armySelect(i);
         assert(armyPanel.contains(row.x,row.y)&&armyPanel.contains(row.x+row.w-1,row.y+row.h-1));
@@ -65,7 +65,7 @@ int main(){
             assert(producerSlotHit(i,q.x+q.w,q.y)==-1);
         }
     }
-    for(auto r:{producerPrev,producerNext,producerClose,producerPriority,producerCancelJob})
+    for(auto r:{producerPrev,producerNext,producerClose,producerPriority,producerCancelJob,producerPlan})
         assert(producerPanel.contains(r.x,r.y)&&producerHit(r.x,r.y)==-1);
     assert(!viewport.contains(mapButton.x,mapButton.y));
     assert(viewport.contains(minimap.x,minimap.y));
@@ -101,5 +101,5 @@ int main(){
     f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
     f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
     f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
-    std::cout<<"46 distinct command targets and five flat-diamond cases passed\n";
+    std::cout<<"47 distinct command targets and five flat-diamond cases passed\n";
 }

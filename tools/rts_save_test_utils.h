@@ -7,10 +7,20 @@ inline void repairChecksum(Bytes& bytes){
     const auto h=checksum(bytes,bytes.size()-4);
     for(unsigned i=0;i<4;++i)bytes[bytes.size()-4+i]=std::uint8_t(h>>(8*i));
 }
+// Strip the v7 queue tail, generating a v6 fixture with no pending jobs.
+inline Bytes v6Fixture(const Snapshot& snapshot){
+    auto bytes=encode(snapshot);
+    const auto end=bytes.end()-4-snapshot.explored.size();
+    assert(std::all_of(end-researchTailBytes,end,[](auto v){return v==0;}));
+    bytes.erase(end-researchTailBytes,end);
+    bytes[4]=6;
+    repairChecksum(bytes);
+    return bytes;
+}
 // Strip the per-unit v6 stance tail to generate a v5 fixture with
 // the same simulation and UI selection state.
 inline Bytes v5Fixture(const Snapshot& snapshot){
-    auto bytes=encode(snapshot);
+    auto bytes=v6Fixture(snapshot);
     const auto end=bytes.end()-4-snapshot.explored.size();
     bytes.erase(end-4*snapshot.match.units.size(),end);
     bytes[4]=5;

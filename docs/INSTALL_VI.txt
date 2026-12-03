@@ -23,6 +23,20 @@ CÀI ĐẶT APK ARM64
    hủy và hoàn tài nguyên lệnh cuối. Khi chưa chọn nhà, hệ thống ưu tiên
    công trình không tắc lối ra và ít thời gian huấn luyện còn lại. Công nhân có trong Huấn luyện
    và Kinh tế. Nút lệnh hiển thị chi phí và lý do chưa thể thực hiện.
+   Nghiên cứu > Kế hoạch mở bảng Điều phối căn cứ, tạm dừng trận:
+   - Nghiên cứu: giữ 1 lệnh đang chạy và tối đa 3 lệnh chờ. Chi phí,
+     cấp đích và điều kiện của lệnh sau tính theo nâng cấp trước nó.
+     Mở khóa chỉ có hiệu lực khi hoàn thành. Chạm lệnh để xem hoàn
+     tiền, bấm Hủy từ lệnh đã chọn để hủy lệnh đó VÀ tất cả lệnh sau.
+     Hủy lệnh đang chạy mất tiến độ nhưng hoàn toàn bộ chi phí đã trả.
+   - Huấn luyện: xếp 1 hoặc tối đa 3 đơn vị. Số nhận được hiển thị
+     trước khi trả tiền, bị giới hạn bởi tài nguyên, cấp, chỗ dân và
+     ô hàng đợi. Đổi Tự chọn nhà / Nhà đã chọn để giới hạn nơi đào tạo.
+     Có thể mở từ Huấn luyện > Sản xuất > Lô huấn luyện.
+   - Ngân sách: xem kho thực tế và tiền đã trả cho nghiên cứu/huấn
+     luyện chưa xong; không phải tài nguyên có thể sử dụng thêm.
+   Bản lưu v7 giữ hàng đợi nghiên cứu; v1-v6 vẫn tải được, mặc định
+   không có lệnh nghiên cứu chờ. APK cũ không đọc được bản lưu v7.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
 6. Trận đấu > Nhiệm vụ để chọn 3 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
    Đường tiếp tế (2 kho + 140 tiếp tế), Giữ căn cứ (bảo vệ căn cứ
@@ -61,7 +75,7 @@ CÀI ĐẶT APK ARM64
    Lệnh đánh, vừa đi vừa đánh và tuần tra vẫn ưu tiên hơn chế độ này.
    Xạ thủ và xe công thành có thể tìm ô bắn khác nếu lối áp sát bị chặn.
    Lưu trận v6 giữ chế độ từng đơn vị. Bản lưu v1-v5 mặc định Tự vệ.
-   APK cũ không đọc được ô lưu đã cập nhật lên v6.
+   APK cũ không đọc được ô lưu đã cập nhật lên phiên bản mới hơn.
 8. Chọn quân chiến đấu, Mệnh lệnh > Tuần tra, chạm điểm đến để tuần tra
    qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
    v4 trở lên giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ

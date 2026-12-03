@@ -11,8 +11,11 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=6;
+inline constexpr std::uint32_t magic=0x5354524f,version=7;
 using Bytes=std::vector<std::uint8_t>;
+// v7 tail: three waiting slots per team, padded with None. Fixed size
+// permits old layouts to be tested and migrated without offset guessing.
+inline constexpr std::size_t researchTailBytes=2*(researchJobLimit-1)*4;
 struct Snapshot {
     Match match;
     std::array<std::uint8_t,width*height> explored{};
@@ -113,6 +116,8 @@ inline Bytes encode(const Snapshot& s){
     w.number(chosen.empty()&&b&&b->owner==0?b->id:0);
     // v6 adds one bounded stance word per unit in serialized unit order.
     for(const auto& u:m.units)w.enumeration(u.stance);
+    for(const auto& t:m.teams)for(std::size_t i=0;i<researchJobLimit-1;++i)
+        w.enumeration(i<t.researchQueue.size()?t.researchQueue[i]:Research::None);
     for(auto v:s.explored)w.bytes.push_back(v);
     w.number(checksum(w.bytes,w.bytes.size()));return w.bytes;
 }
@@ -219,6 +224,16 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         u.stance=r.enumeration<Stance>(static_cast<unsigned>(Stance::Passive));
         if(u.kind==UnitKind::Crew&&u.stance!=Stance::Defensive)return false;
     }
+    if(fileVersion>=7)for(auto& t:m.teams){
+        bool padding=false;
+        for(unsigned i=0;i<researchJobLimit-1;++i){
+            auto kind=r.enumeration<Research>(4);
+            if(kind==Research::None)padding=true;
+            else if(padding)return false;
+            else t.researchQueue.push_back(kind);
+        }
+    }
+    for(const auto& t:m.teams)if(!Match::validResearchQueue(t))return false;
     if(!r.ok||r.pos>r.end||r.end-r.pos!=s.explored.size())return false;
     for(auto& v:s.explored){v=bytes[r.pos++];if(v>1)return false;}
     out=std::move(s);return true;

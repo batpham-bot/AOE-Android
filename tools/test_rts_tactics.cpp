@@ -81,7 +81,7 @@ void management(){
     assert(save::decode(bytes,restored)&&save::encode(restored)==bytes);
     assert(restored.match.unit(a)->stance==Stance::Assault&&restored.match.unit(b)->stance==Stance::Passive);
     assert(restored.match.unit(b)->order==Order::Patrol&&restored.formation==Formation::Column);
-    auto bad=bytes;const auto start=bytes.size()-4-s.explored.size()-4*m.units.size();
+    auto bad=bytes;const auto start=bytes.size()-4-s.explored.size()-save::researchTailBytes-4*m.units.size();
     bad[start]=2;save::test::repairChecksum(bad); // civilian passive stance
     assert(!save::decode(bad,restored)&&save::encode(restored)==bytes);
     bad=bytes;bad[start+4]=3;save::test::repairChecksum(bad);

@@ -147,7 +147,24 @@ as well as their ground footprint to select or interact. The MATCH tab contains
 PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND, MISSIONS and GUIDE.
 The five-page GUIDE pauses time without changing the match's pause setting.
 The context HUD shows selected-unit orders and health, building construction
-or active queue progress, and research progress. Research buttons show actual engine costs and in-progress/capped states;
+or active queue progress, and research progress. Research buttons show
+the projected next level and exact prepaid cost, accounting for pending
+research. The **Nghiên cứu > Kế hoạch** planner pauses the match and has
+three tabs:
+- Research: four jobs maximum (one active, three waiting). Pending
+  levels and prices are calculated in sequence; future unlocks are not
+  applied to gameplay until completion. Cancel from a selected job to
+  the end of the queue for a full refund of those jobs; earlier progress
+  and costs are preserved. Canceling an active job loses its progress.
+- Training: enqueue one or up to three of a unit type, showing the actual
+  permitted count before payment based on available stock, population,
+  tier, and producer slots. Automatically distribute the jobs among
+  compatible producers, or limit them to the selected producer.
+  Also accessible via **Huấn luyện > Sản xuất > Lô huấn luyện**.
+- Budget: show stock currently available and costs already paid for
+  unfinished research and unit training, without double-counting or
+  including construction. These are local player data only.
+
 cost strips turn red if the stockpile is insufficient. Sounds are original short
 synthesized feedback effects, independent of all imported media.
 
@@ -157,8 +174,10 @@ replacement. Version 5 also records the three control groups, selected owned
 units or building, and formation; stale/dead unit IDs are omitted on write.
 Pending touch targeting modes are cleared on load to avoid stray commands.
 Version 6 additionally preserves the idle stance of each living unit.
-Versions 1–5 retain their previous migration rules and default to Tự vệ.
-Older APKs cannot read v6 saves after those slots are updated.
+Version 7 adds three waiting research slots per team with strict
+sequence, enum and remaining-duration validation. Versions 1–6 remain
+readable with no queued research; versions 1–5 default to Tự vệ.
+Older APKs cannot read v7 saves after those slots are updated.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field

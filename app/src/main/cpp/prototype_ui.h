@@ -27,7 +27,7 @@ constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
 inline constexpr Rect producerPanel{88,88,784,366},producerPrev{108,407,150,34},
     producerNext{268,407,150,34},producerClose{702,407,150,34},
-    producerPriority{108,363,176,34},producerCancelJob{294,363,176,34};
+    producerPriority{108,363,176,34},producerCancelJob{294,363,176,34},producerPlan{484,407,208,34};
 inline constexpr unsigned producersPerPage=4;
 inline constexpr Rect armyPanel{88,88,784,366},
     armyWounded{108,337,178,34},armyAll{296,337,174,34},armyRetreat{480,337,192,34},
@@ -79,7 +79,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "Huấn luyện giữ trước tài nguyên và chỗ dân số.",
         "Sản xuất: chạm ô lệnh để hủy hoặc đưa lên kế tiếp.",
         "Huấn luyện > Tập kết: đặt điểm đến cho quân mới.",
-        "Nút lệnh hiển thị chi phí, hàng đợi và điều kiện mở khóa."}}},
+        "Nghiên cứu > Kế hoạch: xếp nghiên cứu, huấn luyện và xem chi phí."}}},
     {"Nhiệm vụ và lưu trận",{{"Trận đấu > Nhiệm vụ: chọn nhiệm vụ và độ khó.",
         "Dễ: thêm thời gian chuẩn bị trước khi địch đột kích.",
         "Thường: mức chuẩn; Khó: địch tấn công sớm.",
@@ -96,7 +96,7 @@ enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squ
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation,ArmyManager,SupportBuild,CancelBuild
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation,ArmyManager,SupportBuild,CancelBuild,ResearchManager
 };
 inline constexpr std::array<const char*,7> pageNames{"Mệnh lệnh","Kinh tế","Xây dựng","Huấn luyện","Nghiên cứu","Trận đấu","Đội quân"};
 struct Command { const char* label; Action action; };
@@ -106,7 +106,7 @@ inline constexpr Command match[]{{"Tạm dừng",Action::Pause},{"Chơi lại",A
 inline constexpr Command economy[]{{"Công nhân",Action::Crew},{"Nhà ở",Action::Habitat},{"Vườn",Action::Garden},{"Kho hàng",Action::Depot},{"Dân rảnh",Action::IdleCrew},{"Quản lý",Action::EconomyManager}};
 inline constexpr Command build[]{{"Doanh trại",Action::Yard},{"Xưởng máy",Action::MachineShop},{"Tháp canh",Action::Tower},{"Hàng rào",Action::Barrier},{"Gọi dân rảnh",Action::SupportBuild},{"Hủy xây",Action::CancelBuild}};
 inline constexpr Command train[]{{"Công nhân",Action::Crew},{"Bộ binh",Action::Guard},{"Xạ thủ",Action::Ranger},{"Xe trinh sát",Action::Rover},{"Xe công thành",Action::Ram},{"Tập kết",Action::Rally},{"Hủy lệnh cuối",Action::CancelQueue},{"Sản xuất",Action::Producers}};
-inline constexpr Command research[]{{"Nâng cấp",Action::Tier},{"Sức mạnh",Action::Power},{"Giáp",Action::Armor},{"Hậu cần",Action::Logistics}};
+inline constexpr Command research[]{{"Nâng cấp",Action::Tier},{"Sức mạnh",Action::Power},{"Giáp",Action::Armor},{"Hậu cần",Action::Logistics},{"Kế hoạch",Action::ResearchManager}};
 inline constexpr Command squads[]{{"Lập đội 1",Action::Set1},{"Chọn đội 1",Action::Recall1},
     {"Lập đội 2",Action::Set2},{"Chọn đội 2",Action::Recall2},{"Lập đội 3",Action::Set3},{"Chọn đội 3",Action::Recall3},
     {"Đội hình",Action::Formation},{"Quân đội",Action::ArmyManager}};
