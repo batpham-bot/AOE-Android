@@ -197,7 +197,8 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
         bool ended = false;
         std::uint32_t steps = 0;
         auto put = [&](std::uint16_t index) {
-            if (x < rowEnd && index < paletteSize) {
+            if (index >= paletteSize) return false;
+            if (x < rowEnd) {
                 const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4;
                 output.rgba[at] = palette[index].r;
                 output.rgba[at + 1] = palette[index].g;
@@ -205,6 +206,7 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
                 output.rgba[at + 3] = 255;
             }
             ++x;
+            return true;
         };
         auto take = [&](std::size_t n) { return rangeOk(slp.size, pos, n); };
 
@@ -219,7 +221,8 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
             } else if (kind == 0x00 || kind == 0x04 || kind == 0x08 || kind == 0x0C) {
                 count = cmd >> 2;
                 if (count == 0 || !take(count)) return fail(error, "Invalid lesser draw command");
-                for (std::uint32_t i = 0; i < count; ++i) put(slp.data[pos++]);
+                for (std::uint32_t i = 0; i < count; ++i)
+                    if (!put(slp.data[pos++])) return fail(error, "SLP palette index out of range");
             } else if (kind == 0x01 || kind == 0x05 || kind == 0x09 || kind == 0x0D) {
                 count = cmd >> 2;
                 if (count == 0) {
@@ -231,7 +234,8 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
                 if (!take(1)) return fail(error, "Truncated greater draw command");
                 count = (static_cast<std::uint32_t>(cmd & 0xF0) << 4) + slp.data[pos++];
                 if (count == 0 || !take(count)) return fail(error, "Invalid greater draw command");
-                for (std::uint32_t i = 0; i < count; ++i) put(slp.data[pos++]);
+                for (std::uint32_t i = 0; i < count; ++i)
+                    if (!put(slp.data[pos++])) return fail(error, "SLP palette index out of range");
             } else if (kind == 0x03) {
                 if (!take(1)) return fail(error, "Truncated greater skip command");
                 x += (static_cast<std::uint32_t>(cmd & 0xF0) << 4) + slp.data[pos++];
@@ -246,14 +250,14 @@ bool decodeSlpFrame(ByteView slp, std::uint32_t frameIndex, std::uint8_t playerC
                     for (std::uint32_t i = 0; i < count; ++i) {
                         const std::uint16_t index = static_cast<std::uint16_t>(slp.data[pos++]) +
                                                     static_cast<std::uint16_t>(playerColor) * 16;
-                        put(index);
+                        if (!put(index)) return fail(error, "SLP player palette index out of range");
                     }
                 } else if (kind == 0x07 || kind == 0x0A) {
                     if (!take(1)) return fail(error, "Truncated SLP fill command");
                     std::uint16_t index = slp.data[pos++];
                     if (kind == 0x0A) index += static_cast<std::uint16_t>(playerColor) * 16;
                     for (std::uint32_t i = 0; i < count; ++i)
-                        put(index);
+                        if (!put(index)) return fail(error, "SLP fill palette index out of range");
                 } else {
                     x += count; // Shadow-only pixels are not drawn in this first renderer.
                 }
