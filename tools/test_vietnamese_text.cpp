@@ -1,6 +1,7 @@
 #include "vietnamese_text.h"
 #include "prototype_ui.h"
 #include "rts_match.h"
+#include "rts_formation.h"
 #include "rts_command_ui.h"
 #include <zlib.h>
 #include <cassert>
@@ -41,6 +42,8 @@ int main(){
         const auto c=commands(static_cast<Page>(i));
         for(unsigned j=0;j<c.count;++j)assert(vi::width(c.data[j].label,1)<=actionRect(j,c.count).w-10);
     }
+    for(auto formation:{rts::Formation::Compact,rts::Formation::Line,rts::Formation::Column})
+        assert(vi::width(rts::formationButtonLabel(formation),1)<=actionRect(6,commands(Page::Squads).count).w-10);
     for(const auto& p:guidePages){
         assert(vi::width(p.title,3)<=520);
         for(const auto* line:p.lines)assert(vi::width(line,2)<=636);

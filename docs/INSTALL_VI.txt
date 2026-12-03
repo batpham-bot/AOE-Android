@@ -36,6 +36,11 @@ CÀI ĐẶT APK ARM64
    Đội quân > Lập đội 1/2/3 lưu
    nhóm đang chọn; Chọn đội 1/2/3 chọn lại và đưa camera tới nhóm.
    Nhóm tạm thời được xóa khi bắt đầu hoặc tải lại trận.
+   Đội quân > ĐH chọn Tập trung / Hàng ngang / Hàng dọc.
+   Chọn nhiều đơn vị rồi ra lệnh di chuyển, vừa đi vừa đánh hoặc tuần tra.
+   Đội hình bố trí các điểm đích theo hướng đi, tìm ô gần nếu bị chặn;
+   trạng thái báo số đơn vị đã nhận lệnh. Không di chuyển đồng tốc.
+   Lệnh và đường đi được lưu cùng trận; mở lại ứng dụng mặc định Tập trung.
 8. Chọn quân chiến đấu, Mệnh lệnh > Tuần tra, chạm điểm đến để tuần tra
    qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
    v4 giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ

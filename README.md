@@ -89,6 +89,15 @@ SQUADS has
 three temporary control groups: SET stores the current selection; SELECT
 recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same
 functions; Space toggles pause. Control groups reset on new or loaded matches.
+The **Đội quân > ĐH** button cycles compact (previous behavior), line
+(up to five abreast) and column (up to five deep). Multi-unit movement,
+attack-move and patrol orient destination slots along the direction of
+travel. Blocked/out-of-bounds slots seek nearby reachable cells without
+taking an assigned ideal slot; the HUD reports the accepted/eligible count.
+Crew are excluded from combat orders. Actual movement remains independent
+and collision-aware, not a synchronized march. Active routes and patrol
+endpoints are saved with the existing v4 format; the formation preference
+is session-local and starts compact after relaunch.
 Selected
 units show the explored portion of their route. Each mission has a distinct
 terrain palette, coherent grass/earth patches, surface texture, fog and

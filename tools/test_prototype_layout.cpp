@@ -29,7 +29,7 @@ int main(){
         }
         assert(actionHit(page,480,250)==nullptr);
     }
-    assert(actions.size()==42);
+    assert(actions.size()==43);
     for(unsigned i=0;i<4;++i){
         auto row=economyRow(i),button=economyAssign(i);
         assert(economyPanel.contains(row.x,row.y)&&economyPanel.contains(row.x+row.w-1,row.y+row.h-1));
@@ -86,5 +86,5 @@ int main(){
     f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
     f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
     f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
-    std::cout<<"42 distinct command targets and five flat-diamond cases passed\n";
+    std::cout<<"43 distinct command targets and five flat-diamond cases passed\n";
 }

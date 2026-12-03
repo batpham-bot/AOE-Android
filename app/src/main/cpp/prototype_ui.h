@@ -60,7 +60,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "Tuần tra: di chuyển qua lại giữa hai điểm.",
         "Quân tuần tra đánh địch trong tầm rồi tiếp tục đi.",
         "Dừng hủy di chuyển hoặc tuần tra; quân rảnh tự phòng thủ.",
-        "Dùng Đội quân để điều khiển nhanh từng nhóm riêng."}}},
+        "Đội quân > Đội hình để chọn hàng ngang hoặc hàng dọc."}}},
     {"Huấn luyện và nghiên cứu",{{"Xây doanh trại để đào tạo bộ binh và xạ thủ.",
         "Nâng cấp mở khóa xưởng máy và tháp canh.",
         "Huấn luyện giữ trước tài nguyên và chỗ dân số.",
@@ -83,7 +83,7 @@ enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squ
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation
 };
 inline constexpr std::array<const char*,7> pageNames{"Mệnh lệnh","Kinh tế","Xây dựng","Huấn luyện","Nghiên cứu","Trận đấu","Đội quân"};
 struct Command { const char* label; Action action; };
@@ -95,7 +95,8 @@ inline constexpr Command build[]{{"Doanh trại",Action::Yard},{"Xưởng máy",
 inline constexpr Command train[]{{"Công nhân",Action::Crew},{"Bộ binh",Action::Guard},{"Xạ thủ",Action::Ranger},{"Xe trinh sát",Action::Rover},{"Xe công thành",Action::Ram},{"Tập kết",Action::Rally},{"Hủy lệnh cuối",Action::CancelQueue},{"Sản xuất",Action::Producers}};
 inline constexpr Command research[]{{"Nâng cấp",Action::Tier},{"Sức mạnh",Action::Power},{"Giáp",Action::Armor},{"Hậu cần",Action::Logistics}};
 inline constexpr Command squads[]{{"Lập đội 1",Action::Set1},{"Chọn đội 1",Action::Recall1},
-    {"Lập đội 2",Action::Set2},{"Chọn đội 2",Action::Recall2},{"Lập đội 3",Action::Set3},{"Chọn đội 3",Action::Recall3}};
+    {"Lập đội 2",Action::Set2},{"Chọn đội 2",Action::Recall2},{"Lập đội 3",Action::Set3},{"Chọn đội 3",Action::Recall3},
+    {"Đội hình",Action::Formation}};
 struct Commands {const Command* data; unsigned count;};
 template<std::size_t N> constexpr Commands list(const Command (&a)[N]) {
     return {a,static_cast<unsigned>(N)};

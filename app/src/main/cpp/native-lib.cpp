@@ -3,6 +3,7 @@
 #include "genie_resources.h"
 #include "rts_match.h"
 #include "rts_groups.h"
+#include "rts_formation.h"
 #include "rts_save.h"
 #include "rts_session_clock.h"
 #include "rts_command_ui.h"
@@ -76,6 +77,7 @@ void panCamera(int dx,int dy){cameraX+=dx;cameraY+=dy;clampCamera();}
 rts::Match field;
 std::vector<rts::Id> selection;
 rts::ControlGroups squads;
+rts::Formation formation=rts::Formation::Compact;
 rts::Id selectedBuilding=0;int inspectedNode=-1;bool rallyMode=false;
 // Explicit player/load pause only. System suspension lives in SessionClock.
 bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false,producerOpen=false,economyOpen=false;
@@ -247,6 +249,10 @@ void commandAction(ui::Action action){
     if(action==ui::Action::EconomyManager){
         economyOpen=true;economyScope=eco::Scope::Idle;economyAll=false;economyStatus.clear();stopFieldAudio();return;
     }
+    if(action==ui::Action::Formation){
+        formation=rts::nextFormation(formation);
+        fieldStatus=std::string("Đội hình: ")+rts::formationName(formation);return;
+    }
     if(action==ui::Action::ClearSelection){
         clearFieldSelection();fieldStatus="Đã bỏ chọn";return;
     }
@@ -349,6 +355,20 @@ void confirmPlacement(){
     tell(result);
 }
 void cancelPlacement(){placing.reset();placementSite.reset();fieldStatus="Đã hủy xây dựng";}
+rts::Result fieldGroupMove(aoe::Cell to,bool engage=false,bool repeating=false){
+    if(selection.size()==1){
+        const auto result=repeating?field.patrol(selection.front(),to):field.move(selection.front(),to,engage);
+        tell(result);return result;
+    }
+    if(formation==rts::Formation::Compact){
+        const auto result=repeating?field.patrolGroup(selection,to):field.moveGroup(selection,to,engage);
+        tell(result);return result;
+    }
+    const auto report=rts::moveFormation(field,0,selection,to,formation,engage,repeating);
+    tell(report.result);
+    if(report.assigned)fieldStatus=std::string(rts::formationName(formation))+" - "+std::to_string(report.assigned)+"/"+std::to_string(report.eligible)+" đã nhận lệnh";
+    return report.result;
+}
 void commandTile(int x,int y,rts::Id hitId=0){
     if(field.result)return;
     pruneSelection();inspectedNode=-1;
@@ -361,14 +381,14 @@ void commandTile(int x,int y,rts::Id hitId=0){
     }
     if(patrolMode){
         if(selection.empty()){tell(rts::Result::NoSelection);return;}
-        const auto result=selection.size()==1?field.patrol(selection.front(),to):field.patrolGroup(selection,to);
-        tell(result);if(result==rts::Result::Ok){patrolMode=false;fieldStatus="Đã nhận lệnh tuần tra";}
+        const auto result=fieldGroupMove(to,true,true);
+        if(result==rts::Result::Ok)patrolMode=false;
         return;
     }
     if(attackMoveMode){
         if(selection.empty()){tell(rts::Result::NoSelection);return;}
-        const auto result=selection.size()==1?field.move(selection.front(),to,true):field.moveGroup(selection,to,true);
-        tell(result);if(result==rts::Result::Ok)attackMoveMode=false;return;
+        const auto result=fieldGroupMove(to,true);
+        if(result==rts::Result::Ok)attackMoveMode=false;return;
     }
     if(placing){
         placementSite=to;
@@ -425,7 +445,7 @@ void commandTile(int x,int y,rts::Id hitId=0){
         bool ok=false;for(auto id:selection)ok|=field.gather(id,n)==rts::Result::Ok;
         tell(ok?rts::Result::Ok:rts::Result::Invalid);return;
     }
-    tell(selection.size()==1?field.move(selection.front(),to):field.moveGroup(selection,to));
+    fieldGroupMove(to);
 }
 
 struct Color {
@@ -1273,6 +1293,7 @@ bool commandActive(const ui::Command& c){
         const auto index=static_cast<unsigned>(c.action)-static_cast<unsigned>(ui::Action::Set1);
         return index%2!=0&&!rts::ControlGroups::live(field,0,squads.groups[index/2]).empty();
     }
+    if(c.action==ui::Action::Formation)return formation!=rts::Formation::Compact;
     if(c.action==ui::Action::Box)return boxSelect;
     if(c.action==ui::Action::AttackMove)return attackMoveMode;
     if(c.action==ui::Action::Patrol)return patrolMode;
@@ -1443,7 +1464,7 @@ void drawPrototypeHud(SDL_Renderer* r){
         auto rect=ui::actionRect(i,commands.count);
         const auto& c=commands.data[i];const auto price=actionCost(c.action);
         const auto offer=commandOffer(c.action);
-        const auto label=c.action==ui::Action::Pause&&fieldPaused?"Tiếp tục":c.action==ui::Action::Sound?(fieldSounds?"Bật âm thanh":"Tắt âm thanh"):c.label;
+        const auto label=c.action==ui::Action::Formation?rts::formationButtonLabel(formation):c.action==ui::Action::Pause&&fieldPaused?"Tiếp tục":c.action==ui::Action::Sound?(fieldSounds?"Bật âm thanh":"Tắt âm thanh"):c.label;
         if(!offer){drawUiButton(r,rect,label,commandActive(c));continue;}
         const bool ready=offer->result==rts::Result::Ok;
         drawUiButton(r,{rect.x,rect.y,rect.w,20},label,commandActive(c));
