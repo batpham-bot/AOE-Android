@@ -38,6 +38,8 @@ public final class MainActivity extends SDLActivity {
 
     private static native void nativeGameDataImported(String path);
     private Button dataButton;
+    private boolean startupReady;
+    private Uri pendingSharedZip;
 
     @FunctionalInterface
     private interface ImportSource {
@@ -47,11 +49,52 @@ public final class MainActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        new Handler(Looper.getMainLooper()).postDelayed(this::initializeGameData, 1200);
+        pendingSharedZip = sharedZipUri(getIntent());
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            startupReady = true;
+            initializeGameData();
+        }, 1200);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        Uri uri = sharedZipUri(intent);
+        if (uri == null || isFinishing() || isDestroyed()) return;
+        if (importing.get()) {
+            Toast.makeText(this, "Đang nạp dữ liệu.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pendingSharedZip = uri;
+        if (startupReady) initializeGameData();
+    }
+
+    // A file manager grants access to a single ZIP; no broad storage permission.
+    @SuppressWarnings("deprecation")
+    private static Uri sharedZipUri(Intent intent) {
+        if (intent == null) return null;
+        String type = intent.getType();
+        if (!"application/zip".equalsIgnoreCase(type)
+                && !"application/x-zip-compressed".equalsIgnoreCase(type)) return null;
+        try {
+            Uri uri = null;
+            if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+                uri = intent.getData();
+            } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
+                Object extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (extra instanceof Uri) uri = (Uri) extra;
+            }
+            return uri != null && "content".equalsIgnoreCase(uri.getScheme()) ? uri : null;
+        } catch (RuntimeException invalidIntent) {
+            return null;
+        }
     }
 
     private void initializeGameData() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || importing.get()) return;
+        final Uri sharedZip = pendingSharedZip;
+        pendingSharedZip = null;
         File destination = new File(getFilesDir(), "game_data");
         File backup = new File(getFilesDir(), "game_data_backup");
         // Recover a completed older import after an interrupted replacement.
@@ -72,6 +115,12 @@ public final class MainActivity extends SDLActivity {
                 hideDataButton();
                 return;
             }
+        }
+        // A ZIP opened/shared before entering the game uses the same validated,
+        // staged importer as the manual picker. Existing valid data wins above.
+        if (sharedZip != null) {
+            startImport(staging -> importZip(getContentResolver().openInputStream(sharedZip), staging), true);
+            return;
         }
         File zip = new File(getFilesDir(), "aoe1.zip");
         if (!zip.isFile() && external != null) zip = new File(external, "aoe1.zip");

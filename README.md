@@ -14,7 +14,9 @@ This is not yet a playable game. The current map is still a renderer/input proto
 
 ## Importing game data
 
-On first launch, choose the folder containing the Age of Empires installation (the folder containing data and data2, or its parent). The app copies supported .drs, .dat, .cpx, .scn, .ai and .per files to its private storage. It does not upload them.
+Install the ARM64 APK. From an Android file manager, open or share your own compatible data ZIP with the app. The app validates and imports the archive in private storage without opening the in-game data picker. If a valid installed data set already exists, it is reused rather than replaced. You can also use the DATA button to import a ZIP or folder manually.
+
+The downloaded CI ZIP contains the APK and installation instructions, never proprietary game data. See [Vietnamese installation instructions](docs/INSTALL_VI.txt).
 
 ## Build
 

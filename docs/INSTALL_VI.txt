@@ -1,0 +1,14 @@
+CÀI ĐẶT APK ARM64
+
+1. Giải nén ZIP tải từ GitHub Actions và cài app-debug.apk.
+2. Chưa cần mở game. Trong trình quản lý tệp, tìm ZIP dữ liệu bạn sở hữu.
+3. Chọn Mở bằng hoặc Chia sẻ, rồi chọn AOE Android nếu ứng dụng xuất hiện.
+4. Chờ thông báo nhập hoàn tất. Dữ liệu được lưu riêng trên điện thoại
+   và các lần mở sau sẽ tự sử dụng dữ liệu hợp lệ đã nhập.
+
+Nếu trình quản lý tệp không có tùy chọn này, mở game và dùng nút DATA
+để chọn ZIP hoặc thư mục một lần. Nếu đã có dữ liệu hợp lệ, thao tác
+Mở bằng/Chia sẻ không thay thế dữ liệu đang sử dụng.
+
+ZIP phát hành chỉ chứa APK và hướng dẫn, không chứa tài nguyên game
+độc quyền. Android không tự cấp quyền đọc tệp nằm cạnh APK khi cài đặt.

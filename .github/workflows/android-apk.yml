@@ -43,10 +43,16 @@ jobs:
       - name: Build ARM64 debug APK
         run: gradle --no-daemon :app:assembleDebug
 
+      - name: Prepare installation ZIP contents
+        run: |
+          mkdir -p build/install-zip
+          cp app/build/outputs/apk/debug/app-debug.apk build/install-zip/
+          cp docs/INSTALL_VI.txt build/install-zip/
+
       - name: Upload ARM64 APK
         uses: actions/upload-artifact@v4
         with:
           name: aoe-android-arm64-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: build/install-zip/
           if-no-files-found: error
           retention-days: 14
