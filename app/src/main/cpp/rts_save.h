@@ -9,7 +9,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=1;
+inline constexpr std::uint32_t magic=0x5354524f,version=2;
 using Bytes=std::vector<std::uint8_t>;
 struct Snapshot {
     Match match;
@@ -54,7 +54,7 @@ struct Reader{
 };
 inline Bytes encode(const Snapshot& s){
     Writer w;const auto& m=s.match;
-    w.number(magic);w.number(version);
+    w.number(magic);w.number(version);w.enumeration(m.mission);
     w.number(std::uint32_t(m.elapsed));w.number(std::uint32_t(m.elapsed>>32));
     w.integer(m.result);w.number(m.autoOpponent);w.number(m.nextId);
     for(auto& t:m.teams){
@@ -89,8 +89,12 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     Reader tail{bytes,bytes.size(),bytes.size()-4};
     if(tail.number()!=checksum(bytes,bytes.size()-4))return false;
     Reader r{bytes,bytes.size()-4};
-    if(r.number()!=magic||r.number()!=version)return false;
-    Snapshot s;auto& m=s.match;m.units.clear();m.buildings.clear();m.nodes.clear();
+    if(r.number()!=magic)return false;
+    const auto fileVersion=r.number();if(fileVersion!=1&&fileVersion!=version)return false;
+    Snapshot s;auto& m=s.match;
+    // Build 230 saves had no mission field and always used Outpost.
+    if(fileVersion==version)m.mission=r.enumeration<Mission>(missionCount-1);
+    m.units.clear();m.buildings.clear();m.nodes.clear();
     auto lo=r.number(),hi=r.number();m.elapsed=std::uint64_t(lo)|(std::uint64_t(hi)<<32);
     m.result=r.range(-1,1);m.autoOpponent=r.count(1);m.nextId=r.number();
     if(!m.nextId||m.nextId>10000000||m.elapsed>1000000000ull)return false;
@@ -113,12 +117,12 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         u.node=r.range(-1,511);u.resumeNode=r.range(-1,511);u.cargo=r.range(0,8);u.cargoKind=r.range(-1,3);
         u.cooldown=r.range(0,40);u.work=r.range(0,hz);u.retry=r.range(0,10);u.flash=r.range(0,6);
         u.goal=r.cell();u.next=r.count(width*height);const auto routes=r.count(width*height);
-        if(!validId(u.id)||u.target>=m.nextId||u.next>routes||water(m.cell(u)))return false;
+        if(!validId(u.id)||u.target>=m.nextId||u.next>routes||m.water(m.cell(u)))return false;
         if((u.cargo==0)!=(u.cargoKind==-1)||(u.kind!=UnitKind::Crew&&u.cargo))return false;
         if(u.kind!=UnitKind::Crew&&(u.order==Order::Gather||u.order==Order::Deliver||u.order==Order::Build||u.order==Order::Repair))return false;
         if(u.kind==UnitKind::Crew&&(u.order==Order::Attack||u.order==Order::AttackMove))return false;
         for(unsigned j=0;j<routes&&r.ok;++j){
-            Cell c=r.cell();if(water(c))return false;
+            Cell c=r.cell();if(m.water(c))return false;
             if(j&&std::abs(c.x-u.route.back().x)+std::abs(c.y-u.route.back().y)!=1)return false;
             u.route.push_back(c);
         }
@@ -130,7 +134,7 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         b.hp=r.range(1,spec(b.kind).hp);b.work=r.range(0,spec(b.kind).work);
         b.cooldown=r.range(0,24);b.trainRemaining=r.range(0,230);
         const auto queued=r.count(3);
-        if(!validId(b.id)||water(b.cell)||!footprints.insert(b.cell.y*width+b.cell.x).second)return false;
+        if(!validId(b.id)||m.water(b.cell)||!footprints.insert(b.cell.y*width+b.cell.x).second)return false;
         if(b.kind==BuildingKind::Core&&++cores[b.owner]>1)return false;
         for(unsigned j=0;j<queued&&r.ok;++j){
             auto k=r.enumeration<UnitKind>(4);
@@ -139,17 +143,16 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         }
         if(b.queue.empty()?b.trainRemaining!=0:b.trainRemaining>spec(b.queue.front()).train)return false;
         b.hasRally=r.count(1);b.rally=r.cell();
-        if(b.hasRally&&(!b.complete()||!Match::producer(b.kind)||water(b.rally)))return false;
+        if(b.hasRally&&(!b.complete()||!Match::producer(b.kind)||m.water(b.rally)))return false;
         m.buildings.push_back(std::move(b));
     }
-    if((m.result==0&&(cores[0]!=1||cores[1]!=1))||(m.result==1&&(cores[0]!=1||cores[1]!=0))||
-       (m.result==-1&&cores[0]!=0))return false;
+    if(m.result!=m.outcome())return false;
     const auto nodes=r.count(512);
     if(nodes+std::count_if(m.buildings.begin(),m.buildings.end(),[](const auto& b){return b.kind==BuildingKind::Garden&&!b.complete();})>512)return false;
     std::set<int> liveResources;
     for(unsigned i=0;i<nodes&&r.ok;++i){
         Node n;n.cell=r.cell();n.kind=r.count(3);n.remaining=r.range(0,260);n.garden=r.number();
-        if(water(n.cell)||n.garden>=m.nextId)return false;
+        if(m.water(n.cell)||n.garden>=m.nextId)return false;
         if(n.garden){
             if(n.kind!=3||n.remaining>180)return false;
             if(auto* b=m.building(n.garden);b&&(b->kind!=BuildingKind::Garden||!b->complete()||!same(b->cell,n.cell)))return false;

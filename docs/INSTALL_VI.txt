@@ -9,6 +9,10 @@ CÀI ĐẶT APK ARM64
 5. Chọn công trình huấn luyện, TRAIN > RALLY rồi chạm điểm tập kết.
    CANCEL LAST hủy lệnh huấn luyện cuối hàng đợi. MATCH > SOUND bật/tắt
    các âm hiệu độc lập của trò chơi.
+6. MATCH > MISSIONS để chọn 3 nhiệm vụ độc lập: Outpost (phá căn cứ),
+   Supply Crossing (2 kho + 140 tiếp tế), Hold Relay (bảo vệ căn cứ
+   150 giây). Sau khi đổi nhiệm vụ chọn RESUME để bắt đầu. NEXT MISSION
+   xuất hiện khi thắng nhiệm vụ trước. Bản lưu từ build 230 vẫn đọc được.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 

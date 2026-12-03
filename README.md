@@ -6,13 +6,25 @@ separate **read-only** inspector for compatible local classic game data formats.
 ## Current status
 
 - SDL2 Android app using native C++17; ARM64 APK build.
-- Independent RTS field match: a fixed 30 × 18 board, original geometric art
+- Independent RTS field match: three fixed 30 × 18 boards, original isometric vector art
   and original rules, with no external data requirement.
 - Native DRS/JASC-PAL/SLP 2.0N resource decoder and private local data importer.
 - No startup import prompt or blocking data overlay. If the user supplies data,
   the map library opens after loading; **PLAY RTS** returns to the field.
 
 ### Independent field match
+
+**MATCH > MISSIONS** offers three original scenarios. Outpost is the original
+test skirmish (destroy the opposing core). Supply Crossing has fixed river
+crossings; build two complete depots and accumulate 140 supplies. Hold Relay
+starts with basic defenses and requires surviving for 150 game seconds against
+raiders. In every mission the loss condition is destruction of the player's
+core; destroying the opposing core also wins. Win and choose NEXT MISSION to
+advance to the following scenario. All scenarios are also freely selectable
+with confirmation; switching mission never alters the manual save slot.
+The maps and objectives are hand-authored for this independent prototype, not
+random generators or copies of any historical campaign.
+
 
 Select a crew member and tap a resource to collect material. Workers deliver
 limited cargo to a reachable depot or core before adding it to the stockpile.
@@ -28,13 +40,19 @@ new units, and CANCEL LAST refunds the last queued job. Tap a hostile target wit
 combat units selected to attack. Destroy the opposing core to win. The
 opponent collects resources and builds and trains using the same rules.
 Drag to pan, pinch to zoom, or use box selection and the minimap. Selected
-units show the explored portion of their route. The MATCH tab contains
-PAUSE/RESUME, RESTART, SAVE, LOAD and SOUND. Sounds are original short
+units show the explored portion of their route. Each mission has a distinct
+terrain palette, shaded tiles, fog and shore details. Building, resource and
+unit silhouettes are drawn from original vector geometry, with construction
+frames, movement poses and actual-hit effects. Geometry batches use SDL's
+renderer, with simple rendering fallback. Tap visible sprite bodies/roofs
+as well as their ground footprint to select or interact. The MATCH tab contains
+PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND and MISSIONS. Sounds are original short
 synthesized feedback effects, independent of all imported media.
 
 The separate, app-private manual and automatic save slots use a versioned
 little-endian format with a checksum, bounded decoding and temporary-file
-replacement. Autosave every 30 seconds of gameplay, when leaving the field
+replacement. Version 2 records the scenario; version 1 saves from build 230
+load as Outpost with their previous game state. Autosave every 30 seconds of gameplay, when leaving the field
 for the map library, on app background/quit, and at match completion.
 A valid autosave restores paused at launch. LOAD requires confirmation;
 invalid or unsupported saves never replace the running match. A failed
@@ -44,7 +62,7 @@ file replacement protects against partial writes; power-loss durability
 is not guaranteed.
 
 This is a playable **prototype**, not a complete RTS: unit-to-unit collision,
-richer AI, campaign mechanics, balance and real-device usability
+richer AI, branching campaigns, balance and real-device usability
 testing remain incomplete. No classic assets or historical scenarios are used
 as gameplay content.
 
@@ -129,6 +147,10 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_matc
 /tmp/test-rts-match
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o /tmp/test-rts-save
 /tmp/test-rts-save "$(mktemp -d)"
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_missions.cpp -o /tmp/test-rts-missions
+/tmp/test-rts-missions
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o /tmp/test-rts-visual
+/tmp/test-rts-visual
 ```
 
 ## Importing game data

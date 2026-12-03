@@ -30,6 +30,10 @@ jobs:
           "$RUNNER_TEMP/test-rts-match"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o "$RUNNER_TEMP/test-rts-save"
           "$RUNNER_TEMP/test-rts-save" "$(mktemp -d)"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_missions.cpp -o "$RUNNER_TEMP/test-rts-missions"
+          "$RUNNER_TEMP/test-rts-missions"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o "$RUNNER_TEMP/test-rts-visual"
+          "$RUNNER_TEMP/test-rts-visual"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5

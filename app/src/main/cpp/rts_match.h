@@ -16,6 +16,15 @@ using Id=std::uint32_t;
 using Stock=std::array<int,4>; // timber, metal, stone, provisions
 enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
 enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier };
+enum class Mission { Outpost, SupplyCrossing, HoldRelay };
+inline constexpr unsigned missionCount=3;
+inline constexpr int supplyGoal=140,relaySeconds=150;
+inline constexpr const char* missionName(Mission m){
+    switch(m){case Mission::SupplyCrossing:return "SUPPLY CROSSING";case Mission::HoldRelay:return "HOLD RELAY";default:return "OUTPOST";}
+}
+inline constexpr const char* missionGoal(Mission m){
+    switch(m){case Mission::SupplyCrossing:return "BUILD 2 DEPOTS AND STOCK 140 SUPPLY";case Mission::HoldRelay:return "PROTECT CORE FOR 150 SECONDS";default:return "DESTROY THE OPPOSING CORE";}
+}
 enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove };
 enum class Research { None, Tier, Power, Armor, Logistics };
 enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
@@ -61,12 +70,25 @@ inline bool water(Cell p){
     return (p.x>=13&&p.x<=16&&((p.y>=1&&p.y<=5)||(p.y>=12&&p.y<=16)))||
            (p.x>=27&&p.y<=2)||(p.x<=2&&p.y>=15);
 }
+inline bool water(Mission mission,Cell p){
+    if(mission==Mission::SupplyCrossing){
+        // A river broken by two broad, fixed land bridges.
+        return (p.x>=13&&p.x<=16&&!((p.y>=5&&p.y<=7)||(p.y>=11&&p.y<=13)))||
+               (p.x<=2&&p.y<=3)||(p.x>=27&&p.y>=15);
+    }
+    if(mission==Mission::HoldRelay){
+        // A defensible land corridor with wetlands to either side.
+        return (p.x>=11&&p.x<=18&&(p.y<=4||p.y>=13))||
+               (p.x<=2&&p.y>=12)||(p.x>=28&&p.y<=4);
+    }
+    return water(p);
+}
 struct Node {Cell cell;unsigned kind;int remaining;Id garden=0;};
 struct Unit {
     Id id=0;int owner=0;UnitKind kind=UnitKind::Crew;int hp=0;
     float x=0,y=0;
     Order order=Order::Idle;
-    Id target=0;
+    Id target=0,visualTarget=0; // transient hit feedback
     int node=-1,resumeNode=-1,cargo=0,cargoKind=-1;
     int cooldown=0,work=0,retry=0,flash=0;
     Cell goal{};
@@ -78,6 +100,7 @@ struct Building {
     int hp=0,work=0,cooldown=0,trainRemaining=0;
     std::deque<UnitKind> queue;
     bool hasRally=false;Cell rally{};
+    Id visualTarget=0;
     bool complete() const {return hp>0&&work>=spec(kind).work;}
 };
 struct Team {
@@ -88,6 +111,7 @@ struct Team {
 };
 enum Event : unsigned { Strike=1, Completed=2 };
 struct Match {
+    Mission mission=Mission::Outpost;
     std::array<Team,2> teams{};
     std::vector<Unit> units;
     std::vector<Building> buildings;
@@ -99,8 +123,8 @@ struct Match {
     unsigned events=0; // transient feedback, not part of simulation state
 
     Match(){reset();}
-    void reset(){
-        teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;
+    void reset(Mission selected=Mission::Outpost){
+        mission=selected;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;
         addBuilding(0,BuildingKind::Core,{4,7},true);
         addBuilding(1,BuildingKind::Core,{25,10},true);
         for(auto p:std::array<Cell,3>{{{5,7},{4,6},{4,8}}})addUnit(0,UnitKind::Crew,p);
@@ -111,6 +135,27 @@ struct Match {
                {{9,7},2,200},{{9,9},1,180},{{23,6},0,260},{{21,7},0,210},
                {{23,13},3,260},{{21,14},3,210},{{20,10},2,200},{{20,12},1,180},
                {{12,8},1,180},{{17,9},2,200}};
+        if(mission==Mission::SupplyCrossing){
+            nodes={{{6,3},0,260},{{8,4},0,210},{{6,11},3,260},{{9,12},3,210},
+                   {{9,6},2,200},{{9,9},1,180},{{23,5},0,260},{{21,7},0,210},
+                   {{23,13},3,260},{{21,14},3,210},{{20,10},2,200},{{20,12},1,180},
+                   {{12,5},3,180},{{17,13},0,200}};
+            teams[0].stock={88,20,30,54};
+        }else if(mission==Mission::HoldRelay){
+            nodes={{{5,3},0,260},{{8,4},0,210},{{6,11},3,260},{{8,12},3,210},
+                   {{9,7},2,200},{{9,9},1,180},{{23,6},0,260},{{21,7},0,210},
+                   {{23,13},3,260},{{21,14},3,210},{{20,10},2,200},{{20,12},1,180},
+                   {{12,8},1,180},{{17,9},2,200}};
+            addBuilding(0,BuildingKind::Habitat,{3,9},true);
+            addBuilding(0,BuildingKind::Yard,{5,9},true);
+            addBuilding(0,BuildingKind::Tower,{8,7},true);
+            addUnit(0,UnitKind::Guard,{7,7});addUnit(0,UnitKind::Ranger,{7,8});
+            teams[0].tier=2;teams[0].stock={90,35,42,100};
+            addBuilding(1,BuildingKind::Habitat,{26,12},true);
+            addBuilding(1,BuildingKind::Yard,{24,8},true);
+            addUnit(1,UnitKind::Ranger,{22,10});
+            teams[1].stock={100,40,28,95};
+        }
     }
     Id addUnit(int owner,UnitKind kind,Cell p){
         Unit u;u.id=nextId++;u.owner=owner;u.kind=kind;u.hp=spec(kind).hp;u.x=float(p.x);u.y=float(p.y);units.push_back(u);return u.id;
@@ -144,6 +189,7 @@ struct Match {
         return true;
     }
     void pay(int owner,const Stock& cost){for(unsigned i=0;i<4;++i)teams[owner].stock[i]-=cost[i];}
+    bool water(Cell p)const{return rts::water(mission,p);}
     bool blocked(Cell p)const{return !inside(p)||water(p)||buildingAt(p)||nodeAt(p)>=0;}
     bool occupied(Cell p)const{
         return std::any_of(units.begin(),units.end(),[&](auto& u){return u.hp>0&&distance(u.x,u.y,float(p.x),float(p.y))<0.75f;});
@@ -323,7 +369,7 @@ struct Match {
         const auto& info=spec(u.kind);
         if(distance(u.x,u.y,x,y)<=info.range){
             clearPath(u);
-            if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;if(u.owner==0)events|=Strike;}
+            if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
         }else if(!u.retry){
             const Cell to{int(std::lround(x)),int(std::lround(y))};
             auto p=path(u,to,true);setPath(u,std::move(p));u.retry=10;
@@ -345,7 +391,7 @@ struct Match {
             for(auto& e:units)if(e.owner!=u.owner&&e.hp>0){
                 float d=distance(u.x,u.y,e.x,e.y);if(d<=best){best=d;target=e.id;}
             }
-            if(target&&!u.cooldown){hit(target,spec(u.kind).damage+teams[u.owner].power*2);u.cooldown=spec(u.kind).interval;u.flash=6;if(u.owner==0)events|=Strike;}
+            if(target&&!u.cooldown){hit(target,spec(u.kind).damage+teams[u.owner].power*2);u.cooldown=spec(u.kind).interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
             return;
         }
         if(u.order==Order::AttackMove){
@@ -359,7 +405,7 @@ struct Match {
                 float d=distance(u.x,u.y,float(b.cell.x),float(b.cell.y));if(d<=best){best=d;target=b.id;}
             }
             if(target){
-                if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;if(u.owner==0)events|=Strike;}
+                if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
                 return;
             }
         }
@@ -425,7 +471,7 @@ struct Match {
             for(auto& u:units)if(u.owner!=b.owner&&u.hp>0){
                 float d=distance(u.x,u.y,float(b.cell.x),float(b.cell.y));if(d<=best){best=d;target=u.id;}
             }
-            if(target){hit(target,10+teams[b.owner].power);b.cooldown=24;if(b.owner==0)events|=Strike;}
+            if(target){hit(target,10+teams[b.owner].power);b.cooldown=24;b.visualTarget=target;if(b.owner==0)events|=Strike;}
         }
         if(b.queue.empty())return;
         if(b.trainRemaining>0)--b.trainRemaining;
@@ -451,6 +497,21 @@ struct Match {
     }
     Id core(int owner)const{
         for(auto& b:buildings)if(b.owner==owner&&b.kind==BuildingKind::Core&&b.hp>0)return b.id;
+        return 0;
+    }
+    int completeDepots()const{
+        return int(std::count_if(buildings.begin(),buildings.end(),[](const Building& b){
+            return b.owner==0&&b.kind==BuildingKind::Depot&&b.complete();
+        }));
+    }
+    bool objectiveMet()const{
+        if(mission==Mission::SupplyCrossing)return completeDepots()>=2&&teams[0].stock[3]>=supplyGoal;
+        if(mission==Mission::HoldRelay)return elapsed>=std::uint64_t(relaySeconds)*hz;
+        return false;
+    }
+    int outcome()const{
+        if(!core(0))return -1;
+        if(!core(1)||objectiveMet())return 1;
         return 0;
     }
     void aiBuild(Id id,BuildingKind kind){
@@ -485,7 +546,10 @@ struct Match {
             for(auto p:std::array<Cell,3>{{{22,9},{22,11},{24,12}}})if(setRally(owner,b.id,p)==Result::Ok)break;
         }
         if(workers<6)queueUnit(owner,UnitKind::Crew);
-        if(hasBuilding(owner,BuildingKind::Yard))queueUnit(owner,UnitKind::Guard);
+        if(hasBuilding(owner,BuildingKind::Yard)){
+            if(mission==Mission::HoldRelay&&elapsed%(3*hz)==0)queueUnit(owner,UnitKind::Ranger);
+            else queueUnit(owner,UnitKind::Guard);
+        }
         unsigned crewOrdinal=0;
         constexpr unsigned priorities[]{0,3,2,1};
         for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew){
@@ -499,9 +563,24 @@ struct Match {
             }
             if(n>=0)gather(u.id,n);
         }
-        if(elapsed>=45u*hz){
+        const auto raidStart=mission==Mission::SupplyCrossing?75u:mission==Mission::HoldRelay?35u:45u;
+        if(elapsed>=raidStart*hz){
             const Id target=core(0);
-            if(target)for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew&&u.order==Order::Idle)attack(u.id,target);
+            if(target)for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew){
+                // Relay raiders actively engage nearby defenders instead of
+                // walking past defensive fire on a direct path to the core.
+                Id objective=target;
+                if(mission==Mission::HoldRelay){
+                    float best=5.5f;
+                    for(auto& b:buildings)if(b.owner==0&&b.hp>0&&b.kind==BuildingKind::Tower){
+                        float d=distance(u.x,u.y,b.cell.x,b.cell.y);if(d<best){best=d;objective=b.id;}
+                    }
+                    for(auto& e:units)if(e.owner==0&&e.hp>0&&e.kind!=UnitKind::Crew){
+                        float d=distance(u.x,u.y,e.x,e.y);if(d<best){best=d;objective=e.id;}
+                    }
+                    if(u.order!=Order::Attack||u.target!=objective)attack(u.id,objective);
+                }else if(u.order==Order::Idle)attack(u.id,objective);
+            }
         }
     }
     void tick(){
@@ -512,7 +591,7 @@ struct Match {
         // Production may append units, but this loop does not hold unit refs.
         for(auto& b:buildings)buildingTick(b);
         for(auto& u:units)unitTick(u);
-        if(!core(0))result=-1;else if(!core(1))result=1;
+        result=outcome();
         if(!result)aiTick();
         // IDs never change; dead entities can be reclaimed safely.
         units.erase(std::remove_if(units.begin(),units.end(),[](auto& u){return u.hp<=0;}),units.end());

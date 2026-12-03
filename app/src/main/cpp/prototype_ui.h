@@ -14,19 +14,22 @@ inline constexpr Rect viewport{22,46,916,400};
 inline constexpr Rect minimap{756,334,182,112};
 inline constexpr Rect mapButton{796,5,142,36};
 inline constexpr Rect commandPanel{0,450,960,90};
-inline constexpr Rect restartOffer{386,278,188,42};
+inline constexpr Rect restartOffer{302,278,174,42},nextMission{486,278,174,42};
+inline constexpr Rect missionPanel{206,110,548,296},missionCancel{602,365,132,32};
+inline constexpr Rect missionRow(unsigned i){return {226,154+int(i)*67,508,59};}
+constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
 enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match };
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions
 };
 inline constexpr std::array<const char*,6> pageNames{"ORDERS","ECONOMY","BUILD","TRAIN","RESEARCH","MATCH"};
 struct Command { const char* label; Action action; };
 inline constexpr Command orders[]{{"ALL GUARDS",Action::AllGuards},{"ALL CREW",Action::AllCrew},{"BOX SELECT",Action::Box},
     {"STOP",Action::Stop},{"RETURN",Action::Return},{"ATTACK MOVE",Action::AttackMove}};
-inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound}};
+inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound},{"MISSIONS",Action::Missions}};
 inline constexpr Command economy[]{{"CREW",Action::Crew},{"HABITAT",Action::Habitat},{"GARDEN",Action::Garden},{"DEPOT",Action::Depot}};
 inline constexpr Command build[]{{"YARD",Action::Yard},{"MACHINE SHOP",Action::MachineShop},{"TOWER",Action::Tower},{"BARRIER",Action::Barrier}};
 inline constexpr Command train[]{{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram},{"RALLY",Action::Rally},{"CANCEL LAST",Action::CancelQueue}};
