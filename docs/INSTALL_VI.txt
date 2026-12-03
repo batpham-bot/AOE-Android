@@ -12,7 +12,11 @@ CÀI ĐẶT APK ARM64
 6. MATCH > MISSIONS để chọn 3 nhiệm vụ độc lập: Outpost (phá căn cứ),
    Supply Crossing (2 kho + 140 tiếp tế), Hold Relay (bảo vệ căn cứ
    150 giây). Sau khi đổi nhiệm vụ chọn RESUME để bắt đầu. NEXT MISSION
-   xuất hiện khi thắng nhiệm vụ trước. Bản lưu từ build 230 vẫn đọc được.
+   xuất hiện khi thắng nhiệm vụ trước. Chọn mức độ khó trước khi chọn nhiệm vụ:
+   RELAXED (đánh muộn, tối đa 2 đơn vị đột kích), STANDARD (như trước),
+   VETERAN (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).
+   Mọi mức dùng cùng chi phí; độ khó được lưu và giữ khi chuyển nhiệm vụ.
+   Bản lưu cũ v1/v2 vẫn đọc được ở mức STANDARD.
 7. ECONOMY > IDLE CREW để tìm công nhân rảnh. SQUADS > SET 1/2/3 lưu
    nhóm đang chọn; SELECT 1/2/3 chọn lại và đưa camera tới nhóm.
    Nhóm tạm thời được xóa khi bắt đầu hoặc tải lại trận.

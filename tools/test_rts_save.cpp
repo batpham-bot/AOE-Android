@@ -33,7 +33,7 @@ int main(int argc,char** argv){
     corrupt=bytes;corrupt.resize(30);assert(!decode(corrupt,b)&&encode(b)==prior);
     // Correct checksum cannot make an unsupported version or invalid enum acceptable.
     corrupt=bytes;corrupt[4]=99;repairChecksum(corrupt);assert(!decode(corrupt,b));
-    corrupt=bytes;corrupt[16]=10;repairChecksum(corrupt);assert(!decode(corrupt,b));
+    corrupt=bytes;corrupt[12]=10;repairChecksum(corrupt);assert(!decode(corrupt,b));
     corrupt=bytes;corrupt[corrupt.size()-5]=3;repairChecksum(corrupt);assert(!decode(corrupt,b));
     corrupt.assign(maxBytes+1,0);assert(!decode(corrupt,b));
     Snapshot invalid=a;invalid.match.units.front().owner=7;

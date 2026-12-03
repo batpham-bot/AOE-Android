@@ -75,12 +75,12 @@ int main(){
     }
     assert(defended.result==1&&defended.elapsed==relaySeconds*hz);
     // The previously published v1 format is byte-for-byte the same except for
-    // the version and mission word. Decode to Outpost then write current v2.
+    // the version, mission and difficulty words. Decode to standard Outpost.
     save::Snapshot legacy;legacy.match.gather(legacy.match.units[0].id,0);
     for(int i=0;i<43;++i)legacy.match.tick();
     legacy.sounds=false;legacy.explored[12]=1;
     const auto modern=save::encode(legacy);auto old=modern;
-    old.erase(old.begin()+8,old.begin()+12);old[4]=1;
+    old.erase(old.begin()+8,old.begin()+16);old[4]=1;
     const auto hash=save::checksum(old,old.size()-4);
     for(unsigned i=0;i<4;++i)old[old.size()-4+i]=std::uint8_t(hash>>(8*i));
     assert(save::decode(old,restored)&&save::encode(restored)==modern);

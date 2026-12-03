@@ -9,7 +9,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=2;
+inline constexpr std::uint32_t magic=0x5354524f,version=3;
 using Bytes=std::vector<std::uint8_t>;
 struct Snapshot {
     Match match;
@@ -54,7 +54,7 @@ struct Reader{
 };
 inline Bytes encode(const Snapshot& s){
     Writer w;const auto& m=s.match;
-    w.number(magic);w.number(version);w.enumeration(m.mission);
+    w.number(magic);w.number(version);w.enumeration(m.mission);w.enumeration(m.difficulty);
     w.number(std::uint32_t(m.elapsed));w.number(std::uint32_t(m.elapsed>>32));
     w.integer(m.result);w.number(m.autoOpponent);w.number(m.nextId);
     for(auto& t:m.teams){
@@ -90,10 +90,11 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     if(tail.number()!=checksum(bytes,bytes.size()-4))return false;
     Reader r{bytes,bytes.size()-4};
     if(r.number()!=magic)return false;
-    const auto fileVersion=r.number();if(fileVersion!=1&&fileVersion!=version)return false;
+    const auto fileVersion=r.number();if(fileVersion<1||fileVersion>version)return false;
     Snapshot s;auto& m=s.match;
     // Build 230 saves had no mission field and always used Outpost.
-    if(fileVersion==version)m.mission=r.enumeration<Mission>(missionCount-1);
+    if(fileVersion>=2)m.mission=r.enumeration<Mission>(missionCount-1);
+    if(fileVersion>=3)m.difficulty=r.enumeration<Difficulty>(difficultyCount-1);
     m.units.clear();m.buildings.clear();m.nodes.clear();
     auto lo=r.number(),hi=r.number();m.elapsed=std::uint64_t(lo)|(std::uint64_t(hi)<<32);
     m.result=r.range(-1,1);m.autoOpponent=r.count(1);m.nextId=r.number();

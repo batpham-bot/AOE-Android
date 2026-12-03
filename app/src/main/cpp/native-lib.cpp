@@ -66,6 +66,7 @@ rts::ControlGroups squads;
 rts::Id selectedBuilding=0;bool rallyMode=false;
 bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,missionMenu=false;
 rts::Mission pendingMission=rts::Mission::Outpost;
+rts::Difficulty pendingDifficulty=rts::Difficulty::Standard;
 bool fieldSounds=true,autoSaveEnabled=true;
 std::filesystem::path manualSlot,autoSlot;
 SDL_AudioDeviceID fieldAudio=0;
@@ -73,6 +74,7 @@ Uint32 nextStrikeSound=0;
 void stopFieldAudio(){
     if(fieldAudio){SDL_CloseAudioDevice(fieldAudio);fieldAudio=0;}
 }
+void openMissionMenu(){missionMenu=true;pendingDifficulty=field.difficulty;stopFieldAudio();}
 void cue(rts::audio::Cue type){
     using namespace rts::audio;
     if(!fieldSounds)return;
@@ -160,9 +162,9 @@ void groupCommand(unsigned slot,bool assign){
 }
 void commandAction(ui::Action action){
     pruneSelection();
-    if(action==ui::Action::Missions){missionMenu=true;stopFieldAudio();return;}
+    if(action==ui::Action::Missions){openMissionMenu();return;}
     if(action==ui::Action::Restart||action==ui::Action::Load){
-        pendingMission=field.mission;confirmLoad=action==ui::Action::Load;restartPrompt=true;return;
+        pendingMission=field.mission;pendingDifficulty=field.difficulty;confirmLoad=action==ui::Action::Load;restartPrompt=true;return;
     }
     if(action==ui::Action::Save){
         const bool ok=saveField(false);
@@ -1073,9 +1075,9 @@ void centerField(){
     cameraY=ui::viewport.y+ui::viewport.h/2-85-(base.x+base.y)*10;
     zoom=1.25f;clampCamera();
 }
-void resetField(rts::Mission mission=rts::Mission::Outpost){
-    field.reset(mission);missionMenu=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=false;
-    fieldStatus=rts::missionGoal(mission);commandPage=ui::Page::Economy;
+void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
+    field.reset(mission,difficulty);missionMenu=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=false;
+    fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
     centerField();updateVision();
 }
@@ -1168,6 +1170,7 @@ void drawPrototypeHud(SDL_Renderer* r){
     if(t.research!=rts::Research::None)hudText(r,405,48,"TECH "+std::to_string((t.researchRemaining+rts::hz-1)/rts::hz),2);
     hudText(r,510,48,"SEL "+std::to_string(selection.size()),2);
     hudText(r,30,61,fieldStatus.substr(0,55),2);
+    hudText(r,846,61,rts::difficultyName(field.difficulty),2);
     if(selection.size()==1)if(auto* u=field.unit(selection.front())){
         hudText(r,505,61,std::string(rts::spec(u->kind).name)+" HP "+std::to_string(u->hp)+
             (u->cargo>0?" CARGO "+std::to_string(u->cargo):""),2);
@@ -1188,7 +1191,7 @@ void drawPrototypeHud(SDL_Renderer* r){
         fill(r,285,194,390,4,{91,181,164,255});
         if(restartPrompt){
             hudText(r,310,218,confirmLoad?"LOAD SAVED MATCH":rts::missionName(pendingMission),3);
-            hudText(r,310,249,"REPLACE CURRENT MATCH?",2);
+            hudText(r,310,249,confirmLoad?"REPLACE CURRENT MATCH?":std::string("REPLACE MATCH - ")+rts::difficultyName(pendingDifficulty),2);
             drawUiButton(r,ui::restartYes,"CONFIRM");
             drawUiButton(r,ui::restartNo,"CANCEL");
         }else{
@@ -1204,13 +1207,19 @@ void drawPrototypeHud(SDL_Renderer* r){
         const auto panel=ui::missionPanel;
         fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
         fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
-        hudText(r,226,127,"ORIGINAL RTS MISSIONS",3);
+        hudText(r,204,96,"CHOOSE DIFFICULTY AND MISSION",3);
+        for(unsigned i=0;i<rts::difficultyCount;++i){
+            auto level=static_cast<rts::Difficulty>(i);
+            drawUiButton(r,ui::difficultyRect(i),rts::difficultyName(level),level==pendingDifficulty);
+        }
         for(unsigned i=0;i<rts::missionCount;++i){
             auto mission=static_cast<rts::Mission>(i);const auto row=ui::missionRow(i);
             fill(r,row.x,row.y,row.w,row.h,mission==field.mission?Color{39,91,88,255}:Color{32,51,64,255});
             hudText(r,row.x+12,row.y+8,std::to_string(i+1)+"  "+rts::missionName(mission),3);
-            hudText(r,row.x+12,row.y+37,rts::missionGoal(mission),2);
+            hudText(r,row.x+12,row.y+33,rts::missionGoal(mission),2);
         }
+        hudText(r,204,355,pendingDifficulty==rts::Difficulty::Relaxed?"LATER RAIDS / AT MOST TWO ATTACKERS":
+            pendingDifficulty==rts::Difficulty::Veteran?"EARLY RAIDS / ADVANCED AI":"STANDARD OPENING / NORMAL RAIDS",2);
         drawUiButton(r,ui::missionCancel,"CANCEL");
     }
 }
@@ -1410,6 +1419,7 @@ extern "C" int SDL_main(int, char**) {
     auto tap=[&](int x,int y){
         if(missionMenu){
             if(ui::missionCancel.contains(x,y))missionMenu=false;
+            else if(const int level=ui::difficultyHit(x,y);level>=0)pendingDifficulty=static_cast<rts::Difficulty>(level);
             else if(const int chosen=ui::missionHit(x,y);chosen>=0){
                 pendingMission=static_cast<rts::Mission>(chosen);missionMenu=false;
                 confirmLoad=false;restartPrompt=true;
@@ -1422,7 +1432,7 @@ extern "C" int SDL_main(int, char**) {
                     if(loadField(false)){autoSaveEnabled=true;saveField(true);}
                     else{restartPrompt=confirmLoad=false;fieldStatus="NO VALID SAVED MATCH";}
                 }else{
-                    const bool changed=field.mission!=pendingMission;resetField(pendingMission);
+                    const bool changed=field.mission!=pendingMission||field.difficulty!=pendingDifficulty;resetField(pendingMission,pendingDifficulty);
                     if(changed){fieldPaused=true;commandPage=ui::Page::Match;}
                     autoSaveEnabled=true;saveField(true);
                 }
@@ -1438,12 +1448,13 @@ extern "C" int SDL_main(int, char**) {
             return;
         }
         if(field.result){
-            if(ui::restartOffer.contains(x,y)){pendingMission=field.mission;restartPrompt=true;confirmLoad=false;}
+            if(ui::restartOffer.contains(x,y)){pendingMission=field.mission;pendingDifficulty=field.difficulty;restartPrompt=true;confirmLoad=false;}
             else if(ui::nextMission.contains(x,y)){
                 if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::missionCount){
                     pendingMission=static_cast<rts::Mission>(static_cast<unsigned>(field.mission)+1);
+                    pendingDifficulty=field.difficulty;
                     restartPrompt=true;confirmLoad=false;
-                }else missionMenu=true;
+                }else openMissionMenu();
             }
             return;
         }

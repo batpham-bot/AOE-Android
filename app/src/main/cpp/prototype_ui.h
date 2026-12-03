@@ -15,8 +15,10 @@ inline constexpr Rect minimap{756,334,182,112};
 inline constexpr Rect mapButton{796,5,142,36};
 inline constexpr Rect commandPanel{0,450,960,90};
 inline constexpr Rect restartOffer{302,278,174,42},nextMission{486,278,174,42};
-inline constexpr Rect missionPanel{206,110,548,296},missionCancel{602,365,132,32};
-inline constexpr Rect missionRow(unsigned i){return {226,154+int(i)*67,508,59};}
+inline constexpr Rect missionPanel{184,82,592,336},missionCancel{604,380,152,30};
+inline constexpr Rect missionRow(unsigned i){return {204,165+int(i)*62,552,55};}
+inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,33};}
+constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
 constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
 enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squads };

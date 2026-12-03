@@ -22,6 +22,13 @@ raiders. In every mission the loss condition is destruction of the player's
 core; destroying the opposing core also wins. Win and choose NEXT MISSION to
 advance to the following scenario. All scenarios are also freely selectable
 with confirmation; switching mission never alters the manual save slot.
+Choose the difficulty before choosing a mission. RELAXED delays enemy raids
+by 70 game seconds and commits at most two attackers at a time; STANDARD
+retains the previous AI. VETERAN starts raids earlier, prioritizes nearby
+threats, repairs damaged priority structures, builds depots and advanced
+structures, reserves resources for research, and trains higher-tier units.
+All difficulties use the same starting units, stocks, prices and rules.
+Difficulty carries over to the next mission and is stored in both save slots.
 The maps and objectives are hand-authored for this independent prototype, not
 random generators or copies of any historical campaign.
 
@@ -56,8 +63,8 @@ synthesized feedback effects, independent of all imported media.
 
 The separate, app-private manual and automatic save slots use a versioned
 little-endian format with a checksum, bounded decoding and temporary-file
-replacement. Version 2 records the scenario; version 1 saves from build 230
-load as Outpost with their previous game state. Autosave every 30 seconds of gameplay, when leaving the field
+replacement. Version 3 records the difficulty and scenario; version 1 and 2
+saves restore as Standard, with version 1 starting in Outpost. Autosave every 30 seconds of gameplay, when leaving the field
 for the map library, on app background/quit, and at match completion.
 A valid autosave restores paused at launch. LOAD requires confirmation;
 invalid or unsupported saves never replace the running match. A failed
@@ -160,9 +167,9 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_matc
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o /tmp/test-rts-save
 /tmp/test-rts-save "$(mktemp -d)"
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_missions.cpp -o /tmp/test-rts-missions
-g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_crowd.cpp -o /tmp/test-rts-crowd
-/tmp/test-rts-crowd
 /tmp/test-rts-missions
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_ai.cpp -o /tmp/test-rts-ai
+/tmp/test-rts-ai
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_crowd.cpp -o /tmp/test-rts-crowd
 /tmp/test-rts-crowd
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o /tmp/test-rts-visual

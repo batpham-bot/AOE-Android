@@ -17,6 +17,18 @@ using Stock=std::array<int,4>; // timber, metal, stone, provisions
 enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
 enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier };
 enum class Mission { Outpost, SupplyCrossing, HoldRelay };
+enum class Difficulty { Relaxed, Standard, Veteran };
+inline constexpr unsigned difficultyCount=3;
+inline constexpr const char* difficultyName(Difficulty d){
+    return d==Difficulty::Relaxed?"RELAXED":d==Difficulty::Veteran?"VETERAN":"STANDARD";
+}
+inline constexpr unsigned raidSeconds(Mission m,Difficulty d){
+    const unsigned normal=m==Mission::SupplyCrossing?75u:m==Mission::HoldRelay?35u:45u;
+    return d==Difficulty::Relaxed?normal+70:d==Difficulty::Veteran?normal*2/3:normal;
+}
+inline constexpr unsigned crewLimit(Difficulty d){
+    return d==Difficulty::Relaxed?4u:d==Difficulty::Veteran?8u:6u;
+}
 inline constexpr unsigned missionCount=3;
 inline constexpr int supplyGoal=140,relaySeconds=150;
 inline constexpr const char* missionName(Mission m){
@@ -112,6 +124,7 @@ struct Team {
 enum Event : unsigned { Strike=1, Completed=2 };
 struct Match {
     Mission mission=Mission::Outpost;
+    Difficulty difficulty=Difficulty::Standard;
     std::array<Team,2> teams{};
     std::vector<Unit> units;
     std::vector<Building> buildings;
@@ -123,8 +136,8 @@ struct Match {
     unsigned events=0; // transient feedback, not part of simulation state
 
     Match(){reset();}
-    void reset(Mission selected=Mission::Outpost){
-        mission=selected;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;
+    void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard){
+        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;
         addBuilding(0,BuildingKind::Core,{4,7},true);
         addBuilding(1,BuildingKind::Core,{25,10},true);
         for(auto p:std::array<Cell,3>{{{5,7},{4,6},{4,8}}})addUnit(0,UnitKind::Crew,p);
@@ -601,21 +614,48 @@ struct Match {
         if(!core(1)||objectiveMet())return 1;
         return 0;
     }
-    void aiBuild(Id id,BuildingKind kind){
-        auto* u=unit(id);if(!u||!canPay(u->owner,spec(kind).cost)||teams[u->owner].tier<spec(kind).tier)return;
-        const Cell base{25,10};
+    bool keepsExit(Cell site)const{
+        for(const auto& b:buildings)if(b.owner==1&&b.hp>0&&producer(b.kind)){
+            int free=0;
+            for(auto p:neighbors(b.cell))if(!blocked(p)&&!same(p,site))++free;
+            if(free==0&&distance(float(site.x),float(site.y),float(b.cell.x),float(b.cell.y))<=1.01f)return false;
+        }
+        return true;
+    }
+    bool aiBuild(Id id,BuildingKind kind,Cell base={25,10}){
+        auto* u=unit(id);if(!u||!canPay(u->owner,spec(kind).cost)||teams[u->owner].tier<spec(kind).tier)return false;
         for(int radius=1;radius<=5;++radius)for(int y=base.y-radius;y<=base.y+radius;++y)
             for(int x=base.x-radius;x<=base.x+radius;++x){
                 if(std::max(std::abs(x-base.x),std::abs(y-base.y))!=radius)continue;
-                if(construct(id,kind,{x,y})==Result::Ok)return;
+                if(difficulty==Difficulty::Veteran&&!keepsExit({x,y}))continue;
+                if(construct(id,kind,{x,y})==Result::Ok)return true;
             }
+        return false;
+    }
+    bool assignedTo(Id id,Order order)const{
+        return std::any_of(units.begin(),units.end(),[&](const Unit& u){
+            return u.owner==1&&u.hp>0&&u.order==order&&u.target==id;
+        });
+    }
+    void veteranResearch(){
+        auto& t=teams[1];
+        if(t.research!=Research::None||elapsed<40u*hz)return;
+        if(t.tier==1){startResearch(1,Research::Tier);return;}
+        if(t.logistics==0&&startResearch(1,Research::Logistics)==Result::Ok)return;
+        if(t.power==0&&startResearch(1,Research::Power)==Result::Ok)return;
+        if(elapsed>=120u*hz&&t.tier==2&&startResearch(1,Research::Tier)==Result::Ok)return;
+        if(t.armor<t.tier&&startResearch(1,Research::Armor)==Result::Ok)return;
+        if(t.power<t.tier)startResearch(1,Research::Power);
     }
     void aiTick(){
         if(!autoOpponent||elapsed%hz)return;
         constexpr int owner=1;
-        Id crew=0;int workers=0;
+        const bool veteran=difficulty==Difficulty::Veteran,relaxed=difficulty==Difficulty::Relaxed;
+        Id crew=0;unsigned workers=0;
         for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew){
-            ++workers;if(!crew&&(u.order==Order::Idle||u.order==Order::Gather))crew=u.id;
+            ++workers;
+            if(!crew&&(u.order==Order::Idle||u.order==Order::Gather))crew=u.id;
+            else if(veteran&&u.order==Order::Idle&&u.cargo==0&&crew&&unit(crew)->order!=Order::Idle)crew=u.id;
         }
         if(crew){
             for(auto& b:buildings)if(b.owner==owner&&!b.complete()&&
@@ -623,24 +663,55 @@ struct Match {
                 if(workAt(crew,b.id)==Result::Ok){crew=0;break;}
             }
         }
+        // Experienced AI repairs priority structures using actual crew work
+        // and paid timber; it never receives injected stock or free units.
+        if(veteran&&crew&&teams[owner].stock[0]>0){
+            for(auto& b:buildings)if(b.owner==owner&&b.complete()&&
+                (b.kind==BuildingKind::Core||b.kind==BuildingKind::Tower)&&b.hp*3<spec(b.kind).hp*2&&
+                !assignedTo(b.id,Order::Repair)){
+                if(workAt(crew,b.id)==Result::Ok){crew=0;break;}
+            }
+        }
         if(crew){
             if(population(owner)+queued(owner)+1>=capacity(owner)&&!std::any_of(buildings.begin(),buildings.end(),[](auto& b){return b.owner==1&&b.kind==BuildingKind::Habitat&&b.hp>0&&!b.complete();}))
                 aiBuild(crew,BuildingKind::Habitat);
             else if(!hasBuilding(owner,BuildingKind::Yard))aiBuild(crew,BuildingKind::Yard);
+            else if(veteran){
+                const auto& team=teams[owner];
+                if(workers>=4&&!hasBuilding(owner,BuildingKind::Depot))
+                    aiBuild(crew,BuildingKind::Depot,{22,7});
+                else if(team.tier>=2&&!hasBuilding(owner,BuildingKind::MachineShop))
+                    aiBuild(crew,BuildingKind::MachineShop);
+                else if(team.tier>=2&&!hasBuilding(owner,BuildingKind::Tower))
+                    aiBuild(crew,BuildingKind::Tower,{21,10});
+            }
         }
+        if(veteran)veteranResearch();
         // Keep exits clear by sending newly trained troops to a staging tile.
         for(auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==BuildingKind::Yard&&!b.hasRally){
             for(auto p:std::array<Cell,3>{{{22,9},{22,11},{24,12}}})if(setRally(owner,b.id,p)==Result::Ok)break;
         }
-        if(workers<6)queueUnit(owner,UnitKind::Crew);
-        if(hasBuilding(owner,BuildingKind::Yard)){
-            if(mission==Mission::HoldRelay&&elapsed%(3*hz)==0)queueUnit(owner,UnitKind::Ranger);
+        // Reserve provisions for tier research instead of spending every
+        // delivery immediately on the production queue. Keep the first four
+        // workers available even while saving up for an upgrade.
+        const auto& team=teams[owner];
+        const int reserve=veteran&&team.research==Research::None?
+            (team.tier==1&&elapsed>=20u*hz?45:team.tier==2&&elapsed>=100u*hz?90:0):0;
+        if(workers<crewLimit(difficulty)&&(workers<4||team.stock[3]>=reserve+spec(UnitKind::Crew).cost[3]))
+            queueUnit(owner,UnitKind::Crew);
+        if(hasBuilding(owner,BuildingKind::Yard)&&(!relaxed||elapsed%(5*hz)==0)&&
+            (!reserve||team.stock[3]>=reserve+30)){
+            if(veteran&&teams[owner].tier>=2&&hasBuilding(owner,BuildingKind::MachineShop)&&elapsed%(4*hz)==0){
+                if(queueUnit(owner,teams[owner].tier==3?UnitKind::Ram:UnitKind::Rover)!=Result::Ok)
+                    queueUnit(owner,UnitKind::Guard);
+            }else if((veteran||mission==Mission::HoldRelay)&&elapsed%(3*hz)==0)queueUnit(owner,UnitKind::Ranger);
             else queueUnit(owner,UnitKind::Guard);
         }
         unsigned crewOrdinal=0;
         constexpr unsigned priorities[]{0,3,2,1};
         for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew){
-            const int preferred=priorities[crewOrdinal++%4];
+            const int preferred=reserve&&crewOrdinal%2==0?3:priorities[crewOrdinal%4];
+            ++crewOrdinal;
             if(u.order!=Order::Idle)continue;
             if(u.cargo>0&&deliver(u.id)==Result::Ok)continue;
             int n=-1;float best=std::numeric_limits<float>::max();
@@ -653,20 +724,37 @@ struct Match {
             }
             if(n>=0)gather(u.id,n);
         }
-        const auto raidStart=mission==Mission::SupplyCrossing?75u:mission==Mission::HoldRelay?35u:45u;
-        if(elapsed>=raidStart*hz){
+        const auto raidStart=raidSeconds(mission,difficulty);
+        Id threat=0;
+        if(veteran){
+            if(const auto* home=building(core(owner))){
+                float best=6.f;
+                for(const auto& e:units)if(e.owner==0&&e.hp>0&&e.kind!=UnitKind::Crew){
+                    const float d=distance(e.x,e.y,home->cell.x,home->cell.y);
+                    if(d<best){threat=e.id;best=d;}
+                }
+            }
+        }
+        unsigned attackers=0;
+        for(const auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew&&u.order==Order::Attack)++attackers;
+        if(elapsed>=std::uint64_t(raidStart)*hz||threat){
             const Id target=core(0);
             if(target)for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew){
-                // Relay raiders actively engage nearby defenders instead of
-                // walking past defensive fire on a direct path to the core.
-                Id objective=target;
-                if(mission==Mission::HoldRelay){
+                if(relaxed){
+                    // A gentle opening and at most two committed raiders.
+                    if(attackers<2&&u.order==Order::Idle&&attack(u.id,target)==Result::Ok)++attackers;
+                    continue;
+                }
+                Id objective=threat?threat:target;
+                if(mission==Mission::HoldRelay||veteran){
                     float best=5.5f;
-                    for(auto& b:buildings)if(b.owner==0&&b.hp>0&&b.kind==BuildingKind::Tower){
-                        float d=distance(u.x,u.y,b.cell.x,b.cell.y);if(d<best){best=d;objective=b.id;}
-                    }
-                    for(auto& e:units)if(e.owner==0&&e.hp>0&&e.kind!=UnitKind::Crew){
-                        float d=distance(u.x,u.y,e.x,e.y);if(d<best){best=d;objective=e.id;}
+                    if(!threat){
+                        for(auto& b:buildings)if(b.owner==0&&b.hp>0&&b.kind==BuildingKind::Tower){
+                            float d=distance(u.x,u.y,b.cell.x,b.cell.y);if(d<best){best=d;objective=b.id;}
+                        }
+                        for(auto& e:units)if(e.owner==0&&e.hp>0&&e.kind!=UnitKind::Crew){
+                            float d=distance(u.x,u.y,e.x,e.y);if(d<best){best=d;objective=e.id;}
+                        }
                     }
                     if(u.order!=Order::Attack||u.target!=objective)attack(u.id,objective);
                 }else if(u.order==Order::Idle)attack(u.id,objective);
