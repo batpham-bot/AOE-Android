@@ -21,6 +21,8 @@ struct Graphic {
 };
 struct Catalog {
     unsigned sounds=0;
+    std::size_t prefixEnd=0;
+    std::vector<int> slpByGraphic;
     std::vector<std::uint32_t> waveRefs;
     std::vector<Graphic> graphics;
 };
@@ -66,6 +68,7 @@ inline bool parse(const Bytes& d,Catalog& out){
         const auto graphics=count(16384);
         std::vector<std::uint32_t> pointers;
         pointers.reserve(graphics);
+        result.slpByGraphic.resize(graphics,-1);
         for(unsigned i=0;i<graphics;++i)pointers.push_back(u32());
         for(unsigned i=0;i<graphics;++i){
             if(!pointers[i])continue;
@@ -80,9 +83,9 @@ inline bool parse(const Bytes& d,Catalog& out){
             skip(8);skip(16ull*deltas+(d[flag]?12ull*angles:0));
             std::string name(reinterpret_cast<const char*>(d.data()+start),21);
             const auto end=name.find(char(0));if(end!=std::string::npos)name.resize(end);
-            if(slp<=2147483647u)result.graphics.push_back({i,int(slp),frames,angles,seconds,std::move(name)});
+            if(slp<=2147483647u){result.slpByGraphic[i]=int(slp);result.graphics.push_back({i,int(slp),frames,angles,seconds,std::move(name)});}
         }
     }catch(int){return false;}
-    out=std::move(result);return true;
+    result.prefixEnd=p;out=std::move(result);return true;
 }
 }

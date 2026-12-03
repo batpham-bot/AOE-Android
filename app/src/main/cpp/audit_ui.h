@@ -49,6 +49,7 @@ inline constexpr const char* stateName(FileState state){
 inline constexpr const char* detailName(Detail d){
     switch(d){
         case Detail::Catalog:return "Danh mục";
+        case Detail::Database:return "Khối DAT qua cuối tệp";
         case Detail::Media:return "Tiêu đề SLP/WAV";
         case Detail::Maps:return "Bản đồ";
         case Detail::Objects:return "Vùng đối tượng";

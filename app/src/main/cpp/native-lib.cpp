@@ -19,6 +19,8 @@
 #include "field_interaction.h"
 #include "library_ui.h"
 #include "audit_ui.h"
+#include "dat_ui.h"
+#include "classic_map_audit.h"
 #include "terrain_tile.h"
 #include "resource_inventory.h"
 #include "classic_catalog.h"
@@ -27,6 +29,7 @@
 #include <jni.h>
 #include <zlib.h>
 #include <cstring>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -661,9 +664,11 @@ bool findLayeredResource(const std::vector<ArchiveLayer>& layers, const char* ex
 
 namespace inventory = aoe::inventory;
 namespace audit = aoe::audit_ui;
+namespace dui = aoe::dat_ui;
+namespace cdb = aoe::classic_db;
 std::vector<inventory::ScenarioEntry> originalScenarios;
 bool mapBrowser=false, originalExplore=false, inventoryOpen=false;
-enum class InventoryPage { Files, Catalog, Midi, Scripts, FileAudit, References, Maps };
+enum class InventoryPage { Files, Catalog, Midi, Scripts, FileAudit, References, Maps, Database, MapCoverage };
 InventoryPage inventoryPage=InventoryPage::Files;
 int exploreX=0,exploreY=0;
 size_t mapIndex=0;
@@ -678,6 +683,48 @@ std::size_t wavIndex=0,dbIndex=0,midiIndex=0,scriptIndex=0;
 std::size_t auditPage=0;
 unsigned auditFilter=0;
 std::vector<std::size_t> auditRows;
+dui::State datView;
+std::size_t compareIndex=audit::noIndex,coveragePage=0;
+aoe::classic_map_audit::Coverage mapCoverage;
+const cdb::Database* activeDatabase(){
+    if(dbIndex>=dataInventory.databases.size())return nullptr;
+    const auto& d=dataInventory.databases[dbIndex].database;
+    return d?&*d:nullptr;
+}
+std::size_t adjacentDatabase(std::size_t start,int direction){
+    const auto& dbs=dataInventory.databases;
+    if(direction>0){
+        for(std::size_t i=start==audit::noIndex?0:start+1;i<dbs.size();++i)if(dbs[i].database)return i;
+    }else if(start<dbs.size()){
+        for(std::size_t i=start;i>0;--i)if(dbs[i-1].database)return i-1;
+    }
+    return audit::noIndex;
+}
+void setCoverage(std::size_t index){
+    if(index>=dataInventory.databases.size()||!dataInventory.databases[index].database)return;
+    compareIndex=index;coveragePage=0;
+    mapCoverage=aoe::classic_map_audit::compare(previewMap,*dataInventory.databases[index].database);
+}
+std::size_t databaseRows(const cdb::Database& db){
+    switch(datView.tab){
+        case dui::Tab::Terrain:return db.terrains.size();
+        case dui::Tab::Civs:return db.civs.size();
+        case dui::Tab::Units:return datView.civ<db.civs.size()?db.civs[datView.civ].units.size():0;
+        case dui::Tab::Techs:return db.techs.size();
+        case dui::Tab::Effects:return db.effects.size();
+        default:return 0;
+    }
+}
+std::size_t databaseDetailRows(const cdb::Database& db){
+    if(datView.detail>=databaseRows(db))return 0;
+    if(datView.tab==dui::Tab::Units){
+        const auto& u=db.civs[datView.civ].units[datView.detail];
+        return u.attacks.size()+u.armors.size();
+    }
+    if(datView.tab==dui::Tab::Effects)return db.effects[datView.detail].commands.size();
+    return 0;
+}
+
 void openAudit(InventoryPage page,unsigned filter=0){
     inventoryPage=page;auditPage=0;auditFilter=filter;auditRows.clear();
     if(page==InventoryPage::FileAudit)auditRows=audit::fileRows(dataInventory.files,static_cast<audit::FileFilter>(filter));
@@ -1088,7 +1135,7 @@ void refreshPreviewTexture(SDL_Renderer* r) {
 constexpr auto inventoryButton=libui::filesButton;
 constexpr auto importButton=libui::importButton;
 constexpr ui::Rect inventoryBack{780,7,166,38};
-constexpr ui::Rect auditButton{209,7,126,38},referenceButton{578,386,352,44};
+constexpr ui::Rect auditButton{209,7,126,38},referenceButton{578,386,352,44},databaseButton{24,386,352,44};
 constexpr ui::Rect catalogButton{345,7,142,38},midiButton{497,7,130,38},scriptButton{637,7,133,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
 // Jump directly between the two groups, without changing scenario data.
 constexpr auto standaloneJump=libui::standaloneButton,campaignJump=libui::campaignButton;
@@ -1116,12 +1163,175 @@ void drawCatalogScreen(SDL_Renderer* r){
     hudText(r,24,218,"Mã WAV riêng "+std::to_string(d.waveLinked)+"/"+std::to_string(d.waveRefs),3);
     hudText(r,24,266,"Mã SLP trùng "+std::to_string(d.graphicMultiple)+" - WAV trùng "+std::to_string(d.waveMultiple),2);
     hudText(r,24,296,"Chỉ kiểm tra tiêu đề tại lớp dữ liệu tương ứng; không xác định ưu tiên tải",2);
-    hudText(r,24,326,"Mã chưa thấy có thể nằm ngoài phạm vi quét; chưa kiểm tra chỉ số/công nghệ",2);
+    hudText(r,24,326,"Mã chưa thấy có thể nằm ngoài phạm vi quét",2);
+    hudText(r,24,349,d.database?"Đã đọc cấu trúc đến cuối DAT; không thực thi luật trò chơi":
+        d.databaseReport.complete()?"Đã đọc tới cuối tệp nhưng vượt giới hạn giữ dữ liệu":
+        "Chưa lưu đủ DAT: "+std::string(dui::sectionName(d.databaseReport.section))+" / Byte "+std::to_string(d.databaseReport.offset),2,910);
+    inventoryButtonDraw(r,databaseButton,"Chi tiết DAT",bool(d.database));
     inventoryButtonDraw(r,referenceButton,"Mã tham chiếu",!d.references.empty());
-    hudText(r,24,406,std::to_string(dbIndex+1)+"/"+std::to_string(dataInventory.databases.size()),3);
+    hudText(r,400,406,std::to_string(dbIndex+1)+"/"+std::to_string(dataInventory.databases.size()),3);
     inventoryButtonDraw(r,wavPrev,"Trang trước",dbIndex>0);
     inventoryButtonDraw(r,wavNext,"Trang sau",dbIndex+1<dataInventory.databases.size());
 }
+std::string costText(const std::array<cdb::Cost,3>& costs){
+    std::string text="Chi phí (mã : lượng : cờ)";
+    for(auto c:costs)text+="  "+std::to_string(c.resource)+":"+std::to_string(c.amount)+":"+std::to_string(c.flag);
+    return text;
+}
+std::string realNumber(float value){
+    char buff[48];std::snprintf(buff,sizeof buff,"%.4g",double(value));return buff;
+}
+void datPager(SDL_Renderer* r,std::size_t page,std::size_t count,unsigned size){
+    const auto pages=dui::pages(count,size);
+    inventoryButtonDraw(r,audit::prev,"Trang trước",page>0);
+    inventoryButtonDraw(r,audit::next,"Trang sau",page+1<pages);
+    centeredText(r,{242,466,476,50},std::to_string(page+1)+"/"+std::to_string(pages)+" / "+std::to_string(count)+" mục",2);
+}
+void dataRow(SDL_Renderer* r,ui::Rect b,const std::string& a,const std::string& detail){
+    fill(r,b.x,b.y,b.w,b.h,{32,48,54,255});
+    hudText(r,b.x+8,b.y+2,a,2,b.w-16);
+    hudText(r,b.x+8,b.y+21,detail,2,b.w-16);
+}
+unsigned detailPageSize(){return datView.tab==dui::Tab::Units?3:7;}
+void drawDatabaseScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    hudText(r,24,14,"Chi tiết DAT - Chỉ đọc",3,740);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
+    const auto* db=activeDatabase();if(!db)return;
+    const auto& summary=dataInventory.databases[dbIndex];
+    auto number=[](auto n){return std::to_string(n);};
+    auto graphic=[&](int id){
+        int slp=cdb::graphicSlp(*db,id);
+        auto it=std::find_if(summary.references.begin(),summary.references.end(),[&](const auto& ref){return ref.kind==inventory::MediaKind::Slp&&slp>=0&&ref.id==std::uint32_t(slp);});
+        return number(id)+">"+number(slp)+(slp<0?"":it!=summary.references.end()&&it->copies?" (+)":" (?)");
+    };
+    if(datView.detail!=audit::noIndex&&datView.detail<databaseRows(*db)){
+        const auto index=datView.detail;
+        if(datView.tab==dui::Tab::Units){
+            const auto& u=db->civs[datView.civ].units[index];
+            hudText(r,24,69,"Nhóm "+number(datView.civ)+" / Ô "+number(u.slot)+" / ID "+number(u.id)+" / "+u.name,3,910);
+            hudText(r,24,102,"Loại "+number(u.type)+" / Lớp "+number(u.category)+" / Máu "+number(u.hp)+" / Tầm nhìn "+realNumber(u.sight)+" / Cờ dùng "+number(u.enabled),2,910);
+            if(u.type>=20&&u.type!=90){
+                auto stats="Tốc độ "+realNumber(u.speed);
+                if(u.type>=50)stats+=" / Tầm "+realNumber(u.range)+" / Tầm tối thiểu "+realNumber(u.minRange)+" / Hồi "+realNumber(u.reload);
+                hudText(r,24,128,stats,2,910);
+            }
+            if(u.type>=70&&u.type!=90){
+                hudText(r,24,154,costText(u.costs),2,910);
+                hudText(r,24,180,"Tạo tại ô "+number(u.trainAt)+" / Thời gian "+number(u.trainTime)+" / Công nghệ công trình "+number(u.buildingTech),2,910);
+            }
+            hudText(r,24,206,"Đồ họa: ô > SLP / (+) có tiêu đề / (?) chưa thấy",2,910);
+            hudText(r,24,230,"Đứng "+graphic(u.standing)+" / Chết "+graphic(u.dying)+" / Đi "+graphic(u.walking),2,910);
+            hudText(r,24,254,"Chạy "+graphic(u.running)+" / Đánh "+graphic(u.attackGraphic)+" / Xây "+graphic(u.construction),2,910);
+            if(u.type>=40&&u.type!=90)hudText(r,24,280,(u.type>=50?"Mã đạn "+number(u.projectile)+" / ":"")+"Số nhiệm vụ "+number(u.tasks)+" (chưa thực thi)",2,910);
+            else hudText(r,24,280,"Loại bản ghi không có khối nhiệm vụ/chiến đấu",2,910);
+            const auto count=databaseDetailRows(*db);
+            for(unsigned i=0;i<3;++i){
+                const auto k=datView.detailPage*3+i;if(k>=count)break;
+                const bool attack=k<u.attacks.size();const auto& a=attack?u.attacks[k]:u.armors[k-u.attacks.size()];
+                dataRow(r,{24,308+46*int(i),912,43},attack?"Tấn công":"Giáp","Lớp "+number(a.type)+" / Giá trị "+number(a.amount));
+            }
+            datPager(r,datView.detailPage,count,3);
+        }else if(datView.tab==dui::Tab::Techs){
+            const auto& t=db->techs[index];
+            hudText(r,24,80,"Ô công nghệ "+number(t.slot)+" / "+t.name,3,910);
+            hudText(r,24,134,"Cần "+number(t.required)+" điều kiện / Ô nghiên cứu "+number(t.location),3,910);
+            std::string prereq="Các ô điều kiện";for(auto id:t.prerequisites)prereq+="   "+number(id);
+            hudText(r,24,182,prereq,3,910);
+            hudText(r,24,230,costText(t.costs),3,910);
+            hudText(r,24,278,"Thời gian "+number(t.time)+" / Hiệu ứng "+number(t.effect)+" / Loại "+number(t.type),3,910);
+            hudText(r,24,326,"Mã biểu tượng "+number(t.icon),3,910);
+            hudText(r,24,384,"Các giá trị thô; chưa áp dụng luật nghiên cứu.",2,910);
+        }else if(datView.tab==dui::Tab::Effects){
+            const auto& e=db->effects[index];
+            hudText(r,24,75,"Nhóm hiệu ứng "+number(index)+" / "+e.name,3,910);
+            for(unsigned i=0;i<7;++i){
+                const auto k=datView.detailPage*7+i;if(k>=e.commands.size())break;
+                const auto& c=e.commands[k];
+                dataRow(r,audit::row(i),"Lệnh "+number(k)+" / Loại "+number(c.type),"A "+number(c.a)+" / B "+number(c.b)+" / C "+number(c.c)+" / D (bit thô) "+number(c.valueBits));
+            }
+            datPager(r,datView.detailPage,e.commands.size(),7);
+        }
+        return;
+    }
+    for(unsigned i=0;i<dui::tabs.size();++i)inventoryButtonDraw(r,audit::filters(i,dui::tabs.size()),dui::tabs[i],unsigned(datView.tab)==i);
+    if(datView.tab==dui::Tab::Overview){
+        hudText(r,24,125,summary.path.filename().u8string(),3,910);
+        hudText(r,24,170,"Nhóm dữ liệu "+number(db->civs.size())+" / Bản ghi đơn vị "+number(db->units),3,910);
+        hudText(r,24,212,"Công nghệ "+number(db->techs.size())+" / Nhóm hiệu ứng "+number(db->effects.size()),3,910);
+        hudText(r,24,254,"Lệnh hiệu ứng "+number(db->commands)+" / Ô địa hình "+number(db->terrains.size()),3,910);
+        hudText(r,24,296,"SLP địa hình khớp "+number(summary.terrainSlpLinked)+"/"+number(summary.terrainSlpRefs)+" / Định nghĩa bản đồ "+number(db->mapDefinitions),3,910);
+        hudText(r,24,352,"Đã đọc đến cuối tệp giải nén. Số bản ghi có thể lặp giữa nhóm.",2,910);
+        hudText(r,24,386,"Không chạy hiệu ứng, nhiệm vụ, luật công nghệ hay tạo bản đồ.",2,910);
+        return;
+    }
+    if(datView.tab==dui::Tab::Units&&datView.civ<db->civs.size()){
+        const auto& c=db->civs[datView.civ];
+        inventoryButtonDraw(r,dui::groupPrev,"Nhóm trước",datView.civ>0);
+        inventoryButtonDraw(r,dui::groupNext,"Nhóm sau",datView.civ+1<db->civs.size());
+        centeredText(r,{207,108,546,34},number(c.slot)+" / "+c.name,2);
+    }
+    const auto total=databaseRows(*db);const auto count=dui::pageSize(datView.tab);
+    for(unsigned i=0;i<count;++i){
+        const auto k=datView.page*count+i;if(k>=total)break;
+        const auto row=datView.tab==dui::Tab::Units?dui::unitRow(i):audit::row(i);
+        switch(datView.tab){
+            case dui::Tab::Terrain:{
+                const auto& t=db->terrains[k];
+                dataRow(r,row,"Ô "+number(t.slot)+" / "+t.name+(t.enabled?" / Bật":" / Tắt"),
+                    "SLP "+number(t.slp)+" / Âm thanh "+number(t.sound)+" / Ô vẽ "+number(t.draw)+" / Tiêu đề khớp "+number(k<summary.terrainCopies.size()?summary.terrainCopies[k]:0));
+                break;
+            }
+            case dui::Tab::Civs:{
+                const auto& c=db->civs[k];
+                dataRow(r,row,"Nhóm "+number(c.slot)+" / "+c.name,"Bản ghi "+number(c.units.size())+" / Ô đơn vị "+number(c.unitSlots)+" / Hiệu ứng "+number(c.effect));break;
+            }
+            case dui::Tab::Units:{
+                const auto& u=db->civs[datView.civ].units[k];
+                dataRow(r,row,"Ô "+number(u.slot)+" / ID "+number(u.id)+" / "+u.name,
+                    "Loại "+number(u.type)+" / Máu "+number(u.hp)+" / Tầm nhìn "+realNumber(u.sight)+" / Chạm để xem");break;
+            }
+            case dui::Tab::Techs:{
+                const auto& t=db->techs[k];dataRow(r,row,"Ô "+number(t.slot)+" / "+t.name,"Hiệu ứng "+number(t.effect)+" / Thời gian "+number(t.time)+" / Chạm để xem");break;
+            }
+            case dui::Tab::Effects:{
+                const auto& e=db->effects[k];dataRow(r,row,"Nhóm "+number(k)+" / "+e.name,"Số lệnh "+number(e.commands.size())+" / Chạm để xem");break;
+            }
+            default:break;
+        }
+    }
+    if(!total)hudText(r,24,164,"Không có bản ghi",3);
+    datPager(r,datView.page,total,count);
+}
+void drawCoverageScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    hudText(r,24,14,"Đối chiếu bản đồ - DAT",3,740);
+    inventoryButtonDraw(r,inventoryBack,"Quay lại");
+    if(compareIndex>=dataInventory.databases.size()||mapIndex>=originalScenarios.size())return;
+    const auto& d=dataInventory.databases[compareIndex];
+    const auto& e=originalScenarios[mapIndex];
+    const auto& c=mapCoverage;
+    auto n=[](auto v){return std::to_string(v);};
+    hudText(r,24,76,e.path.filename().u8string()+(e.member?" / Mục "+n(e.member):""),2,910);
+    inventoryButtonDraw(r,dui::groupPrev,"DAT trước",adjacentDatabase(compareIndex,-1)!=audit::noIndex);
+    inventoryButtonDraw(r,dui::groupNext,"DAT sau",adjacentDatabase(compareIndex,1)!=audit::noIndex);
+    centeredText(r,{207,108,546,34},d.path.parent_path().filename().u8string()+" / "+d.path.filename().u8string(),2);
+    hudText(r,24,153,"Ô địa hình có mã "+n(c.terrainSlots)+"/"+n(c.tiles)+" / Ô đang bật "+n(c.terrainEnabled),2,910);
+    hudText(r,24,181,c.objectsValid?"Đối tượng khớp ô: "+n(c.slots)+"/"+n(c.objects)+" / Khớp ID: "+n(c.recordIds)+"/"+n(c.objects):"Chưa đọc vùng đối tượng",2,910);
+    hudText(r,24,212,"So với mọi nhóm DAT; chưa xác định nhóm của từng người chơi.",2,910);
+    for(unsigned i=0;i<5;++i){
+        auto k=coveragePage*5+i;if(k>=c.types.size())break;
+        const auto& t=c.types[k];
+        auto row=dui::coverageRow(i);
+        fill(r,row.x,row.y,row.w,row.h,{32,48,54,255});
+        hudText(r,row.x+8,row.y+10,"Mã "+n(t.id)+" / Số lượng "+n(t.count),2,420);
+        hudText(r,row.x+456,row.y+10,std::string("Ô: ")+(t.slot?"Có":"Thiếu")+" / ID: "+(t.recordId?"Có":"Thiếu"),2,440);
+    }
+    datPager(r,coveragePage,c.types.size(),5);
+}
+
 void drawMidiScreen(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
     fill(r,0,0,kWidth,55,{29,48,53,255});
@@ -1197,7 +1407,7 @@ void drawInventoryScreen(SDL_Renderer* r){
     hudText(r,444,231,"Bản đồ chiến dịch "+std::to_string(d.campaignMaps));
     hudText(r,444,257,"Bản đồ có đối tượng "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
     hudText(r,444,283,"Lỗi đọc "+std::to_string(d.readErrors));
-    hudText(r,24,310,"DAT khác "+std::to_string(d.auxiliaryDat)+" - Danh mục "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen));
+    hudText(r,24,310,"DAT khác "+std::to_string(d.auxiliaryDat)+" - Danh mục "+std::to_string(d.datCatalog.valid)+"/"+std::to_string(d.datCatalog.seen)+" - Khối DAT đầy đủ "+std::to_string(d.datDeep.valid)+"/"+std::to_string(d.datDeep.seen));
     hudText(r,24,334,d.incomplete||d.mapsLimited||d.audioLimited||d.midiLimited||d.scriptLimited?"Quét giới hạn, số liệu chưa đầy đủ":
         "Tệp cần xem "+std::to_string(d.filesNeedingAttention)+" / Chỉ đọc");
     hudText(r,24,382,"Nghe thử WAV",3);
@@ -1274,7 +1484,7 @@ libui::State libraryState(){
     return {transfer.busy(),ready,hasMap,preview,hasMap&&dataInventory.standaloneMaps>0,
         hasMap&&dataInventory.campaignMaps>0,hasMap&&mapIndex>0,
         hasMap&&mapIndex+1<originalScenarios.size(),
-        !transfer.busy()&&inventoryFailed&&!storedRoot.empty(),!transfer.busy()&&!hasMap};
+        !transfer.busy()&&inventoryFailed&&!storedRoot.empty(),!transfer.busy()&&!hasMap,preview&&adjacentDatabase(audit::noIndex,1)!=audit::noIndex};
 }
 void drawMapBrowser(SDL_Renderer* r){
     const auto st=libraryState();
@@ -1364,6 +1574,7 @@ void drawMapBrowser(SDL_Renderer* r){
     inventoryButtonDraw(r,libui::previousButton,"Trang trước",st.previous);
     inventoryButtonDraw(r,libui::nextButton,"Trang sau",st.next);
     inventoryButtonDraw(r,libui::mapsButton,"Danh sách "+std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()));
+    inventoryButtonDraw(r,libui::compareButton,"Đối chiếu DAT",st.canCompare);
 
 }
 void drawOriginalExplore(SDL_Renderer* r){
@@ -2160,7 +2371,35 @@ extern "C" int SDL_main(int, char**) {
     auto release=[&](int x,int y){
         if(pointerDown && inventoryOpen){
             auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
-            if(pagedAudit()){
+            if(inventoryPage==InventoryPage::Database){
+                const auto* db=activeDatabase();
+                if(hit(inventoryBack)||!db){
+                    if(datView.detail!=audit::noIndex){datView.detail=audit::noIndex;datView.detailPage=0;}
+                    else inventoryPage=InventoryPage::Catalog;
+                }else if(datView.detail!=audit::noIndex){
+                    if(hit(audit::prev)&&datView.detailPage>0)--datView.detailPage;
+                    else if(hit(audit::next)&&datView.detailPage+1<dui::pages(databaseDetailRows(*db),detailPageSize()))++datView.detailPage;
+                }else if(int tab=audit::matchingFilter(dui::tabs.size(),downX,downY,x,y);tab>=0)datView.select(static_cast<dui::Tab>(tab));
+                else if(datView.tab==dui::Tab::Units&&hit(dui::groupPrev)&&datView.civ>0)datView.group(datView.civ-1);
+                else if(datView.tab==dui::Tab::Units&&hit(dui::groupNext)&&datView.civ+1<db->civs.size())datView.group(datView.civ+1);
+                else if(hit(audit::prev)&&datView.page>0)--datView.page;
+                else if(hit(audit::next)&&datView.page+1<dui::pages(databaseRows(*db),dui::pageSize(datView.tab)))++datView.page;
+                else if(datView.tab==dui::Tab::Units||datView.tab==dui::Tab::Techs||datView.tab==dui::Tab::Effects){
+                    unsigned count=dui::pageSize(datView.tab);
+                    for(unsigned i=0;i<count;++i){
+                        auto index=datView.page*count+i;
+                        if(index<databaseRows(*db)&&hit(datView.tab==dui::Tab::Units?dui::unitRow(i):audit::row(i))){
+                            datView.detail=index;datView.detailPage=0;break;
+                        }
+                    }
+                }
+            }else if(inventoryPage==InventoryPage::MapCoverage){
+                if(hit(inventoryBack))inventoryOpen=false;
+                else if(hit(dui::groupPrev))setCoverage(adjacentDatabase(compareIndex,-1));
+                else if(hit(dui::groupNext))setCoverage(adjacentDatabase(compareIndex,1));
+                else if(hit(audit::prev)&&coveragePage>0)--coveragePage;
+                else if(hit(audit::next)&&coveragePage+1<dui::pages(mapCoverage.types.size(),5))++coveragePage;
+            }else if(pagedAudit()){
                 if(hit(inventoryBack)){
                     if(inventoryPage==InventoryPage::Maps)inventoryOpen=false;
                     else inventoryPage=inventoryPage==InventoryPage::References?InventoryPage::Catalog:InventoryPage::Files;
@@ -2179,7 +2418,8 @@ extern "C" int SDL_main(int, char**) {
             }else if(inventoryPage!=InventoryPage::Files){
                 if(hit(inventoryBack)){stopPreviewAudio();inventoryPage=InventoryPage::Files;}
                 else if(inventoryPage==InventoryPage::Catalog){
-                    if(hit(referenceButton)&&dbIndex<dataInventory.databases.size()&&!dataInventory.databases[dbIndex].references.empty())openAudit(InventoryPage::References);
+                    if(hit(databaseButton)&&activeDatabase()){datView={};inventoryPage=InventoryPage::Database;}
+                    else if(hit(referenceButton)&&dbIndex<dataInventory.databases.size()&&!dataInventory.databases[dbIndex].references.empty())openAudit(InventoryPage::References);
                     else if(hit(wavPrev)&&dbIndex>0)--dbIndex;
                     else if(hit(wavNext)&&dbIndex+1<dataInventory.databases.size())++dbIndex;
                 }else if(inventoryPage==InventoryPage::Midi){
@@ -2216,6 +2456,7 @@ extern "C" int SDL_main(int, char**) {
             switch(libui::hit(libraryState(),downX,downY,x,y)){
                 case libui::Action::Import:stopPreviewAudio();openImporter();break;
                 case libui::Action::Files:inventoryOpen=true;inventoryPage=InventoryPage::Files;break;
+                case libui::Action::CompareMap:setCoverage(adjacentDatabase(audit::noIndex,1));inventoryOpen=true;inventoryPage=InventoryPage::MapCoverage;break;
                 case libui::Action::BrowseMaps:inventoryOpen=true;openAudit(InventoryPage::Maps);break;
                 case libui::Action::Standalone:mapIndex=0;loadPreview();break;
                 case libui::Action::Campaign:mapIndex=dataInventory.standaloneMaps;loadPreview();break;
@@ -2388,6 +2629,8 @@ extern "C" int SDL_main(int, char**) {
             switch(inventoryPage){
                 case InventoryPage::FileAudit:case InventoryPage::References:case InventoryPage::Maps:drawAuditScreen(renderer);break;
                 case InventoryPage::Catalog:drawCatalogScreen(renderer);break;
+                case InventoryPage::Database:drawDatabaseScreen(renderer);break;
+                case InventoryPage::MapCoverage:drawCoverageScreen(renderer);break;
                 case InventoryPage::Midi:drawMidiScreen(renderer);break;
                 case InventoryPage::Scripts:drawScriptScreen(renderer);break;
                 default:drawInventoryScreen(renderer);break;

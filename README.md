@@ -224,11 +224,24 @@ Open **FILE CHECKS** in the data library for the results of the background scan 
   IDs found in valid SLP headers or PCM WAV entries in local DRS archives.
   It looks in the same directory and, for a data2 database, its sibling data
   directory. Matches are availability checks, not proof of renderer or audio
-  behavior, a full unit/technology decoder, or engine loading precedence.
+  behavior or engine loading precedence.
   **Mã tham chiếu** lists actual parsed SLP/WAV IDs and counts matching checked
   headers; filter by kind, not-found IDs, matching invalid headers or IDs found more than once. Multiple
   matches are reported, not silently resolved; incomplete scans can miss
   otherwise available files.
+  **Chi tiết DAT** opens a read-only inspector when the compatible VER 3.7
+  database can be traversed to the exact end of the inflated file. It lists
+  terrain slots and SLP header matches, civilization groups, unit record
+  slots and IDs, selected stats/costs/graphics, attack and armor classes,
+  technologies, and raw effect commands. Unit entries can repeat across
+  civilization groups. Unsupported/truncated sections report the last
+  section and byte offset; no partially decoded record list is published.
+  Uninterpreted fields, task execution, effect semantics, research rules
+  and original map generation remain unimplemented.
+  **Đối chiếu DAT** in the map library compares terrain slots and object
+  types against a chosen DAT, distinguishing unit array slots from record
+  IDs, across all civilization groups. It does not infer the player's group,
+  the asset selected by the original engine, or whether a map is playable.
 - DRS: validated directory and resource byte ranges, with SLP header and PCM
   WAV checks. The scanner additionally checks SLP frame dimensions, row table
   bounds, edge widths and nonempty-row command offsets under a 10-million-row
@@ -270,9 +283,14 @@ inflated DAT/scenario. The reference index is capped at 64 databases and
 bounded to 500,000 events, 4,096 tracks and 16,384 tempo records per file.
 See the [standard MIDI file description](https://midi.org/standard-midi-files)
 and [Android supported formats](https://developer.android.com/media/platform/supported-formats).
-The DAT prefix layout is checked against the pinned
+The DAT prefix and metadata section layouts are checked against the pinned
 [genieutils serializers](https://github.com/Tapsa/genieutils/tree/6c4a05ab307dd8137b08618bb8cf00596455f9ef/src/dat).
-No game data is written to CI, logs or the APK by the inventory scanner.
+The detailed parser limits each file to 32 MiB of inflated data, 32,768
+unit records, 200,000 combat entries and 200,000 effect commands; aggregate
+retention limits are 64 MiB of decoded input, 100,000 unit records, 32,768
+technologies and 600,000 entries each for combat and effect commands.
+An exceeded retention budget marks the scan incomplete. No game data is
+written to CI, logs or the APK by the inventory scanner.
 MIDI playback uses a temporary copy in app-private cache solely to provide
 an open file descriptor to the Android decoder and unlinks it immediately
 after initialization (or cleans it up on failure/stop).

@@ -1,4 +1,5 @@
 #include "audit_ui.h"
+#include "dat_ui.h"
 #include "vietnamese_text.h"
 #include <cassert>
 #include <iostream>
@@ -45,7 +46,7 @@ int main(){
             assert(aoe::vi::width(names[i],2)<=r.w-10);
         }
     };
-    filterLabels(fileNames);filterLabels(mapNames);filterLabels(refNames);
+    filterLabels(fileNames);filterLabels(mapNames);filterLabels(refNames);filterLabels(aoe::dat_ui::tabs);
     assert(prev.y>row(6).y+row(6).h&&next.x>=prev.x+prev.w);
     assert(matchingFilter(0,0,0,0,0)==-1);
     for(auto state:{FileState::Checked,FileState::Partial,FileState::Unsupported,FileState::Auxiliary,FileState::TooLarge,FileState::ReadError})

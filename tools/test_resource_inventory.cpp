@@ -154,6 +154,8 @@ int main(int argc,char** argv){
     assert(i.slpTablesValid==0&&i.slpTablesInvalid==1&&i.slpTablesLimited==0);
     assert(i.wav.seen==2&&i.wav.valid==1&&i.previewWavs.size()==2&&i.standaloneWavs==1&&i.archiveWavs==1);
     assert(i.datCatalog.seen==3&&i.datCatalog.valid==3&&i.auxiliaryDat==1&&i.databases.size()==3);
+    assert(i.datDeep.seen==3&&i.datDeep.valid==0);
+    for(const auto& d:i.databases)assert(!d.database&&d.databaseReport.section==aoe::classic_db::Section::Terrain);
     for(size_t j=0;j<3;++j){
         const auto& row=i.databases[j];assert(row.graphicRefs==1&&row.waveRefs==1);
         assert(row.graphicLinked==(j<2?1:0)&&row.waveLinked==(j<2?1:0));
@@ -169,7 +171,7 @@ int main(int argc,char** argv){
         auto it=std::find_if(inv.files.begin(),inv.files.end(),[&](const auto& e){return e.path==name;});
         assert(it!=inv.files.end());return *it;
     };
-    assert(i.files.size()==14&&i.filesNeedingAttention==6);
+    assert(i.files.size()==14&&i.filesNeedingAttention==9);
     assert(file(i,"fixture.SCN").state==FileState::Checked&&file(i,"fixture.SCN").detail==Detail::Objects);
     assert(file(i,"fixture.CPX").checked==2&&file(i,"fixture.CPX").total==2);
     assert(file(i,"fixture.DRS").state==FileState::Partial&&file(i,"fixture.DRS").checked==0);

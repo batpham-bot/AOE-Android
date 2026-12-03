@@ -91,6 +91,15 @@ XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
   Số lần khớp chỉ dựa trên tiêu đề hợp lệ trong lớp dữ liệu được quét;
   không xác định tệp nào được engine gốc ưu tiên. Chưa thấy không
   chứng minh dữ liệu chắc chắn bị thiếu.
+- Danh mục > Chi tiết DAT: xem tổng quan, địa hình, nhóm dữ liệu,
+  đơn vị, công nghệ, hiệu ứng. Chọn nhóm trước/sau ở trang Đơn vị;
+  chạm dòng đơn vị, công nghệ hoặc hiệu ứng để xem giá trị thô.
+  Nếu DAT chưa đọc tới cuối tệp hoặc vượt giới hạn thì không mở
+  chi tiết; màn hình Danh mục báo khối và vị trí đã dừng.
+- Đối chiếu DAT ở cuối thư viện: so bản đồ đang xem với từng DAT;
+  hiện số ô địa hình, số đối tượng khớp ô đơn vị hoặc ID bản ghi.
+  Chọn DAT trước/sau để đổi cơ sở dữ liệu. Chỉ so với mọi nhóm
+  trong DAT, chưa xác định nhóm của người chơi hoặc luật trận đấu.
 - DRS còn kiểm tra kích thước khung SLP, bảng dòng, mép và vị trí
   lệnh trong phạm vi giới hạn; kết quả không thay thế giải mã điểm ảnh.
   Dữ liệu và tên tệp chỉ được đọc trên thiết bị, không tải lên GitHub.

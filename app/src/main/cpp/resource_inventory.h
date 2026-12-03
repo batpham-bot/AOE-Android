@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <vector>
 #include "midi_inspector.h"
+#include "classic_database.h"
+#include <optional>
 
 namespace aoe::inventory {
 
@@ -72,7 +74,7 @@ bool readScenario(const ScenarioEntry& entry, Bytes& bytes);
 // Local diagnostics only; no proprietary file contents are retained here.
 enum class FileKind { Dat, Drs, Scenario, Campaign, Wave, Midi, Ai, Per, OtherAudio };
 enum class FileState { Checked, Partial, Unsupported, Auxiliary, TooLarge, ReadError };
-enum class Detail { None, Catalog, Media, Maps, Objects, Preview, Events, Lines };
+enum class Detail { None, Catalog, Database, Media, Maps, Objects, Preview, Events, Lines };
 struct FileCheck {
     std::filesystem::path path; // relative to the scanned root
     FileKind kind=FileKind::Dat;
@@ -93,9 +95,13 @@ struct DatSummary {
     std::size_t sounds=0,graphicRefs=0,graphicLinked=0,waveRefs=0,waveLinked=0;
     std::size_t graphicMultiple=0,waveMultiple=0;
     std::vector<MediaReference> references;
+    classic_db::Report databaseReport;
+    std::optional<classic_db::Database> database;
+    std::vector<std::size_t> terrainCopies;
+    std::size_t terrainSlpRefs=0,terrainSlpLinked=0;
 };
 struct Inventory {
-    Count dat,datCatalog,drs,campaign,scenario,wav,midi,midiEvents,ai,per;
+    Count dat,datCatalog,datDeep,drs,campaign,scenario,wav,midi,midiEvents,ai,per;
     std::vector<MidiEntry> previewMidi;
     std::vector<ScriptEntry> scripts;
     bool scriptLimited=false,midiLimited=false;
