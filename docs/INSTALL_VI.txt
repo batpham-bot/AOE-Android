@@ -45,7 +45,7 @@ CÀI ĐẶT APK ARM64
    nếu không có đường đến kho nào, hàng vẫn được giữ.
    Đội quân > Lập đội 1/2/3 lưu
    nhóm đang chọn; Chọn đội 1/2/3 chọn lại và đưa camera tới nhóm.
-   Nút Chọn đội hiển thị số quân còn sống. Lưu trận v5 giữ các đội,
+   Nút Chọn đội hiển thị số quân còn sống. Lưu trận v5 trở lên giữ các đội,
    nhóm được chọn hoặc công trình được chọn; trận mới xóa các đội.
    Đội quân > ĐH chọn Tập trung / Hàng ngang / Hàng dọc.
    Chọn nhiều đơn vị rồi ra lệnh di chuyển, vừa đi vừa đánh hoặc tuần tra.
@@ -53,7 +53,15 @@ CÀI ĐẶT APK ARM64
    trạng thái báo số đơn vị đã nhận lệnh. Không di chuyển đồng tốc.
    Lệnh, đường đi và kiểu đội hình được lưu cùng trận. Bản lưu v1-v4
    vẫn đọc được; mặc định Tập trung và chưa chọn đơn vị, chưa lập đội.
-   APK cũ không đọc được ô lưu đã cập nhật lên v5.
+   Đội quân > Quân đội: xem số quân, máu, quân rảnh và bị thương
+   theo loại; chọn riêng từng loại, toàn quân chiến đấu hoặc quân còn
+   tối đa nửa máu. Về căn cứ ra lệnh tập trung gần căn cứ, không hồi máu.
+   Tự vệ tự đánh quân địch trong tầm; Công kích đánh cả công trình
+   khi không có quân địch trong tầm; Thụ động không tự đánh khi rảnh.
+   Lệnh đánh, vừa đi vừa đánh và tuần tra vẫn ưu tiên hơn chế độ này.
+   Xạ thủ và xe công thành có thể tìm ô bắn khác nếu lối áp sát bị chặn.
+   Lưu trận v6 giữ chế độ từng đơn vị. Bản lưu v1-v5 mặc định Tự vệ.
+   APK cũ không đọc được ô lưu đã cập nhật lên v6.
 8. Chọn quân chiến đấu, Mệnh lệnh > Tuần tra, chạm điểm đến để tuần tra
    qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
    v4 trở lên giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
@@ -61,7 +69,12 @@ CÀI ĐẶT APK ARM64
 9. Xây dựng: chọn Công nhân, chọn loại công trình, chạm ô đất. Ô xanh
    đã qua kiểm tra ban đầu, ô đỏ bị chặn/thiếu tài nguyên hoặc chưa
    khám phá. Xác nhận đất kiểm tra đường đi và mới trừ tài nguyên
-   nếu xây thành công. Hủy hủy. Chạm hoặc kéo bản đồ nhỏ để đổi
+   nếu xây thành công. Hủy hủy. Chọn công trình đang xây hoặc cần sửa,
+   bấm Gọi dân rảnh để gọi công nhân có đường tới nơi, theo số ô tiếp cận
+   còn trống. Sửa chữa tiêu hao gỗ. Hủy xây chỉ áp dụng công trình chưa
+   hoàn thành; chạm lần nữa để xác nhận, nhận lại phần chi phí chưa xây
+   (làm tròn xuống). Công nhân được giải phóng vẫn giữ hàng đang mang.
+   Chạm hoặc kéo bản đồ nhỏ để đổi
    vị trí camera; chụm hai ngón để thu phóng tại vị trí đang chạm.
 10. Trận đấu > Hướng dẫn mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
    Đóng đóng hướng dẫn và trở về trạng thái trận trước đó.

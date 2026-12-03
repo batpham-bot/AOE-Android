@@ -40,6 +40,10 @@ inline constexpr const char* missionGoal(Mission m){
     switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";default:return "Phá căn cứ đối phương";}
 }
 enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol };
+enum class Stance { Defensive, Assault, Passive };
+inline constexpr const char* stanceName(Stance s){
+    return s==Stance::Assault?"Công kích":s==Stance::Passive?"Thụ động":"Tự vệ";
+}
 inline constexpr const char* orderName(Order o){
     switch(o){
         case Order::Move:return "Di chuyển";
@@ -116,6 +120,7 @@ struct Unit {
     Id id=0;int owner=0;UnitKind kind=UnitKind::Crew;int hp=0;
     float x=0,y=0;
     Order order=Order::Idle;
+    Stance stance=Stance::Defensive;
     Id target=0,visualTarget=0; // transient hit feedback
     int node=-1,resumeNode=-1,cargo=0,cargoKind=-1;
     int cooldown=0,work=0,retry=0,flash=0;
@@ -346,6 +351,12 @@ struct Match {
     }
     Result patrolGroup(const std::vector<Id>& ids,Cell to){return moveGroup(ids,to,true,true);}
     Result stop(Id id){auto* u=unit(id);if(!u)return Result::NoSelection;idle(*u);return Result::Ok;}
+    Result setStance(int owner,Id id,Stance stance){
+        auto* u=unit(id);
+        if(!u||u->owner!=owner||u->kind==UnitKind::Crew)return Result::NoSelection;
+        if(static_cast<unsigned>(stance)>static_cast<unsigned>(Stance::Passive))return Result::Invalid;
+        u->stance=stance;return Result::Ok;
+    }
     Result deliverTo(Id id,Id target,int resume=-1){
         auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew||u->cargo<=0)return Result::Invalid;
         const auto* b=building(target);
@@ -413,6 +424,29 @@ struct Match {
         if(!b||b->owner!=u->owner||(b->complete()&&b->hp>=spec(b->kind).hp))return Result::Invalid;
         auto p=routeFor(*u,b->cell,true);if(p.empty())return Result::Blocked;
         idle(*u);u->order=b->complete()?Order::Repair:Order::Build;u->target=target;setPath(*u,std::move(p));return Result::Ok;
+    }
+    Result cancelConstructionCheck(int owner,Id id)const{
+        const auto* b=building(id);
+        return b&&b->owner==owner&&b->kind!=BuildingKind::Core&&!b->complete()?Result::Ok:Result::Invalid;
+    }
+    Stock constructionRefund(int owner,Id id)const{
+        Stock refund{};
+        if(cancelConstructionCheck(owner,id)!=Result::Ok)return refund;
+        const auto* b=building(id);const auto& info=spec(b->kind);
+        const int unbuilt=std::clamp(info.work-b->work,0,info.work);
+        for(unsigned i=0;i<4;++i)refund[i]=info.cost[i]*unbuilt/std::max(1,info.work);
+        return refund;
+    }
+    Result cancelConstruction(int owner,Id id){
+        const auto check=cancelConstructionCheck(owner,id);
+        if(check!=Result::Ok)return check;
+        const auto refund=constructionRefund(owner,id);
+        for(unsigned i=0;i<4;++i)teams[owner].stock[i]+=refund[i];
+        for(auto& u:units)if(u.hp>0&&u.owner==owner&&u.target==id&&
+            (u.order==Order::Build||u.order==Order::Repair))idle(u);
+        // Remove immediately so saves made while paused contain no dead site.
+        buildings.erase(std::remove_if(buildings.begin(),buildings.end(),[&](const Building& b){return b.id==id;}),buildings.end());
+        return Result::Ok;
     }
     Result constructionPrerequisites(int owner,BuildingKind kind)const{
         if(kind==BuildingKind::Core)return Result::Blocked;
@@ -591,6 +625,10 @@ struct Match {
         }else if(u.order==Order::Attack||u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
             float x=0,y=0;if(!targetPosition(u.target,x,y))return;
             goal={int(std::lround(x)),int(std::lround(y))};adjacent=true;
+            if(u.order==Order::Attack&&!u.route.empty()&&spec(u.kind).range>=1.5f){
+                const auto firing=u.route.back();
+                if(distance(x,y,float(firing.x),float(firing.y))<=spec(u.kind).range){goal=firing;adjacent=false;}
+            }
         }
         auto route=path(u,goal,adjacent,true);
         if(!route.empty())setPath(u,std::move(route));
@@ -614,15 +652,49 @@ struct Match {
             if(d<=stepLength)++u.next;else break;
         }
     }
+    Id inRangeTarget(const Unit& u,bool includeBuildings)const{
+        float best=spec(u.kind).range;Id target=0;
+        for(const auto& e:units)if(e.owner!=u.owner&&e.hp>0){
+            const float d=distance(u.x,u.y,e.x,e.y);
+            if(d<=best){best=d;target=e.id;}
+        }
+        if(!target&&includeBuildings)for(const auto& b:buildings)if(b.owner!=u.owner&&b.hp>0){
+            const float d=distance(u.x,u.y,float(b.cell.x),float(b.cell.y));
+            if(d<=best){best=d;target=b.id;}
+        }
+        return target;
+    }
+    void fire(Unit& u,Id target){
+        if(!target||u.cooldown)return;
+        const auto& info=spec(u.kind);
+        hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;
+        u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;
+    }
+    // Ranged units need a reachable firing position, not necessarily an
+    // adjacent tile. First keep the ordinary approach, then try positions
+    // in weapon range when all immediate approaches are obstructed.
+    std::vector<Cell> attackRoute(const Unit& u,float x,float y)const{
+        const Cell target{int(std::lround(x)),int(std::lround(y))};
+        auto direct=routeFor(u,target,true);
+        if(!direct.empty()||spec(u.kind).range<1.5f)return direct;
+        const float range=spec(u.kind).range;
+        std::vector<Cell> best;
+        for(int py=std::max(0,int(std::floor(y-range)));py<=std::min(height-1,int(std::ceil(y+range)));++py)
+            for(int px=std::max(0,int(std::floor(x-range)));px<=std::min(width-1,int(std::ceil(x+range)));++px){
+                Cell p{px,py};
+                if(same(p,target)||blocked(p)||distance(x,y,float(px),float(py))>range)continue;
+                auto route=routeFor(u,p);
+                if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
+            }
+        return best;
+    }
     void attackTick(Unit& u,Id target){
         float x=0,y=0;if(!targetPosition(target,x,y)){idle(u);return;}
         const auto& info=spec(u.kind);
         if(distance(u.x,u.y,x,y)<=info.range){
-            clearPath(u);
-            if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
+            clearPath(u);fire(u,target);
         }else if(!u.retry){
-            const Cell to{int(std::lround(x)),int(std::lround(y))};
-            auto p=routeFor(u,to,true);setPath(u,std::move(p));u.retry=10;
+            auto p=attackRoute(u,x,y);setPath(u,std::move(p));u.retry=10;
         }
     }
     void completeBuilding(Building& b){
@@ -636,28 +708,13 @@ struct Match {
         if(u.flash>0)--u.flash;
         if(u.order==Order::Attack){attackTick(u,u.target);walk(u);return;}
         if(u.order==Order::Idle&&u.kind!=UnitKind::Crew){
-            // Idle guards defend nearby friendly territory without pursuing.
-            float best=spec(u.kind).range;Id target=0;
-            for(auto& e:units)if(e.owner!=u.owner&&e.hp>0){
-                float d=distance(u.x,u.y,e.x,e.y);if(d<=best){best=d;target=e.id;}
-            }
-            if(target&&!u.cooldown){hit(target,spec(u.kind).damage+teams[u.owner].power*2);u.cooldown=spec(u.kind).interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
+            // Stances govern automatic idle fire only. Manual attack,
+            // attack-move and patrol are explicit commands and take precedence.
+            if(u.stance!=Stance::Passive)fire(u,inRangeTarget(u,u.stance==Stance::Assault));
             return;
         }
         if(u.order==Order::AttackMove||u.order==Order::Patrol){
-            // Pause to engage targets within weapon range, then resume the route.
-            const auto& info=spec(u.kind);
-            float best=info.range;Id target=0;
-            for(const auto& e:units)if(e.owner!=u.owner&&e.hp>0){
-                float d=distance(u.x,u.y,e.x,e.y);if(d<=best){best=d;target=e.id;}
-            }
-            if(!target)for(const auto& b:buildings)if(b.owner!=u.owner&&b.hp>0){
-                float d=distance(u.x,u.y,float(b.cell.x),float(b.cell.y));if(d<=best){best=d;target=b.id;}
-            }
-            if(target){
-                if(!u.cooldown){hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;}
-                return;
-            }
+            if(const auto target=inRangeTarget(u,true)){fire(u,target);return;}
         }
         walk(u);
         if(u.order==Order::Patrol){

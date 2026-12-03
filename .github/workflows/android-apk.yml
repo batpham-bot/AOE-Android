@@ -61,6 +61,10 @@ jobs:
           "$RUNNER_TEMP/test-rts-patrol"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_formation.cpp -o "$RUNNER_TEMP/test-rts-formation"
           "$RUNNER_TEMP/test-rts-formation"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_tactics.cpp -o "$RUNNER_TEMP/test-rts-tactics"
+          "$RUNNER_TEMP/test-rts-tactics"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_construction.cpp -o "$RUNNER_TEMP/test-rts-construction"
+          "$RUNNER_TEMP/test-rts-construction"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o "$RUNNER_TEMP/test-rts-visual"
           "$RUNNER_TEMP/test-rts-visual"
 

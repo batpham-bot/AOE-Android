@@ -7,6 +7,16 @@ inline void repairChecksum(Bytes& bytes){
     const auto h=checksum(bytes,bytes.size()-4);
     for(unsigned i=0;i<4;++i)bytes[bytes.size()-4+i]=std::uint8_t(h>>(8*i));
 }
+// Strip the per-unit v6 stance tail to generate a v5 fixture with
+// the same simulation and UI selection state.
+inline Bytes v5Fixture(const Snapshot& snapshot){
+    auto bytes=encode(snapshot);
+    const auto end=bytes.end()-4-snapshot.explored.size();
+    bytes.erase(end-4*snapshot.match.units.size(),end);
+    bytes[4]=5;
+    repairChecksum(bytes);
+    return bytes;
+}
 // Versions 1-4 share the pre-v5 body (subject to their original header and
 // patrol differences). Strip the new empty control-state extension to create
 // a synthetic v4 fixture; check every removed byte rather than guess offsets.
@@ -15,7 +25,7 @@ inline Bytes v4Fixture(Snapshot snapshot){
     snapshot.formation=Formation::Compact;
     snapshot.selection.clear();
     snapshot.selectedBuilding=0;
-    auto bytes=encode(snapshot);
+    auto bytes=v5Fixture(snapshot);
     constexpr auto extension=4*(1+ControlGroups::count+1+1);
     const auto end=bytes.end()-4-snapshot.explored.size();
     const auto start=end-extension;

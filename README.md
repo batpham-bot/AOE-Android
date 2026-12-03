@@ -106,7 +106,7 @@ SQUADS has
 three persistent control groups: SET stores the current selection; SELECT
 recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same
 functions; Space toggles pause. Recall buttons show the number of surviving
-units in each group. Groups reset on a new match, but restore from v5 saves.
+units in each group. Groups reset on a new match, but restore from v5 and later saves.
 The **Đội quân > ĐH** button cycles compact (previous behavior), line
 (up to five abreast) and column (up to five deep). Multi-unit movement,
 attack-move and patrol orient destination slots along the direction of
@@ -114,8 +114,25 @@ travel. Blocked/out-of-bounds slots seek nearby reachable cells without
 taking an assigned ideal slot; the HUD reports the accepted/eligible count.
 Crew are excluded from combat orders. Actual movement remains independent
 and collision-aware, not a synchronized march. Active routes and patrol
-endpoints and the current formation preference are saved with the v5 format.
+endpoints and the current formation preference are saved with the v5 and later formats.
 Earlier saves restore compact formation and no selection or groups.
+**Đội quân > Quân đội** pauses the match and lists the living units of
+each type, selected/idle/wounded counts and total health. Select by type,
+all combat units or wounded combat units (at most half health).
+Về căn cứ sends the selected combat units toward distinct reachable cells
+near their own core, without healing them. Some units may wait if blocked.
+Set idle behavior to Tự vệ (fire at enemy units in range), Công kích
+(also fire at buildings when no enemy unit is in range), or Thụ động
+(no automatic idle fire). Explicit attack, attack-move and patrol override
+the idle setting. Ranged attacks seek alternative reachable firing positions
+when all immediate approaches are blocked.
+Select an unfinished or damaged friendly building and choose
+**Xây dựng > Gọi dân rảnh** to assign nearby reachable idle crew, limited by
+the free approach slots and existing assigned crew. Repairs use normal wood
+costs. **Hủy xây** shows the refund for an unfinished site; tap the same
+action again to confirm. Only the unbuilt share of the initial cost is returned
+(rounded down). Completed buildings cannot be canceled, and released crew
+keep their cargo.
 Selected
 units show the explored portion of their route. Each mission has a distinct
 terrain palette, coherent grass/earth patches, surface texture, fog and
@@ -139,7 +156,9 @@ little-endian format with a checksum, bounded decoding and temporary-file
 replacement. Version 5 also records the three control groups, selected owned
 units or building, and formation; stale/dead unit IDs are omitted on write.
 Pending touch targeting modes are cleared on load to avoid stray commands.
-Older APKs cannot read v5 saves after those slots are updated.
+Version 6 additionally preserves the idle stance of each living unit.
+Versions 1–5 retain their previous migration rules and default to Tự vệ.
+Older APKs cannot read v6 saves after those slots are updated.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field

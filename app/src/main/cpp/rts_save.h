@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=5;
+inline constexpr std::uint32_t magic=0x5354524f,version=6;
 using Bytes=std::vector<std::uint8_t>;
 struct Snapshot {
     Match match;
@@ -111,6 +111,8 @@ inline Bytes encode(const Snapshot& s){
     for(auto id:chosen)w.number(id);
     const auto* b=m.building(s.selectedBuilding);
     w.number(chosen.empty()&&b&&b->owner==0?b->id:0);
+    // v6 adds one bounded stance word per unit in serialized unit order.
+    for(const auto& u:m.units)w.enumeration(u.stance);
     for(auto v:s.explored)w.bytes.push_back(v);
     w.number(checksum(w.bytes,w.bytes.size()));return w.bytes;
 }
@@ -212,6 +214,10 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
             const auto* b=m.building(s.selectedBuilding);
             if(!b||b->owner!=0||!s.selection.empty())return false;
         }
+    }
+    if(fileVersion>=6)for(auto& u:m.units){
+        u.stance=r.enumeration<Stance>(static_cast<unsigned>(Stance::Passive));
+        if(u.kind==UnitKind::Crew&&u.stance!=Stance::Defensive)return false;
     }
     if(!r.ok||r.pos>r.end||r.end-r.pos!=s.explored.size())return false;
     for(auto& v:s.explored){v=bytes[r.pos++];if(v>1)return false;}

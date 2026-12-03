@@ -43,6 +43,11 @@ int main(){
         const auto c=commands(static_cast<Page>(i));
         for(unsigned j=0;j<c.count;++j)assert(vi::width(c.data[j].label,1)<=actionRect(j,c.count).w-10);
     }
+    assert(vi::width("Xác nhận hủy",1)<=actionRect(5,commands(Page::Build).count).w-10);
+    assert(vi::width("Quân bị thương",2)<=armyWounded.w-10);
+    assert(vi::width("Chọn loại",2)<=armySelect(0).w-10);
+    for(auto stance:{rts::Stance::Defensive,rts::Stance::Assault,rts::Stance::Passive})
+        assert(vi::width(rts::stanceName(stance),2)<=armyDefensive.w-10);
     for(auto formation:{rts::Formation::Compact,rts::Formation::Line,rts::Formation::Column})
         assert(vi::width(rts::formationButtonLabel(formation),1)<=actionRect(6,commands(Page::Squads).count).w-10);
     for(unsigned slot=0;slot<3;++slot)assert(vi::width(rts::groupRecallLabel(slot,60),1)<=actionRect(slot*2+1,commands(Page::Squads).count).w-10);

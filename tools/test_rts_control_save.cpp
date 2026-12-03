@@ -32,6 +32,7 @@ int main(int argc,char** argv){
     s.squads.groups[0].insert(s.squads.groups[0].end(),{guard,enemy,999999});
     s.selection.insert(s.selection.end(),{guard,second,enemy});
     const auto bytes=encode(s);
+    const auto savedUnitCount=m.units.size();
     assert(decode(bytes,loaded)&&encode(loaded)==bytes);
     assert(loaded.formation==Formation::Column);
     assert((loaded.selection==std::vector<Id>{first,guard}));
@@ -45,7 +46,7 @@ int main(int argc,char** argv){
 
     // Correct-checksum corrupt control section must not replace valid state.
     // v5 extension: mode, 3 lists (count + IDs), selection list, building ID.
-    const auto start=bytes.size()-4-s.explored.size()-4*(1+3+1+1+2+1+1+2);
+    const auto start=bytes.size()-4-s.explored.size()-4*(savedUnitCount+1+3+1+1+2+1+1+2);
     const auto unchanged=encode(loaded);
     auto reject=[&](std::size_t pos,std::uint32_t value){
         auto bad=bytes;word(bad,pos,value);test::repairChecksum(bad);
@@ -76,7 +77,7 @@ int main(int argc,char** argv){
     assert(read(automatic,loaded)&&loaded.selection==s.selection&&loaded.formation==Formation::Line);
     assert(loaded.selectedBuilding==0);
     auto buildingSave=manualBytes;
-    word(buildingSave,buildingSave.size()-4-s.explored.size()-4,m.core(1));
+    word(buildingSave,buildingSave.size()-4-s.explored.size()-4*s.match.units.size()-4,m.core(1));
     test::repairChecksum(buildingSave);
     assert(!decode(buildingSave,loaded)&&encode(loaded)==encode(s));
 
@@ -89,5 +90,5 @@ int main(int argc,char** argv){
     const auto expected=test::v4Fixture(loaded);
     assert(expected==legacy);
 
-    std::cout<<"Control-state save v5: groups, live selection, formation, patrol, casualty filtering, strict corruption checks, separate slots and v4 migration passed\n";
+    std::cout<<"Control-state save v6: groups, live selection, formation, patrol, casualty filtering, strict corruption checks, separate slots and v4 migration passed\n";
 }

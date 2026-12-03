@@ -113,5 +113,5 @@ int main(){
         assert(p.teams[0].researchRemaining==Match::researchDuration(research));
         for(unsigned i=0;i<4;++i)assert(p.teams[0].stock[i]==before[i]-price[i]);
     }
-    std::cout<<"Patrol: "<<turns<<" single turns, "<<groupTurns<<" group turns; combat, save v3/v5, retry, stop and research prices passed\n";
+    std::cout<<"Patrol: "<<turns<<" single turns, "<<groupTurns<<" group turns; combat, save v3/v6, retry, stop and research prices passed\n";
 }
