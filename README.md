@@ -39,6 +39,13 @@ Choose a building in ECONOMY or BUILD, select a site and confirm it;
 workers must reach it and finish it. Select a worker and tap a friendly
 unfinished or damaged structure to build or repair it. TRAIN reserves
 population and pays resources, then queues the job at an appropriate building.
+Cost strips also show the real command prerequisites: remaining queue space,
+missing producer, population reservation, tier limit or insufficient stock.
+Tapping a restricted action explains why, without charging resources.
+TRAIN > PRODUCERS pauses time to list owned production buildings (including
+unfinished sites), all three queue slots and the active job timer. Tap a site
+to select it, center the camera and return to training; CREW is available
+in both TRAIN and ECONOMY. CLOSE returns without changing selection.
 Units wait for a free spawn cell. RESEARCH unlocks later-tier buildings and
 improves combat or collection. ORDERS selects groups, stops units, returns
 cargo, or enables ATTACK MOVE (engage enemies in range and resume the route).
@@ -77,8 +84,8 @@ as well as their ground footprint to select or interact. The MATCH tab contains
 PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND, MISSIONS and GUIDE.
 The five-page GUIDE pauses time without changing the match's pause setting.
 The context HUD shows selected-unit orders and health, building construction
-or active queue progress, and research progress. Research buttons use actual
-engine costs, and cost strips turn red if the stockpile is insufficient. Sounds are original short
+or active queue progress, and research progress. Research buttons show actual engine costs and in-progress/capped states;
+cost strips turn red if the stockpile is insufficient. Sounds are original short
 synthesized feedback effects, independent of all imported media.
 
 The separate, app-private manual and automatic save slots use a versioned

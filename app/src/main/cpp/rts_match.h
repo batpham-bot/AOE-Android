@@ -363,15 +363,19 @@ struct Match {
         auto p=routeFor(*u,b->cell,true);if(p.empty())return Result::Blocked;
         idle(*u);u->order=b->complete()?Order::Repair:Order::Build;u->target=target;setPath(*u,std::move(p));return Result::Ok;
     }
-    Result constructionCheck(Id id,BuildingKind kind,Cell to)const{
-        const auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
-        if(kind==BuildingKind::Core||blocked(to)||occupied(to))return Result::Blocked;
-        if(teams[u->owner].tier<spec(kind).tier)return Result::NeedsTier;
-        if(!canPay(u->owner,spec(kind).cost))return Result::NoFunds;
-        if(std::count_if(buildings.begin(),buildings.end(),[&](auto& b){return b.owner==u->owner&&b.hp>0;})>=80)return Result::Invalid;
+    Result constructionPrerequisites(int owner,BuildingKind kind)const{
+        if(kind==BuildingKind::Core)return Result::Blocked;
+        if(teams[owner].tier<spec(kind).tier)return Result::NeedsTier;
+        if(!canPay(owner,spec(kind).cost))return Result::NoFunds;
+        if(std::count_if(buildings.begin(),buildings.end(),[&](auto& b){return b.owner==owner&&b.hp>0;})>=80)return Result::Invalid;
         if(kind==BuildingKind::Garden&&nodes.size()+std::count_if(buildings.begin(),buildings.end(),
             [](const auto& b){return b.hp>0&&b.kind==BuildingKind::Garden&&!b.complete();})>=512)return Result::Invalid;
         return Result::Ok;
+    }
+    Result constructionCheck(Id id,BuildingKind kind,Cell to)const{
+        const auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
+        if(blocked(to)||occupied(to))return Result::Blocked;
+        return constructionPrerequisites(u->owner,kind);
     }
     Result construct(Id id,BuildingKind kind,Cell to){
         const auto check=constructionCheck(id,kind,to);
@@ -417,16 +421,23 @@ struct Match {
         if(b->queue.empty())b->trainRemaining=0;
         return Result::Ok;
     }
-    Result queueUnit(int owner,UnitKind kind,Id preferred=0){
-        if(teams[owner].tier<spec(kind).tier)return Result::NeedsTier;
-        if(population(owner)+queued(owner)>=capacity(owner))return Result::NoCapacity;
-        if(!canPay(owner,spec(kind).cost))return Result::NoFunds;
-        Building* best=nullptr;bool producer=false;
-        for(auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==spec(kind).producer&&(!preferred||b.id==preferred)){
+    struct TrainingOffer {Result result;Id producer=0;};
+    TrainingOffer trainingOffer(int owner,UnitKind kind,Id preferred=0)const{
+        if(teams[owner].tier<spec(kind).tier)return {Result::NeedsTier};
+        if(population(owner)+queued(owner)>=capacity(owner))return {Result::NoCapacity};
+        if(!canPay(owner,spec(kind).cost))return {Result::NoFunds};
+        const Building* best=nullptr;bool producer=false;
+        for(const auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==spec(kind).producer&&(!preferred||b.id==preferred)){
             producer=true;
             if(b.queue.size()<3&&(!best||b.queue.size()<best->queue.size()))best=&b;
         }
-        if(!best)return producer?Result::QueueFull:Result::NoProducer;
+        if(!best)return {producer?Result::QueueFull:Result::NoProducer};
+        return {Result::Ok,best->id};
+    }
+    Result queueUnit(int owner,UnitKind kind,Id preferred=0){
+        const auto offer=trainingOffer(owner,kind,preferred);
+        if(offer.result!=Result::Ok)return offer.result;
+        auto* best=building(offer.producer);
         pay(owner,spec(kind).cost);if(best->queue.empty())best->trainRemaining=spec(kind).train;
         best->queue.push_back(kind);return Result::Ok;
     }
@@ -438,8 +449,8 @@ struct Match {
         return {10+5*level,12+5*level,0,16+8*level};
     }
     static constexpr int researchDuration(Research kind){return kind==Research::None?0:kind==Research::Tier?240:180;}
-    Result startResearch(int owner,Research kind){
-        auto& t=teams[owner];if(kind==Research::None||t.research!=Research::None)return Result::Invalid;
+    Result researchCheck(int owner,Research kind)const{
+        const auto& t=teams[owner];if(kind==Research::None||t.research!=Research::None)return Result::Invalid;
         if(kind==Research::Tier){if(t.tier>=3)return Result::Invalid;}
         else{
             int level=kind==Research::Power?t.power:kind==Research::Armor?t.armor:t.logistics;
@@ -447,7 +458,12 @@ struct Match {
         }
         const auto cost=researchCost(owner,kind);
         if(!canPay(owner,cost))return Result::NoFunds;
-        pay(owner,cost);t.research=kind;t.researchRemaining=researchDuration(kind);return Result::Ok;
+        return Result::Ok;
+    }
+    Result startResearch(int owner,Research kind){
+        const auto check=researchCheck(owner,kind);if(check!=Result::Ok)return check;
+        pay(owner,researchCost(owner,kind));auto& t=teams[owner];
+        t.research=kind;t.researchRemaining=researchDuration(kind);return Result::Ok;
     }
     void hit(Id id,int amount){
         if(auto* u=unit(id))u->hp=std::max(0,u->hp-std::max(1,amount-teams[u->owner].armor));

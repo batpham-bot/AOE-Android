@@ -12,8 +12,11 @@ CÀI ĐẶT APK ARM64
    động PAUSE, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
    RESUME MATCH ngay trên bản đồ (hoặc MATCH > RESUME).
 5. Chọn công trình huấn luyện, TRAIN > RALLY rồi chạm điểm tập kết.
-   CANCEL LAST hủy lệnh huấn luyện cuối hàng đợi. MATCH > SOUND bật/tắt
-   các âm hiệu độc lập của trò chơi.
+   TRAIN > PRODUCERS xem công trình sản xuất và đủ 3 ô hàng đợi; chạm
+   công trình để chọn và đưa camera tới đó. Trận dừng trong lúc xem.
+   CANCEL LAST hủy và hoàn tài nguyên lệnh cuối. CREW có trong TRAIN
+   và ECONOMY. Nút lệnh hiển thị chi phí và lý do chưa thể thực hiện.
+   MATCH > SOUND bật/tắt các âm hiệu độc lập của trò chơi.
 6. MATCH > MISSIONS để chọn 3 nhiệm vụ độc lập: Outpost (phá căn cứ),
    Supply Crossing (2 kho + 140 tiếp tế), Hold Relay (bảo vệ căn cứ
    150 giây). Sau khi đổi nhiệm vụ chọn RESUME để bắt đầu. NEXT MISSION

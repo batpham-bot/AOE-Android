@@ -5,6 +5,7 @@
 #include "rts_groups.h"
 #include "rts_save.h"
 #include "rts_session_clock.h"
+#include "rts_command_ui.h"
 #include "rts_audio.h"
 #include "rts_visual.h"
 #include <optional>
@@ -35,6 +36,7 @@ namespace {
 namespace ui = aoe::prototype_ui;
 namespace fui = aoe::field_ui;
 namespace rts = aoe::rts;
+namespace offers = aoe::rts::command_ui;
 namespace libui = aoe::library_ui;
 ui::Page commandPage=ui::Page::Economy;
 std::mutex g_importMutex;
@@ -73,8 +75,8 @@ std::vector<rts::Id> selection;
 rts::ControlGroups squads;
 rts::Id selectedBuilding=0;bool rallyMode=false;
 // Explicit player/load pause only. System suspension lives in SessionClock.
-bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false;
-unsigned guidePage=0;
+bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false,producerOpen=false;
+unsigned guidePage=0,producerPage=0;
 rts::Mission pendingMission=rts::Mission::Outpost;
 rts::Difficulty pendingDifficulty=rts::Difficulty::Standard;
 bool fieldSounds=true,autoSaveEnabled=true;
@@ -149,6 +151,14 @@ std::optional<rts::Research> researchAction(ui::Action a){
         default:return {};
     }
 }
+std::optional<offers::Offer> commandOffer(ui::Action action){
+    if(auto kind=buildAction(action))return offers::construction(field,0,selection,*kind);
+    if(auto kind=trainAction(action))return offers::training(field,0,*kind,selectedBuilding);
+    if(auto kind=researchAction(action))return offers::research(field,0,*kind);
+    if(action==ui::Action::Rally)return offers::rally(field,0,selectedBuilding);
+    if(action==ui::Action::CancelQueue)return offers::cancel(field,0,selectedBuilding);
+    return {};
+}
 std::string costLabel(const rts::Stock& cost){
     const char* abbrev[]{"T","M","S","P"};
     std::string out;
@@ -171,6 +181,16 @@ void groupCommand(unsigned slot,bool assign){
         focusSelection();fieldStatus="SQUAD "+std::to_string(slot+1)+" SELECTED";
     }
 }
+void focusProducer(rts::Id id){
+    if(const auto* b=field.building(id);b&&b->owner==0&&rts::Match::producer(b->kind)){
+        selection.clear();selectedBuilding=id;placing.reset();placementSite.reset();
+        boxSelect=rallyMode=attackMoveMode=patrolMode=false;
+        applyCamera(fui::center(camera(),{float(b->cell.x),float(b->cell.y)}));
+        commandPage=ui::Page::Train;
+        fieldStatus=std::string(rts::spec(b->kind).name)+" SELECTED";
+        producerOpen=false;
+    }
+}
 void commandAction(ui::Action action){
     pruneSelection();
     if(action==ui::Action::Guide){guideOpen=true;guidePage=0;stopFieldAudio();return;}
@@ -190,6 +210,18 @@ void commandAction(ui::Action action){
         fieldStatus=fieldSounds?"SOUND ON":"SOUND OFF";saveField(true);return;
     }
     if(field.result)return;
+    if(action==ui::Action::Producers){
+        producerOpen=true;producerPage=0;stopFieldAudio();return;
+    }
+    // An active placement can always be canceled, even if resources changed
+    // since opening it. Failed offers do not change selection or target modes.
+    if(auto kind=buildAction(action);kind&&placing&&*placing==*kind){
+        placing.reset();placementSite.reset();fieldStatus="PLACEMENT CANCELED";return;
+    }
+    const auto offered=commandOffer(action);
+    if(offered&&offered->result!=rts::Result::Ok){
+        fieldStatus=offered->explanation;cue(rts::audio::Cue::Rejected);return;
+    }
     if(action>=ui::Action::Set1&&action<=ui::Action::Recall3){
         const auto index=static_cast<unsigned>(action)-static_cast<unsigned>(ui::Action::Set1);
         groupCommand(index/2,index%2==0);return;
@@ -213,14 +245,15 @@ void commandAction(ui::Action action){
     if(action==ui::Action::CancelQueue){tell(field.cancelLast(0,selectedBuilding));return;}
     if(auto kind=buildAction(action)){
         placementSite.reset();
-        bool crew=false;for(auto id:selection)if(auto* u=field.unit(id))crew|=u->kind==rts::UnitKind::Crew;
-        if(!crew){tell(rts::Result::NoSelection);return;}
-        if(placing&&*placing==*kind){placing.reset();fieldStatus="PLACEMENT CANCELED";}
-        else{placing=kind;boxSelect=false;fieldStatus=std::string("CHOOSE SITE FOR ")+rts::spec(*kind).name;}
+        placing=kind;boxSelect=false;fieldStatus=std::string("CHOOSE SITE FOR ")+rts::spec(*kind).name;
         return;
     }
     placing.reset();
-    if(auto kind=trainAction(action)){tell(field.queueUnit(0,*kind,selectedBuilding));return;}
+    if(auto kind=trainAction(action)){
+        const auto result=field.queueUnit(0,*kind,selectedBuilding);tell(result);
+        if(result==rts::Result::Ok&&offered)fieldStatus=offered->explanation;
+        return;
+    }
     if(auto kind=researchAction(action)){tell(field.startResearch(0,*kind));return;}
     switch(action){
         case ui::Action::Patrol:
@@ -1155,7 +1188,7 @@ void centerField(){
     zoom=1.4f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
-    field.reset(mission,difficulty);missionMenu=guideOpen=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
+    field.reset(mission,difficulty);missionMenu=guideOpen=producerOpen=false;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
     centerField();updateVision();
@@ -1181,7 +1214,7 @@ bool saveField(bool automatic){
 bool loadField(bool automatic){
     rts::save::Snapshot s;
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
-    field=std::move(s.match);missionMenu=guideOpen=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
+    field=std::move(s.match);missionMenu=guideOpen=producerOpen=false;squads.clear();cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
     selection.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
     fieldStatus="MATCH LOADED - PRESS RESUME";commandPage=ui::Page::Match;
@@ -1214,17 +1247,13 @@ std::string actionCost(ui::Action action){
     if(auto kind=trainAction(action))return costLabel(rts::spec(*kind).cost);
     if(auto kind=researchAction(action)){
         const auto& t=field.teams[0];
-        const bool capped=*kind==rts::Research::Tier?t.tier>=3:
-            (*kind==rts::Research::Power?t.power:*kind==rts::Research::Armor?t.armor:t.logistics)>=t.tier;
-        return capped?"MAX LEVEL":costLabel(field.researchCost(0,*kind));
+        if(t.research==*kind)return "PAID";
+        const int level=*kind==rts::Research::Tier?t.tier:*kind==rts::Research::Power?t.power:*kind==rts::Research::Armor?t.armor:t.logistics;
+        if(*kind==rts::Research::Tier&&level>=3)return "TIER 3/3";
+        if(*kind!=rts::Research::Tier&&level>=t.tier)return "LEVEL "+std::to_string(level)+"/3";
+        return costLabel(field.researchCost(0,*kind));
     }
     return {};
-}
-bool actionAffordable(ui::Action action){
-    if(auto kind=buildAction(action))return field.canPay(0,rts::spec(*kind).cost);
-    if(auto kind=trainAction(action))return field.canPay(0,rts::spec(*kind).cost);
-    if(auto kind=researchAction(action))return field.canPay(0,field.researchCost(0,*kind));
-    return true;
 }
 void contextBar(SDL_Renderer* r,int x,int y,int w,int done,int total,Color color){
     fill(r,x,y,w,4,{14,26,35,255});
@@ -1278,6 +1307,40 @@ void drawContextHud(SDL_Renderer* r){
         contextBar(r,490,90,440,duration-t.researchRemaining,duration,{228,181,91,255});
     }else hudText(r,490,77,"TECH / POWER "+std::to_string(t.power)+" ARMOR "+std::to_string(t.armor)+" LOG "+std::to_string(t.logistics),2);
 }
+void drawProducerPanel(SDL_Renderer* r){
+    const auto ids=offers::producers(field,0);
+    const unsigned pages=std::max(1u,unsigned((ids.size()+ui::producersPerPage-1)/ui::producersPerPage));
+    producerPage=std::min(producerPage,pages-1);
+    const auto panel=ui::producerPanel;
+    fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
+    fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
+    hudText(r,128,115,"PRODUCTION SITES",3);
+    hudText(r,650,117,std::to_string(producerPage+1)+"/"+std::to_string(pages),2);
+    hudText(r,128,136,"TAP A SITE TO SELECT / TIME PAUSED",2);
+    if(ids.empty())hudText(r,128,203,"NO PRODUCTION SITES",3);
+    for(unsigned row=0;row<ui::producersPerPage;++row){
+        const auto i=producerPage*ui::producersPerPage+row;
+        if(i>=ids.size())break;
+        const auto* b=field.building(ids[i]);if(!b)continue;
+        const auto q=ui::producerRow(row);
+        fill(r,q.x,q.y,q.w,q.h,b->id==selectedBuilding?Color{38,84,81,255}:Color{31,50,62,255});
+        hudText(r,q.x+8,q.y+6,std::string(rts::spec(b->kind).name)+"  "+std::to_string(b->cell.x)+"/"+std::to_string(b->cell.y),2);
+        const auto info=b->complete()?"HP "+std::to_string(b->hp)+"  Q "+std::to_string(b->queue.size())+"/3"+(b->hasRally?" RALLY":""):
+            "BUILD "+std::to_string(100*b->work/std::max(1,rts::spec(b->kind).work))+" PCT";
+        hudText(r,q.x+8,q.y+22,info,2);
+        for(unsigned j=0;j<3;++j){
+            const auto cell=ui::queueSlot(row,j);
+            const bool has=j<b->queue.size(),active=has&&j==0;
+            fill(r,cell.x,cell.y,cell.w,cell.h,active?Color{45,109,104,255}:has?Color{43,65,76,255}:Color{20,37,47,255});
+            hudText(r,cell.x+5,cell.y+6,offers::jobLabel(*b,j),2);
+            if(active){const auto& job=rts::spec(b->queue.front());contextBar(r,cell.x+5,cell.y+23,cell.w-10,job.train-b->trainRemaining,job.train,{111,190,165,255});}
+        }
+    }
+    if(producerPage>0)drawUiButton(r,ui::producerPrev,"PREVIOUS");
+    if(producerPage+1<pages)drawUiButton(r,ui::producerNext,"NEXT");
+    hudText(r,455,397,"SITES "+std::to_string(ids.size()),2);
+    drawUiButton(r,ui::producerClose,"CLOSE");
+}
 void drawPrototypeHud(SDL_Renderer* r){
     const auto& t=field.teams[0];
     fill(r,0,0,kWidth,43,{17,33,44,255});
@@ -1299,13 +1362,20 @@ void drawPrototypeHud(SDL_Renderer* r){
     auto commands=ui::commands(commandPage);
     for(unsigned i=0;i<commands.count;++i){
         auto rect=ui::actionRect(i,commands.count);
-        const auto& c=commands.data[i];auto price=actionCost(c.action);
-        if(price.empty())drawUiButton(r,rect,c.action==ui::Action::Pause&&fieldPaused?"RESUME":c.action==ui::Action::Sound?(fieldSounds?"SOUND ON":"SOUND OFF"):c.label,commandActive(c));
-        else{
-            drawUiButton(r,{rect.x,rect.y,rect.w,29},c.label,commandActive(c));
-            fill(r,rect.x,rect.y+29,rect.w,15,(price=="MAX LEVEL"||actionAffordable(c.action))?Color{31,50,62,255}:Color{110,57,48,255});
-            hudText(r,rect.x+8,rect.y+31,price,2);
-        }
+        const auto& c=commands.data[i];const auto price=actionCost(c.action);
+        const auto offer=commandOffer(c.action);
+        const auto label=c.action==ui::Action::Pause&&fieldPaused?"RESUME":c.action==ui::Action::Sound?(fieldSounds?"SOUND ON":"SOUND OFF"):c.label;
+        if(!offer){drawUiButton(r,rect,label,commandActive(c));continue;}
+        const bool ready=offer->result==rts::Result::Ok;
+        drawUiButton(r,{rect.x,rect.y,rect.w,20},label,commandActive(c));
+        fill(r,rect.x,rect.y+20,rect.w,24,ready?Color{31,67,62,255}:
+            offer->result==rts::Result::NoFunds?Color{110,57,48,255}:Color{53,55,65,255});
+        const auto smallText=[&](int y,const std::string& value){
+            int scale=value.size()*8+8<=std::size_t(rect.w)?2:1;
+            hudText(r,rect.x+4,y,value,scale);
+        };
+        if(!price.empty())smallText(rect.y+21,price);
+        smallText(rect.y+(price.empty()?27:33),offer->detail);
     }
     fill(r,22,46,916,27,{24,43,53,255});
     hudText(r,30,48,rts::missionName(field.mission),2);
@@ -1322,9 +1392,9 @@ void drawPrototypeHud(SDL_Renderer* r){
     else if(field.mission==rts::Mission::HoldRelay)
         objective="HOLD "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" SEC";
     hudText(r,620,48,objective,2);
-    if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen)
+    if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen)
         drawUiButton(r,ui::resumeButton,"RESUME MATCH",true);
-    if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen){
+    if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen){
         const auto p=ui::placementPanel;
         fill(r,p.x,p.y,p.w,p.h,{18,33,44,255});
         const auto kind=*placing;
@@ -1386,6 +1456,7 @@ void drawPrototypeHud(SDL_Renderer* r){
         if(guidePage+1<ui::guidePages.size())drawUiButton(r,ui::guideNext,"NEXT");
         drawUiButton(r,ui::guideClose,"CLOSE");
     }
+    if(producerOpen)drawProducerPanel(r);
 }
 void diamond(SDL_Renderer* r,int x,int y,int half,int tall,Color c){
     SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);
@@ -1637,7 +1708,7 @@ extern "C" int SDL_main(int, char**) {
     float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
     fui::Camera gestureCamera{};
     fui::Point pinchStart{};
-    auto interactiveField=[&]{return !mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result;};
+    auto interactiveField=[&]{return !mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!field.result;};
     auto jumpMinimap=[&](int x,int y){
         const auto tile=fui::minimapCell({float(x),float(y)});
         applyCamera(fui::center(camera(),{float(tile.x),float(tile.y)}));
@@ -1646,6 +1717,18 @@ extern "C" int SDL_main(int, char**) {
     int downX=0,downY=0,lastX=0,lastY=0;
     auto tap=[&](int x,int y){
         auto hit=[&](ui::Rect rect){return fui::sameTarget(rect,downX,downY,x,y);};
+        if(producerOpen){
+            const auto ids=offers::producers(field,0);
+            const unsigned pages=std::max(1u,unsigned((ids.size()+ui::producersPerPage-1)/ui::producersPerPage));
+            if(hit(ui::producerClose))producerOpen=false;
+            else if(hit(ui::producerPrev)&&producerPage>0)--producerPage;
+            else if(hit(ui::producerNext)&&producerPage+1<pages)++producerPage;
+            else if(int row=ui::producerHit(x,y);row>=0&&hit(ui::producerRow(unsigned(row)))){
+                const auto i=producerPage*ui::producersPerPage+unsigned(row);
+                if(i<ids.size())focusProducer(ids[i]);
+            }
+            return;
+        }
         if(guideOpen){
             if(hit(ui::guideClose))guideOpen=false;
             else if(hit(ui::guidePrev)||hit(ui::guideNext))guidePage=ui::guideNavigate(guidePage,x,y);
@@ -1784,7 +1867,7 @@ extern "C" int SDL_main(int, char**) {
             }
             pointerDown=dragging=false;return;
         }
-        if(pointerDown && !dragging && !fui::dragged(downX,downY,x,y) && !missionMenu && !guideOpen && !restartPrompt && fui::sameTarget(ui::mapButton,downX,downY,x,y)){saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
+        if(pointerDown && !dragging && !fui::dragged(downX,downY,x,y) && !missionMenu && !guideOpen && !producerOpen && !restartPrompt && fui::sameTarget(ui::mapButton,downX,downY,x,y)){saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
             if(dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing),fieldPaused)){
@@ -1850,13 +1933,17 @@ extern "C" int SDL_main(int, char**) {
             }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
                 release(event.button.x,event.button.y);
             }else if(event.type==SDL_KEYDOWN){
+                if(producerOpen){
+                    if(event.key.keysym.sym==SDLK_ESCAPE)producerOpen=false;
+                    continue;
+                }
                 if(guideOpen){
                     if(event.key.keysym.sym==SDLK_ESCAPE)guideOpen=false;
                     else if(event.key.keysym.sym==SDLK_LEFT&&guidePage>0)--guidePage;
                     else if(event.key.keysym.sym==SDLK_RIGHT&&guidePage+1<ui::guidePages.size())++guidePage;
                     continue;
                 }
-                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result){
+                if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!field.result){
                     if(event.key.keysym.sym>=SDLK_1&&event.key.keysym.sym<=SDLK_3&&!event.key.repeat)
                         groupCommand(unsigned(event.key.keysym.sym-SDLK_1),(event.key.keysym.mod&KMOD_CTRL)!=0);
                     else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat){commandAction(ui::Action::Pause);clock.rebase(SDL_GetTicks());}
@@ -1898,7 +1985,7 @@ extern "C" int SDL_main(int, char**) {
             resourceDiagnostics={};
             if(inventoryOpen){inventoryOpen=false;mapBrowser=true;}
             if(revealLibrary&&!mapBrowser){
-                saveField(true);stopFieldAudio();mapBrowser=true;guideOpen=missionMenu=restartPrompt=false;
+                saveField(true);stopFieldAudio();mapBrowser=true;guideOpen=missionMenu=producerOpen=restartPrompt=false;
                 pointerDown=dragging=pinching=false;
             }
         }
@@ -1916,7 +2003,7 @@ extern "C" int SDL_main(int, char**) {
         const Uint32 now=SDL_GetTicks();
         // Browsing/overlays and manual pause block time without altering
         // the OS suspension flags. No accumulated background time is replayed.
-        clock.frame(now,mapBrowser||originalExplore||inventoryOpen||fieldPaused||restartPrompt||missionMenu||guideOpen||field.result);
+        clock.frame(now,mapBrowser||originalExplore||inventoryOpen||fieldPaused||restartPrompt||missionMenu||guideOpen||producerOpen||field.result);
         while(!field.result&&clock.consume(rts::step)){
             field.tick();
             if(field.result){cue(field.result>0?rts::audio::Cue::Victory:rts::audio::Cue::Defeat);saveField(true);}

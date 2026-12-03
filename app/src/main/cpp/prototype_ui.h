@@ -25,6 +25,12 @@ inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,
 constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
 constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
+inline constexpr Rect producerPanel{108,100,744,330},producerPrev{128,386,150,32},
+    producerNext{288,386,150,32},producerClose{682,386,150,32};
+inline constexpr unsigned producersPerPage=4;
+inline constexpr Rect producerRow(unsigned i){return {128,151+54*int(i),704,49};}
+inline constexpr Rect queueSlot(unsigned row,unsigned slot){return {370+150*int(slot),producerRow(row).y+8,143,32};}
+constexpr int producerHit(int x,int y){for(unsigned i=0;i<producersPerPage;++i)if(producerRow(i).contains(x,y))return int(i);return -1;}
 // A non-destructive in-match help overlay; navigation uses the same
 // rectangles for drawing and touch dispatch.
 inline constexpr Rect guidePanel{130,100,700,314},guidePrev{154,365,146,36},
@@ -52,9 +58,9 @@ inline constexpr std::array<GuidePage,5> guidePages{{
     {"TRAINING AND RESEARCH",{{"BUILD A YARD TO TRAIN GUARDS AND RANGERS.",
         "NEXT TIER UNLOCKS THE MACHINE SHOP AND TOWERS.",
         "TRAINING RESERVES RESOURCES AND POPULATION.",
-        "SELECT A PRODUCER TO VIEW ITS CURRENT JOB.",
+        "TRAIN > PRODUCERS LISTS ALL YOUR PRODUCTION SITES.",
         "TRAIN > RALLY SETS THE DESTINATION FOR NEW UNITS.",
-        "RESEARCH COSTS AND PROGRESS APPEAR ON THE HUD."}}},
+        "BUTTONS SHOW COSTS, QUEUE SPACE AND RESEARCH LOCKS."}}},
     {"MISSIONS AND SAVES",{{"MATCH > MISSIONS LETS YOU CHOOSE MISSION AND DIFFICULTY.",
         "RELAXED GIVES YOU MORE TIME BEFORE ENEMY RAIDS.",
         "STANDARD IS THE NORMAL CHALLENGE. VETERAN STARTS EARLY.",
@@ -71,7 +77,7 @@ enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squ
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers
 };
 inline constexpr std::array<const char*,7> pageNames{"ORDERS","ECONOMY","BUILD","TRAIN","RESEARCH","MATCH","SQUADS"};
 struct Command { const char* label; Action action; };
@@ -80,7 +86,7 @@ inline constexpr Command orders[]{{"ALL GUARDS",Action::AllGuards},{"ALL CREW",A
 inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound},{"MISSIONS",Action::Missions},{"GUIDE",Action::Guide}};
 inline constexpr Command economy[]{{"CREW",Action::Crew},{"HABITAT",Action::Habitat},{"GARDEN",Action::Garden},{"DEPOT",Action::Depot},{"IDLE CREW",Action::IdleCrew}};
 inline constexpr Command build[]{{"YARD",Action::Yard},{"MACHINE SHOP",Action::MachineShop},{"TOWER",Action::Tower},{"BARRIER",Action::Barrier}};
-inline constexpr Command train[]{{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram},{"RALLY",Action::Rally},{"CANCEL LAST",Action::CancelQueue}};
+inline constexpr Command train[]{{"CREW",Action::Crew},{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram},{"RALLY",Action::Rally},{"CANCEL LAST",Action::CancelQueue},{"PRODUCERS",Action::Producers}};
 inline constexpr Command research[]{{"NEXT TIER",Action::Tier},{"POWER",Action::Power},{"ARMOR",Action::Armor},{"LOGISTICS",Action::Logistics}};
 inline constexpr Command squads[]{{"SET 1",Action::Set1},{"SELECT 1",Action::Recall1},
     {"SET 2",Action::Set2},{"SELECT 2",Action::Recall2},{"SET 3",Action::Set3},{"SELECT 3",Action::Recall3}};

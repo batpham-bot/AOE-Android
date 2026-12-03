@@ -22,12 +22,24 @@ int main(){
             assert(actionHit(page,r.x,r.y)==c.data+j);
             assert(actionHit(page,r.x+r.w-1,r.y+r.h-1)==c.data+j);
             assert(actionHit(page,r.x+r.w,r.y)==nullptr);
-            assert(actions.emplace(c.data[j].action).second);
+            const bool fresh=actions.emplace(c.data[j].action).second;
+            assert(fresh||c.data[j].action==Action::Crew);
             assert(!viewport.contains(r.x,r.y));
         }
         assert(actionHit(page,480,250)==nullptr);
     }
-    assert(actions.size()==39);
+    assert(actions.size()==40);
+    for(unsigned i=0;i<producersPerPage;++i){
+        const auto row=producerRow(i);
+        assert(producerPanel.contains(row.x,row.y)&&producerPanel.contains(row.x+row.w-1,row.y+row.h-1));
+        assert(producerHit(row.x+5,row.y+5)==int(i)&&producerHit(row.x,row.y+row.h)==-1);
+        for(unsigned j=0;j<3;++j){
+            auto q=queueSlot(i,j);
+            assert(row.contains(q.x,q.y)&&row.contains(q.x+q.w-1,q.y+q.h-1));
+        }
+    }
+    for(auto r:{producerPrev,producerNext,producerClose})
+        assert(producerPanel.contains(r.x,r.y)&&producerHit(r.x,r.y)==-1);
     assert(!viewport.contains(mapButton.x,mapButton.y));
     assert(viewport.contains(minimap.x,minimap.y));
     assert(viewport.contains(minimap.x+minimap.w-1,minimap.y+minimap.h-1));
@@ -62,5 +74,5 @@ int main(){
     f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
     f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
     f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
-    std::cout<<"39 command targets and five flat-diamond cases passed\n";
+    std::cout<<"40 distinct command targets and five flat-diamond cases passed\n";
 }
