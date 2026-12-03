@@ -13,6 +13,7 @@ struct Rect {
 inline constexpr Rect viewport{22,99,916,347};
 inline constexpr Rect minimap{756,334,182,112};
 inline constexpr Rect mapButton{796,5,142,36};
+inline constexpr Rect resumeButton{746,107,184,36};
 inline constexpr Rect commandPanel{0,450,960,90};
 // Placement preview occupies a small, non-overlapping corner of the world.
 inline constexpr Rect placementPanel{28,105,408,72};
@@ -35,7 +36,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "TAP OR DRAG THE MINIMAP TO MOVE THE CAMERA.",
         "ORDERS > BOX SELECT THEN DRAG A BOX AROUND YOUR UNITS.",
         "SQUADS > SET STORES A GROUP. SELECT RECALLS IT.",
-        "MATCH > PAUSE FREEZES TIME WHILE YOU PLAN."}}},
+        "MATCH > PAUSE FREEZES TIME. TAP RESUME MATCH TO PLAY."}}},
     {"ECONOMY",{{"SELECT CREW THEN TAP A RESOURCE TO GATHER IT.",
         "CREW DELIVER CARGO TO THE CORE OR A DEPOT.",
         "ECONOMY > IDLE CREW FINDS A FREE WORKER.",
@@ -58,7 +59,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "RELAXED GIVES YOU MORE TIME BEFORE ENEMY RAIDS.",
         "STANDARD IS THE NORMAL CHALLENGE. VETERAN STARTS EARLY.",
         "MATCH > SAVE STORES A MANUAL SLOT. LOAD RESTORES IT.",
-        "AUTOSAVE RESTORES PAUSED WHEN YOU REOPEN THE APP.",
+        "A COLD START RESTORES AUTOSAVE PAUSED. TAP RESUME.",
         "DATA / IMPORT OPENS THE READ-ONLY DATA LIBRARY."}}}
 }};
 constexpr unsigned guideNavigate(unsigned page,int x,int y){

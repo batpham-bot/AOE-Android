@@ -4,6 +4,7 @@
 #include "rts_match.h"
 #include "rts_groups.h"
 #include "rts_save.h"
+#include "rts_session_clock.h"
 #include "rts_audio.h"
 #include "rts_visual.h"
 #include <optional>
@@ -71,6 +72,7 @@ rts::Match field;
 std::vector<rts::Id> selection;
 rts::ControlGroups squads;
 rts::Id selectedBuilding=0;bool rallyMode=false;
+// Explicit player/load pause only. System suspension lives in SessionClock.
 bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false;
 unsigned guidePage=0;
 rts::Mission pendingMission=rts::Mission::Outpost;
@@ -1320,6 +1322,8 @@ void drawPrototypeHud(SDL_Renderer* r){
     else if(field.mission==rts::Mission::HoldRelay)
         objective="HOLD "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" SEC";
     hudText(r,620,48,objective,2);
+    if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen)
+        drawUiButton(r,ui::resumeButton,"RESUME MATCH",true);
     if(placing&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen){
         const auto p=ui::placementPanel;
         fill(r,p.x,p.y,p.w,p.h,{18,33,44,255});
@@ -1620,7 +1624,7 @@ extern "C" int SDL_main(int, char**) {
     int selectedX = -1;
     int selectedY = -1;
     int taps = 0;
-    Uint32 lastTick=SDL_GetTicks();
+    rts::SessionClock clock(SDL_GetTicks());
     SDL_Texture* world=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,kWidth,kHeight);
     resetField();
     initSaveSlots();
@@ -1628,7 +1632,6 @@ extern "C" int SDL_main(int, char**) {
     if(!autoSlot.empty()&&std::filesystem::exists(autoSlot,saveError)){
         if(!loadField(true)){autoSaveEnabled=false;fieldStatus="AUTOSAVE INVALID - MANUAL SAVE AVAILABLE";}
     }
-    float accumulator=0.f;
     bool dragging=false, pointerDown=false, touchActive=false, pinching=false;
     SDL_FingerID secondFinger=0;
     float firstX=0,firstY=0,secondX=0,secondY=0,pinchDistance=0;
@@ -1667,7 +1670,7 @@ extern "C" int SDL_main(int, char**) {
                     if(changed){fieldPaused=true;commandPage=ui::Page::Match;}
                     autoSaveEnabled=true;saveField(true);
                 }
-                selectedX=selectedY=-1;taps=0;accumulator=0.f;
+                selectedX=selectedY=-1;taps=0;clock.rebase(SDL_GetTicks());
             }
             else if(hit(ui::restartNo))restartPrompt=confirmLoad=false;
             return;
@@ -1675,7 +1678,9 @@ extern "C" int SDL_main(int, char**) {
         if(ui::commandPanel.contains(x,y)){
             const int tab=ui::tabHit(x,y);
             if(tab>=0&&hit(ui::tabRect(unsigned(tab))))commandPage=static_cast<ui::Page>(tab);
-            else if(const auto* cmd=ui::actionHit(commandPage,x,y);cmd&&cmd==ui::actionHit(commandPage,downX,downY))commandAction(cmd->action);
+            else if(const auto* cmd=ui::actionHit(commandPage,x,y);cmd&&cmd==ui::actionHit(commandPage,downX,downY)){
+                commandAction(cmd->action);if(cmd->action==ui::Action::Pause)clock.rebase(SDL_GetTicks());
+            }
             return;
         }
         if(field.result){
@@ -1689,13 +1694,17 @@ extern "C" int SDL_main(int, char**) {
             }
             return;
         }
+        if(fieldPaused&&ui::resumeButton.contains(x,y)){
+            if(hit(ui::resumeButton)){commandAction(ui::Action::Pause);clock.rebase(SDL_GetTicks());}
+            return;
+        }
         if(placing&&ui::placementPanel.contains(x,y)){
             if(hit(ui::placementConfirm))confirmPlacement();
             else if(hit(ui::placementCancel))cancelPlacement();
             return;
         }
         if(hit(ui::minimap)){jumpMinimap(x,y);return;}
-        if(!fui::worldHit(x,y,bool(placing))||!fui::worldHit(downX,downY,bool(placing)))return;
+        if(!fui::worldHit(x,y,bool(placing),fieldPaused)||!fui::worldHit(downX,downY,bool(placing),fieldPaused))return;
         const auto cv=camera(world!=nullptr);
         const auto point=fui::Point{float(x),float(y)};
         if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode&&!boxSelect){
@@ -1715,7 +1724,7 @@ extern "C" int SDL_main(int, char**) {
         if(!dragging&&fui::dragged(downX,downY,x,y))dragging=true;
         if(!dragging||!interactiveField())return;
         if(ui::minimap.contains(downX,downY)){jumpMinimap(x,y);return;}
-        if(!fui::worldHit(downX,downY,bool(placing)))return;
+        if(!fui::worldHit(downX,downY,bool(placing),fieldPaused))return;
         if(!boxSelect){
             const auto c=fui::pan(gestureCamera,{float(downX),float(downY)},{float(x),float(y)});
             cameraX=c.x;cameraY=c.y;
@@ -1778,8 +1787,8 @@ extern "C" int SDL_main(int, char**) {
         if(pointerDown && !dragging && !fui::dragged(downX,downY,x,y) && !missionMenu && !guideOpen && !restartPrompt && fui::sameTarget(ui::mapButton,downX,downY,x,y)){saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
-            if(dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing))){
-                selection=fui::boxUnits(field,camera(world!=nullptr),{float(downX),float(downY)},{float(x),float(y)});
+            if(dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing),fieldPaused)){
+                selection=fui::boxUnits(field,camera(world!=nullptr),{float(downX),float(downY)},{float(x),float(y)},fieldPaused);
                 selectedBuilding=0;rallyMode=false;
                 boxSelect=false;fieldStatus=selection.empty()?"NO UNITS SELECTED":"GROUP SELECTED";
             }else if(!dragging)tap(x,y);
@@ -1789,14 +1798,34 @@ extern "C" int SDL_main(int, char**) {
     while (running) {
         SDL_Event event;
         while(SDL_PollEvent(&event)){
-            if(event.type==SDL_QUIT)running=false;
-            else if(event.type==SDL_FINGERDOWN && !touchActive){
+            // Handle lifecycle before input, even while the app is suspended.
+            // SDL on Android emits both focus and app events; resume requires
+            // all active suspension reasons to be cleared.
+            std::optional<rts::SessionEvent> lifecycle;
+            if(event.type==SDL_APP_WILLENTERBACKGROUND||event.type==SDL_APP_DIDENTERBACKGROUND)
+                lifecycle=rts::SessionEvent::Background;
+            else if(event.type==SDL_APP_DIDENTERFOREGROUND)
+                lifecycle=rts::SessionEvent::Foreground;
+            else if(event.type==SDL_WINDOWEVENT){
+                if(event.window.event==SDL_WINDOWEVENT_FOCUS_LOST)lifecycle=rts::SessionEvent::FocusLost;
+                else if(event.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)lifecycle=rts::SessionEvent::FocusGained;
+            }
+            if(lifecycle){
+                if(clock.lifecycle(*lifecycle,SDL_GetTicks())){
+                    stopPreviewAudio();stopFieldAudio();saveField(true);
+                }
+                pointerDown=dragging=touchActive=pinching=false;
+                continue;
+            }
+            if(event.type==SDL_QUIT){running=false;continue;}
+            if(clock.suspended())continue; // discard stale touches/keys while away
+            if(event.type==SDL_FINGERDOWN && !touchActive){
                 touchActive=true;finger=event.tfinger.fingerId;
                 firstX=event.tfinger.x*kWidth;firstY=event.tfinger.y*kHeight;
                 begin(int(event.tfinger.x*kWidth),int(event.tfinger.y*kHeight));
             }else if(event.type==SDL_FINGERDOWN && touchActive && !pinching && world && interactiveField() && event.tfinger.fingerId!=finger){
                 const float x=event.tfinger.x*kWidth,y=event.tfinger.y*kHeight;
-                if(!fui::worldHit(int(firstX),int(firstY),bool(placing))||!fui::worldHit(int(x),int(y),bool(placing)))continue;
+                if(!fui::worldHit(int(firstX),int(firstY),bool(placing),fieldPaused)||!fui::worldHit(int(x),int(y),bool(placing),fieldPaused))continue;
                 secondFinger=event.tfinger.fingerId;secondX=x;secondY=y;
                 pinchDistance=std::max(10.f,std::hypot(firstX-secondX,firstY-secondY));pinching=true;pointerDown=false;dragging=false;
                 pinchStart={(firstX+secondX)/2,(firstY+secondY)/2};gestureCamera=camera();
@@ -1820,12 +1849,6 @@ extern "C" int SDL_main(int, char**) {
                 motion(event.motion.x,event.motion.y);
             }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
                 release(event.button.x,event.button.y);
-            }else if(event.type==SDL_APP_WILLENTERBACKGROUND ||
-                     (event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST)){
-                stopPreviewAudio();stopFieldAudio();
-                if(!mapBrowser&&!originalExplore&&!inventoryOpen)fieldPaused=true;
-                saveField(true);
-                accumulator=0.f;pointerDown=dragging=touchActive=pinching=false;
             }else if(event.type==SDL_KEYDOWN){
                 if(guideOpen){
                     if(event.key.keysym.sym==SDLK_ESCAPE)guideOpen=false;
@@ -1836,7 +1859,7 @@ extern "C" int SDL_main(int, char**) {
                 if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result){
                     if(event.key.keysym.sym>=SDLK_1&&event.key.keysym.sym<=SDLK_3&&!event.key.repeat)
                         groupCommand(unsigned(event.key.keysym.sym-SDLK_1),(event.key.keysym.mod&KMOD_CTRL)!=0);
-                    else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat)commandAction(ui::Action::Pause);
+                    else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat){commandAction(ui::Action::Pause);clock.rebase(SDL_GetTicks());}
                     else if(event.key.keysym.sym==SDLK_ESCAPE){
                         if(placing)cancelPlacement();
                         else {boxSelect=attackMoveMode=patrolMode=rallyMode=false;fieldStatus="TARGET MODE CANCELED";}
@@ -1891,20 +1914,18 @@ extern "C" int SDL_main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 24, 29, 27, 255);
         SDL_RenderClear(renderer);
         const Uint32 now=SDL_GetTicks();
-        if(!mapBrowser&&!originalExplore&&!inventoryOpen&&!fieldPaused&&!restartPrompt&&!missionMenu&&!guideOpen&&!field.result){
-            accumulator+=std::min(0.25f,(now-lastTick)/1000.0f);
-            // Fixed steps; do not advance a match while browsing or suspended.
-            while(accumulator>=rts::step&&!field.result){
-                field.tick();accumulator-=rts::step;
-                if(field.result){cue(field.result>0?rts::audio::Cue::Victory:rts::audio::Cue::Defeat);saveField(true);}
-                else{
-                    if(field.events&rts::Completed)cue(rts::audio::Cue::Completed);
-                    else if(field.events&rts::Strike)cue(rts::audio::Cue::Strike);
-                    if(field.elapsed%(30*rts::hz)==0)saveField(true);
-                }
+        // Browsing/overlays and manual pause block time without altering
+        // the OS suspension flags. No accumulated background time is replayed.
+        clock.frame(now,mapBrowser||originalExplore||inventoryOpen||fieldPaused||restartPrompt||missionMenu||guideOpen||field.result);
+        while(!field.result&&clock.consume(rts::step)){
+            field.tick();
+            if(field.result){cue(field.result>0?rts::audio::Cue::Victory:rts::audio::Cue::Defeat);saveField(true);}
+            else{
+                if(field.events&rts::Completed)cue(rts::audio::Cue::Completed);
+                else if(field.events&rts::Strike)cue(rts::audio::Cue::Strike);
+                if(field.elapsed%(30*rts::hz)==0)saveField(true);
             }
-        }else accumulator=0.f;
-        lastTick=now;
+        }
         if(inventoryOpen){
             switch(inventoryPage){
                 case InventoryPage::Catalog:drawCatalogScreen(renderer);break;
@@ -1913,7 +1934,7 @@ extern "C" int SDL_main(int, char**) {
                 default:drawInventoryScreen(renderer);break;
             }
         }else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
-        if(pointerDown&&dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing))){
+        if(pointerDown&&dragging&&boxSelect&&interactiveField()&&fui::worldHit(downX,downY,bool(placing),fieldPaused)){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);
             SDL_SetRenderDrawColor(renderer,245,220,139,255);SDL_RenderDrawRect(renderer,&rect);SDL_RenderSetClipRect(renderer,nullptr);

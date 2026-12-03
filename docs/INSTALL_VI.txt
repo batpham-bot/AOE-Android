@@ -7,8 +7,10 @@ CÀI ĐẶT APK ARM64
    chỉ dành cho thư viện kiểm tra; không thay đổi hình ảnh trong trận.
 3. Mở DATA LIBRARY để xem dữ liệu đã lưu. PLAY RTS trở lại trận.
 4. MATCH > SAVE lưu trận thủ công; LOAD tải lại trận đã lưu.
-   App tự lưu định kỳ và khi chuyển nền. Khi mở lại, chọn MATCH >
-   RESUME nếu trận được khôi phục ở trạng thái tạm dừng.
+   App tự lưu định kỳ và khi chuyển nền. Khi quay lại ứng dụng, trận
+   đang chạy tự tiếp tục; không tính thời gian ở nền. Nếu bạn đã chủ
+   động PAUSE, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
+   RESUME MATCH ngay trên bản đồ (hoặc MATCH > RESUME).
 5. Chọn công trình huấn luyện, TRAIN > RALLY rồi chạm điểm tập kết.
    CANCEL LAST hủy lệnh huấn luyện cuối hàng đợi. MATCH > SOUND bật/tắt
    các âm hiệu độc lập của trò chơi.

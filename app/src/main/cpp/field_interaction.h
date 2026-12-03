@@ -59,14 +59,15 @@ inline Cell minimapCell(Point p){
 inline bool sameTarget(prototype_ui::Rect r,int x0,int y0,int x,int y){
     return r.contains(x0,y0)&&r.contains(x,y);
 }
-inline bool worldHit(int x,int y,bool placing){
+inline bool worldHit(int x,int y,bool placing,bool paused=false){
     return prototype_ui::viewport.contains(x,y)&&!prototype_ui::minimap.contains(x,y)&&
-           !(placing&&prototype_ui::placementPanel.contains(x,y));
+           !(placing&&prototype_ui::placementPanel.contains(x,y))&&
+           !(paused&&prototype_ui::resumeButton.contains(x,y));
 }
 inline bool dragged(int x0,int y0,int x,int y){return std::hypot(float(x-x0),float(y-y0))>12.f;}
-inline std::vector<rts::Id> boxUnits(const rts::Match& match,Camera c,Point a,Point b){
+inline std::vector<rts::Id> boxUnits(const rts::Match& match,Camera c,Point a,Point b,bool paused=false){
     const auto in=[&](Point p){
-        return worldHit(int(p.x),int(p.y),false)&&p.x>=std::min(a.x,b.x)&&p.x<=std::max(a.x,b.x)&&
+        return worldHit(int(p.x),int(p.y),false,paused)&&p.x>=std::min(a.x,b.x)&&p.x<=std::max(a.x,b.x)&&
                p.y>=std::min(a.y,b.y)&&p.y<=std::max(a.y,b.y);
     };
     std::vector<rts::Id> ids;

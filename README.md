@@ -87,7 +87,11 @@ replacement. Version 4 also records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field
 for the map library, on app background/quit, and at match completion.
-A valid autosave restores paused at launch. LOAD requires confirmation;
+Returning from the Android background or a temporary loss of focus resumes a
+previously running match automatically, without replaying time spent away.
+The local data library and guide also stop time while open; a manually paused
+match stays paused. A valid autosave restores paused after a cold launch.
+Use the visible RESUME MATCH button or MATCH > RESUME. LOAD requires confirmation;
 invalid or unsupported saves never replace the running match. A failed
 autosave disables automatic writes until the user explicitly saves, loads
 or starts a new match. Manual saves are never changed by autosave. Temporary

@@ -28,6 +28,8 @@ jobs:
           "$RUNNER_TEMP/test-prototype-layout"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_field_interaction.cpp -o "$RUNNER_TEMP/test-field-interaction"
           "$RUNNER_TEMP/test-field-interaction"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_session.cpp -o "$RUNNER_TEMP/test-rts-session"
+          "$RUNNER_TEMP/test-rts-session"
           c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_library_ui.cpp -o "$RUNNER_TEMP/test-library-ui"
           "$RUNNER_TEMP/test-library-ui"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_match.cpp -o "$RUNNER_TEMP/test-rts-match"
