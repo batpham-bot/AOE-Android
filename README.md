@@ -10,7 +10,7 @@ Native Android engineering prototype for a mobile implementation of Age of Empir
 - Android folder picker imports the user's own game archives into app-private storage.
 - The renderer attempts to display a sample SLP sprite after import.
 
-This is not yet a playable game. The current map is still a renderer/input prototype; full gameplay, terrain, units, AI, campaigns and audio remain future work.
+This is not yet a playable game. The current map is still a renderer/input prototype; full scenario gameplay, complete terrain and unit definitions, campaign progression, AI execution and music playback remain future work.
 
 When compatible scenario files are present, startup now opens the imported map
 library. The map library is a read-only diagnostic preview using decoded terrain
@@ -26,6 +26,35 @@ g++ -std=c++17 -I app/src/main/cpp tools/test_prototype_layout.cpp -o /tmp/test-
 /tmp/test-prototype-layout
 ```
 These checks do not build an Android APK or run an emulator.
+
+The map library also indexes compatible members of classic CPN/CPX containers
+without extracting them to separate files. SCN/SCX and CPN/CPX buttons jump
+between the standalone and campaign map groups. These are still preview-only
+maps; mission objectives, triggers and progression are not implemented.
+
+Open **FILES** in the map library for a background scan of local imported data:
+- DAT: bounded raw-DEFLATE validation and the known classic version header,
+  not a full unit/technology decoder.
+- DRS: validated directory and resource byte ranges, with SLP/WAV entry counts.
+- SCN/SCX and CPN/CPX: header checks and counts of successfully decoded maps
+  and object sections; up to 512 previews.
+- WAV: PCM chunk validation; explicitly select PLAY/STOP and PREVIOUS/NEXT
+  to preview a local mono/stereo 8/16-bit sample (at most 8 MiB and 30 seconds).
+- MIDI: header/track container checks only; no synthesizer or event playback.
+- AI/PER: plausible text checks only, no script execution or interpretation.
+
+These counts describe structural compatibility, not gameplay readiness.
+Unsupported variants and read errors are reported separately from decoded maps.
+The scan reads at most 10,000 directory entries and size-limits each file and
+inflated DAT/scenario. No game data is written to CI, logs or the APK by the
+inventory scanner.
+
+The ARM64 APK workflow runs synthetic host parser/layout regression tests
+before building. To run the native inventory tests locally:
+```
+g++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_resource_inventory.cpp app/src/main/cpp/resource_inventory.cpp -lz -o /tmp/test-resource-inventory
+/tmp/test-resource-inventory "$(mktemp -d)"
+```
 
 ## Importing game data
 

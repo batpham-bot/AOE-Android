@@ -17,6 +17,7 @@ add_subdirectory("${SDL_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/SDL2")
 add_library(main SHARED
     native-lib.cpp
     genie_resources.cpp
+    resource_inventory.cpp
 )
 target_compile_features(main PRIVATE cxx_std_17)
 target_link_libraries(main PRIVATE SDL2 z)

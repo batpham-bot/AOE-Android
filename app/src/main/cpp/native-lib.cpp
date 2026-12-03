@@ -5,6 +5,9 @@
 #include "classic_scenario.h"
 #include "prototype_ui.h"
 #include "terrain_tile.h"
+#include "resource_inventory.h"
+#include <future>
+#include <chrono>
 #include <jni.h>
 #include <zlib.h>
 #include <cstring>
@@ -560,41 +563,83 @@ bool findLayeredResource(const std::vector<ArchiveLayer>& layers, const char* ex
     return false;
 }
 
-struct OriginalScenario { std::filesystem::path path; unsigned width,height; };
-std::vector<OriginalScenario> originalScenarios;
-bool mapBrowser=false, originalExplore=false;
+namespace inventory = aoe::inventory;
+std::vector<inventory::ScenarioEntry> originalScenarios;
+bool mapBrowser=false, originalExplore=false, inventoryOpen=false;
 int exploreX=0,exploreY=0;
 size_t mapIndex=0;
 aoe::scenario::Map previewMap;
 SDL_Texture* previewTexture=nullptr;
 bool previewTextureDirty=true;
-void loadPreview(){
-    previewMap={};
-    previewTextureDirty=true;
-    if(mapIndex>=originalScenarios.size())return;
-    std::vector<uint8_t> bytes;
-    if(readBinaryFile(originalScenarios[mapIndex].path,bytes))aoe::scenario::decode(bytes,previewMap);
+inventory::Inventory dataInventory;
+std::future<inventory::Inventory> inventoryJob;
+std::string pendingInventoryRoot;
+bool inventoryReady=false,inventoryScanning=false,inventoryFailed=false;
+std::size_t wavIndex=0;
+SDL_AudioDeviceID previewAudio=0;
+const char* audioStatus="STOPPED";
+
+void stopPreviewAudio(){
+    if(previewAudio){SDL_CloseAudioDevice(previewAudio);previewAudio=0;}
+    audioStatus="STOPPED";
 }
-void scanOriginalScenarios(const std::filesystem::path& root) {
-    originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
-    std::error_code ec;
-    for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){
-        if(ec){ec.clear();continue;}
-        if(!it->is_regular_file(ec))continue;
-        auto ext=it->path().extension().string();
-        std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
-        if(ext!=".scn"&&ext!=".scx")continue;
-        if(it->file_size(ec)>32u*1024u*1024u||ec)continue;
-        std::vector<uint8_t> bytes;
-        aoe::scenario::Map map;
-        if(readBinaryFile(it->path(),bytes)&&aoe::scenario::decode(bytes,map)){
-            originalScenarios.push_back({it->path(),map.width,map.height});
-            SDL_Log("Original scenario: %s (%u x %u)",it->path().filename().string().c_str(),map.width,map.height);
-        }else SDL_Log("Unsupported scenario: %s",it->path().filename().string().c_str());
-        if(originalScenarios.size()>=512)break;
+void playPreviewAudio(){
+    stopPreviewAudio();
+    if(!inventoryReady||wavIndex>=dataInventory.previewWavs.size())return;
+    inventory::Bytes bytes;
+    if(!inventory::readPreviewWav(dataInventory.previewWavs[wavIndex],bytes)){
+        audioStatus="FILE CHANGED";return;
     }
-    std::sort(originalScenarios.begin(),originalScenarios.end(),[](const auto& a,const auto& b){return a.path<b.path;});
-    SDL_Log("Original scenarios available: %zu",originalScenarios.size());
+    if(!(SDL_WasInit(SDL_INIT_AUDIO)&SDL_INIT_AUDIO)&&SDL_InitSubSystem(SDL_INIT_AUDIO)!=0){audioStatus="AUDIO UNAVAILABLE";return;}
+    SDL_AudioSpec spec{};
+    Uint8* buffer=nullptr;Uint32 length=0;
+    SDL_RWops* rw=SDL_RWFromConstMem(bytes.data(),static_cast<int>(bytes.size()));
+    if(!rw||!SDL_LoadWAV_RW(rw,1,&spec,&buffer,&length)){
+        audioStatus="WAV LOAD FAILED";return;
+    }
+    spec.callback=nullptr;spec.userdata=nullptr;
+    previewAudio=SDL_OpenAudioDevice(nullptr,0,&spec,nullptr,0);
+    if(!previewAudio||SDL_QueueAudio(previewAudio,buffer,length)!=0){
+        SDL_FreeWAV(buffer);stopPreviewAudio();audioStatus="AUDIO PLAY FAILED";return;
+    }
+    SDL_FreeWAV(buffer);
+    SDL_PauseAudioDevice(previewAudio,0);
+    audioStatus="PLAYING";
+}
+void loadPreview(){
+    previewMap={};previewTextureDirty=true;
+    if(mapIndex>=originalScenarios.size())return;
+    inventory::Bytes bytes;
+    if(inventory::readScenario(originalScenarios[mapIndex],bytes))aoe::scenario::decode(bytes,previewMap);
+}
+// Worker returns a complete snapshot; only the SDL thread changes UI or audio.
+void requestInventoryScan(const std::string& root){
+    stopPreviewAudio();wavIndex=0;
+    pendingInventoryRoot=root;inventoryReady=false;inventoryFailed=false;inventoryScanning=true;
+    originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
+    dataInventory={};originalExplore=false;mapBrowser=true;
+}
+void pollInventoryScan(){
+    if(inventoryJob.valid()&&inventoryJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+        try{
+            auto result=inventoryJob.get();
+            if(pendingInventoryRoot.empty()){
+                dataInventory=std::move(result);
+                originalScenarios=std::move(dataInventory.maps);
+                inventoryReady=true;inventoryScanning=false;
+                loadPreview();
+                SDL_Log("Map previews available: %zu",originalScenarios.size());
+            }
+        }catch(...){
+            if(pendingInventoryRoot.empty()){inventoryFailed=true;inventoryScanning=false;}
+        }
+    }
+    if(!inventoryJob.valid()&&!pendingInventoryRoot.empty()){
+        auto root=std::move(pendingInventoryRoot);pendingInventoryRoot.clear();
+        try{inventoryJob=std::async(std::launch::async,[root]{return inventory::scan(root);});}
+        catch(...){inventoryFailed=true;inventoryScanning=false;}
+    }
+    if(previewAudio&&SDL_GetQueuedAudioSize(previewAudio)==0)audioStatus="FINISHED";
 }
 
 struct DatGraphic { unsigned index; int slp; unsigned frames,angles; float seconds; std::string name; };
@@ -876,6 +921,66 @@ void refreshPreviewTexture(SDL_Renderer* r) {
         previewTexture=nullptr;
     }
 }
+constexpr ui::Rect inventoryButton{710,66,220,38};
+constexpr ui::Rect inventoryBack{780,7,166,38};
+// Jump directly between the two groups, without changing scenario data.
+constexpr ui::Rect standaloneJump{22,390,220,38},campaignJump{22,434,220,38};
+constexpr ui::Rect wavPrev{24,466,190,50},wavPlay{230,466,190,50},
+                   wavStop{436,466,190,50},wavNext{642,466,190,50};
+void inventoryButtonDraw(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool enabled=true){
+    fill(r,rect.x,rect.y,rect.w,rect.h,enabled?Color{47,89,91,255}:Color{54,60,59,255});
+    hudText(r,rect.x+12,rect.y+14,label,2);
+}
+std::string hudFilename(const std::filesystem::path& path,std::size_t length){
+    auto label=path.filename().string();
+    std::transform(label.begin(),label.end(),label.begin(),[](unsigned char c){
+        const auto upper=static_cast<char>(std::toupper(c));
+        return (upper>='A'&&upper<='Z')||(upper>='0'&&upper<='9')?upper:'-';
+    });
+    return label.substr(0,length);
+}
+void drawInventoryScreen(SDL_Renderer* r){
+    fill(r,0,0,kWidth,kHeight,{24,29,27,255});
+    fill(r,0,0,kWidth,55,{29,48,53,255});
+    hudText(r,24,20,"IMPORTED FILE CHECKS",3);
+    inventoryButtonDraw(r,inventoryBack,"BACK");
+    if(!inventoryReady){
+        hudText(r,24,95,inventoryScanning?"SCANNING LOCAL FILES":inventoryFailed?"SCAN FAILED":"NO IMPORT DATA",3);return;
+    }
+    const auto& d=dataInventory;
+    auto counts=[&](int x,int y,const std::string& label,inventory::Count c){
+        hudText(r,x,y,label+" "+std::to_string(c.valid)+"/"+std::to_string(c.seen));
+    };
+    hudText(r,24,70,"STRUCTURE VALID / FOUND",2);
+    counts(24,101,"DAT VERSION",d.dat);
+    counts(24,127,"DRS TABLES",d.drs);
+    counts(24,153,"SCN HEADERS",d.scenario);
+    counts(24,179,"CPN CPX TABLES",d.campaign);
+    counts(24,205,"PCM WAV",d.wav);
+    counts(24,231,"MIDI CONTAINER",d.midi);
+    counts(24,257,"AI TEXT",d.ai);
+    counts(24,283,"PER TEXT",d.per);
+    hudText(r,444,101,"DRS ENTRIES "+std::to_string(d.drsEntries));
+    hudText(r,444,127,"SLP ENTRIES "+std::to_string(d.slpEntries));
+    hudText(r,444,153,"DRS WAV ENTRIES "+std::to_string(d.drsWaveEntries));
+    hudText(r,444,179,"CAMPAIGN HEADERS "+std::to_string(d.campaignClassicHeaders)+"/"+std::to_string(d.campaignMembers));
+    hudText(r,444,205,"STANDALONE MAPS "+std::to_string(d.standaloneMaps));
+    hudText(r,444,231,"CAMPAIGN MAPS "+std::to_string(d.campaignMaps));
+    hudText(r,444,257,"MAPS WITH OBJECTS "+std::to_string(d.mapsWithObjects)+"/"+std::to_string(originalScenarios.size()));
+    hudText(r,444,283,"READ ERRORS "+std::to_string(d.readErrors));
+    hudText(r,24,318,d.incomplete||d.mapsLimited?"SCAN LIMITED - COUNTS PARTIAL":"READ ONLY CHECKS - NOT GAMEPLAY");
+    hudText(r,24,342,"DAT VERSION ONLY - MIDI NO PLAYER - AI NOT EXECUTED");
+    hudText(r,24,382,"LOCAL WAV PREVIEW",3);
+    const bool hasWav=!d.previewWavs.empty();
+    hudText(r,24,420,hasWav?std::to_string(wavIndex+1)+"/"+std::to_string(d.previewWavs.size()):"NONE");
+    hudText(r,444,420,audioStatus);
+    if(hasWav)hudText(r,24,444,hudFilename(d.previewWavs[wavIndex],90));
+    inventoryButtonDraw(r,wavPrev,"PREVIOUS",hasWav);
+    inventoryButtonDraw(r,wavPlay,"PLAY",hasWav);
+    inventoryButtonDraw(r,wavStop,"STOP",hasWav);
+    inventoryButtonDraw(r,wavNext,"NEXT",hasWav);
+}
+
 void drawMapBrowser(SDL_Renderer* r){
     fill(r,0,0,960,540,{24,29,27,255});
     fill(r,0,0,960,55,{29,48,53,255});
@@ -887,10 +992,14 @@ void drawMapBrowser(SDL_Renderer* r){
     hudText(r,568,20,isoPreview?"TOP VIEW":"ISO VIEW",2);
     hudText(r,798,20,"FIELD TEST",2);
     drawResourceDiagnostics(r);
-    if(originalScenarios.empty()){hudText(r,30,100,"NO SUPPORTED MAPS");return;}
-    auto name=originalScenarios[mapIndex].path.filename().string();
-    std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(std::toupper(c));});
-    hudText(r,30,65,name.substr(0,100));
+    inventoryButtonDraw(r,inventoryButton,"FILES");
+    if(originalScenarios.empty()){hudText(r,30,100,inventoryScanning?"SCANNING LOCAL FILES":"NO SUPPORTED MAPS");return;}
+    const auto& entry=originalScenarios[mapIndex];
+    auto name=hudFilename(entry.path,65);
+    if(entry.member)name+=" / "+std::to_string(entry.member);
+    hudText(r,30,65,name);
+    inventoryButtonDraw(r,standaloneJump,"SCN SCX "+std::to_string(dataInventory.standaloneMaps),dataInventory.standaloneMaps>0);
+    inventoryButtonDraw(r,campaignJump,"CPN CPX "+std::to_string(dataInventory.campaignMaps),dataInventory.campaignMaps>0);
     hudText(r,30,90,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
     int previewX=300,previewY=120,previewW=360,previewH=360;
     if(previewMap.width&&previewMap.height){
@@ -1264,9 +1373,25 @@ extern "C" int SDL_main(int, char**) {
         if(dragging){if(!boxSelect)panCamera(int((x-lastX)/(world?zoom:1.f)),int((y-lastY)/(world?zoom:1.f)));lastX=x;lastY=y;}
     };
     auto release=[&](int x,int y){
+        if(pointerDown && inventoryOpen){
+            auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
+            if(hit(inventoryBack)){stopPreviewAudio();inventoryOpen=false;}
+            else if(inventoryReady&&!dataInventory.previewWavs.empty()){
+                if(hit(wavPlay))playPreviewAudio();
+                else if(hit(wavStop))stopPreviewAudio();
+                else if(hit(wavPrev)){stopPreviewAudio();if(wavIndex>0)--wavIndex;}
+                else if(hit(wavNext)){stopPreviewAudio();if(wavIndex+1<dataInventory.previewWavs.size())++wavIndex;}
+            }
+            pointerDown=dragging=false;return;
+        }
         if(pointerDown && originalExplore){if(y<55&&x>780){originalExplore=false;mapBrowser=true;}pointerDown=dragging=false;return;}
         if(pointerDown && mapBrowser){
-            if(y<55&&x>780)mapBrowser=false;
+            if(inventoryButton.contains(downX,downY)&&inventoryButton.contains(x,y))inventoryOpen=true;
+            else if(standaloneJump.contains(downX,downY)&&standaloneJump.contains(x,y)&&dataInventory.standaloneMaps){
+                mapIndex=0;loadPreview();
+            }else if(campaignJump.contains(downX,downY)&&campaignJump.contains(x,y)&&dataInventory.campaignMaps){
+                mapIndex=dataInventory.standaloneMaps;loadPreview();
+            }else if(y<55&&x>780)mapBrowser=false;
             else if(y<55&&x>=380&&x<550&&previewMap.width&&previewMap.height){originalExplore=true;mapBrowser=false;exploreX=exploreY=0;}
             else if(y<55&&x>=550&&x<=780)isoPreview=!isoPreview;
             else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
@@ -1322,7 +1447,9 @@ extern "C" int SDL_main(int, char**) {
                 motion(event.motion.x,event.motion.y);
             }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
                 release(event.button.x,event.button.y);
-            }else if(event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
+            }else if(event.type==SDL_APP_WILLENTERBACKGROUND ||
+                     (event.type==SDL_WINDOWEVENT && event.window.event==SDL_WINDOWEVENT_FOCUS_LOST)){
+                stopPreviewAudio();
                 pointerDown=dragging=touchActive=pinching=false;
             }else if(event.type==SDL_KEYDOWN){
                 switch(event.key.keysym.sym){
@@ -1347,16 +1474,10 @@ extern "C" int SDL_main(int, char**) {
         }
         if (!importPath.empty()) {
             loadImportedSprite(renderer, importPath);
-            scanOriginalScenarios(importPath);
-            if(!originalScenarios.empty()){
-                // Prefer the actual imported map library over the field-test
-                // map. This remains a read-only preview, not scenario gameplay.
-                loadPreview();
-                mapBrowser=true;
-                originalExplore=false;
-                pointerDown=dragging=pinching=false;
-            }
+            requestInventoryScan(importPath);
+            pointerDown=dragging=pinching=false;
         }
+        pollInventoryScan();
 
         // Clear the complete drawable before drawing inside SDL's 16:9 logical
         // viewport. Without this, letterbox regions on taller displays can show
@@ -1403,7 +1524,7 @@ extern "C" int SDL_main(int, char**) {
             }
         }
         lastTick=now;
-        if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
+        if(inventoryOpen)drawInventoryScreen(renderer);else if(originalExplore)drawOriginalExplore(renderer);else if(mapBrowser)drawMapBrowser(renderer);else drawScene(renderer, world, selectedX, selectedY, taps);
         if(pointerDown&&dragging&&boxSelect&&!mapBrowser&&!originalExplore){
             SDL_Rect rect{std::min(downX,lastX),std::min(downY,lastY),std::abs(lastX-downX),std::abs(lastY-downY)};
             SDL_Rect clip{ui::viewport.x,ui::viewport.y,ui::viewport.w,ui::viewport.h};SDL_RenderSetClipRect(renderer,&clip);
@@ -1414,6 +1535,8 @@ extern "C" int SDL_main(int, char**) {
         SDL_Delay(16);
     }
 
+    stopPreviewAudio();
+    if(inventoryJob.valid())inventoryJob.wait();
     if (g_importedSprite) SDL_DestroyTexture(g_importedSprite);
     if (previewTexture) SDL_DestroyTexture(previewTexture);
     for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}

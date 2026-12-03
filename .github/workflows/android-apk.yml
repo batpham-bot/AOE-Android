@@ -20,6 +20,13 @@ jobs:
         with:
           submodules: true
 
+      - name: Run synthetic native resource and layout regression checks
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_resource_inventory.cpp app/src/main/cpp/resource_inventory.cpp -lz -o "$RUNNER_TEMP/test-resource-inventory"
+          "$RUNNER_TEMP/test-resource-inventory" "$(mktemp -d)"
+          c++ -std=c++17 -I app/src/main/cpp tools/test_prototype_layout.cpp -o "$RUNNER_TEMP/test-prototype-layout"
+          "$RUNNER_TEMP/test-prototype-layout"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
