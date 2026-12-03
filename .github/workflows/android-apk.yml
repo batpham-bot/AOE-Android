@@ -28,6 +28,8 @@ jobs:
           "$RUNNER_TEMP/test-prototype-layout"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_match.cpp -o "$RUNNER_TEMP/test-rts-match"
           "$RUNNER_TEMP/test-rts-match"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o "$RUNNER_TEMP/test-rts-save"
+          "$RUNNER_TEMP/test-rts-save" "$(mktemp -d)"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5

@@ -3,6 +3,12 @@ CÀI ĐẶT APK ARM64
 1. Giải nén ZIP tải từ GitHub Actions và cài app-debug.apk.
 2. Mở ứng dụng để chơi trận RTS độc lập, không cần nhập dữ liệu.
 3. Nếu ứng dụng mở thư viện dữ liệu đã nhập, chọn PLAY RTS để chơi.
+4. MATCH > SAVE lưu trận thủ công; LOAD tải lại trận đã lưu.
+   App tự lưu định kỳ và khi chuyển nền. Khi mở lại, chọn MATCH >
+   RESUME nếu trận được khôi phục ở trạng thái tạm dừng.
+5. Chọn công trình huấn luyện, TRAIN > RALLY rồi chạm điểm tập kết.
+   CANCEL LAST hủy lệnh huấn luyện cuối hàng đợi. MATCH > SOUND bật/tắt
+   các âm hiệu độc lập của trò chơi.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 

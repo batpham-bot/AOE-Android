@@ -27,7 +27,7 @@ int main(){
         }
         assert(actionHit(page,480,250)==nullptr);
     }
-    assert(actions.size()==23);
+    assert(actions.size()==29);
     assert(!viewport.contains(mapButton.x,mapButton.y));
     assert(viewport.contains(minimap.x,minimap.y));
     assert(viewport.contains(minimap.x+minimap.w-1,minimap.y+minimap.h-1));
@@ -41,5 +41,5 @@ int main(){
     f.rgba[4*(16*65+32)+3]=255; f.rgba[3]=255; assert(!terrain::isFlatDiamond(f));
     f.rgba[3]=0;f.rgba.pop_back(); assert(!terrain::isFlatDiamond(f));
     f.rgba.push_back(0);f.width=64; assert(!terrain::isFlatDiamond(f));
-    std::cout<<"23 command targets and five flat-diamond cases passed\n";
+    std::cout<<"29 command targets and five flat-diamond cases passed\n";
 }

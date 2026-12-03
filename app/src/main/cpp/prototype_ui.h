@@ -16,19 +16,20 @@ inline constexpr Rect mapButton{796,5,142,36};
 inline constexpr Rect commandPanel{0,450,960,90};
 inline constexpr Rect restartOffer{386,278,188,42};
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
-enum class Page : unsigned { Orders, Economy, Build, Train, Research };
+enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match };
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue
 };
-inline constexpr std::array<const char*,5> pageNames{"ORDERS","ECONOMY","BUILD","TRAIN","RESEARCH"};
+inline constexpr std::array<const char*,6> pageNames{"ORDERS","ECONOMY","BUILD","TRAIN","RESEARCH","MATCH"};
 struct Command { const char* label; Action action; };
 inline constexpr Command orders[]{{"ALL GUARDS",Action::AllGuards},{"ALL CREW",Action::AllCrew},{"BOX SELECT",Action::Box},
-    {"STOP",Action::Stop},{"RETURN",Action::Return},{"PAUSE",Action::Pause},{"RESTART",Action::Restart}};
+    {"STOP",Action::Stop},{"RETURN",Action::Return},{"ATTACK MOVE",Action::AttackMove}};
+inline constexpr Command match[]{{"PAUSE",Action::Pause},{"RESTART",Action::Restart},{"SAVE",Action::Save},{"LOAD",Action::Load},{"SOUND",Action::Sound}};
 inline constexpr Command economy[]{{"CREW",Action::Crew},{"HABITAT",Action::Habitat},{"GARDEN",Action::Garden},{"DEPOT",Action::Depot}};
 inline constexpr Command build[]{{"YARD",Action::Yard},{"MACHINE SHOP",Action::MachineShop},{"TOWER",Action::Tower},{"BARRIER",Action::Barrier}};
-inline constexpr Command train[]{{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram}};
+inline constexpr Command train[]{{"GUARD",Action::Guard},{"RANGER",Action::Ranger},{"ROVER",Action::Rover},{"RAM",Action::Ram},{"RALLY",Action::Rally},{"CANCEL LAST",Action::CancelQueue}};
 inline constexpr Command research[]{{"NEXT TIER",Action::Tier},{"POWER",Action::Power},{"ARMOR",Action::Armor},{"LOGISTICS",Action::Logistics}};
 struct Commands {const Command* data; unsigned count;};
 template<std::size_t N> constexpr Commands list(const Command (&a)[N]) {
@@ -41,6 +42,7 @@ constexpr Commands commands(Page page) {
         case Page::Build:return list(build);
         case Page::Train:return list(train);
         case Page::Research:return list(research);
+        case Page::Match:return list(match);
     }
     return {nullptr,0};
 }
@@ -50,7 +52,7 @@ constexpr Rect slot(unsigned i,unsigned n,int y,int height) {
     const int right=22+916*int(i+1)/int(n);
     return {left,y,right-left-6,height};
 }
-constexpr Rect tabRect(unsigned i){return slot(i,5,456,28);}
+constexpr Rect tabRect(unsigned i){return slot(i,pageNames.size(),456,28);}
 constexpr Rect actionRect(unsigned i,unsigned n){return slot(i,n,490,44);}
 constexpr int tabHit(int x,int y){
     for(unsigned i=0;i<pageNames.size();++i)if(tabRect(i).contains(x,y))return int(i);

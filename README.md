@@ -22,13 +22,29 @@ unfinished or damaged structure to build or repair it. TRAIN reserves
 population and pays resources, then queues the job at an appropriate building.
 Units wait for a free spawn cell. RESEARCH unlocks later-tier buildings and
 improves combat or collection. ORDERS selects groups, stops units, returns
-cargo, pauses or restarts (with confirmation). Tap a hostile target with
+cargo, or enables ATTACK MOVE (engage enemies in range and resume the route).
+Tap a friendly producer to select it; TRAIN > RALLY sets the destination for
+new units, and CANCEL LAST refunds the last queued job. Tap a hostile target with
 combat units selected to attack. Destroy the opposing core to win. The
 opponent collects resources and builds and trains using the same rules.
-Drag to pan, pinch to zoom, or use box selection and the minimap.
+Drag to pan, pinch to zoom, or use box selection and the minimap. Selected
+units show the explored portion of their route. The MATCH tab contains
+PAUSE/RESUME, RESTART, SAVE, LOAD and SOUND. Sounds are original short
+synthesized feedback effects, independent of all imported media.
+
+The separate, app-private manual and automatic save slots use a versioned
+little-endian format with a checksum, bounded decoding and temporary-file
+replacement. Autosave every 30 seconds of gameplay, when leaving the field
+for the map library, on app background/quit, and at match completion.
+A valid autosave restores paused at launch. LOAD requires confirmation;
+invalid or unsupported saves never replace the running match. A failed
+autosave disables automatic writes until the user explicitly saves, loads
+or starts a new match. Manual saves are never changed by autosave. Temporary
+file replacement protects against partial writes; power-loss durability
+is not guaranteed.
 
 This is a playable **prototype**, not a complete RTS: unit-to-unit collision,
-save/load, richer AI, campaign mechanics, balance and real-device usability
+richer AI, campaign mechanics, balance and real-device usability
 testing remain incomplete. No classic assets or historical scenarios are used
 as gameplay content.
 
@@ -111,6 +127,8 @@ Run the deterministic field match tests locally:
 ```
 g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_match.cpp -o /tmp/test-rts-match
 /tmp/test-rts-match
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o /tmp/test-rts-save
+/tmp/test-rts-save "$(mktemp -d)"
 ```
 
 ## Importing game data
