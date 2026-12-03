@@ -2,7 +2,7 @@ CÀI ĐẶT APK ARM64
 
 1. Giải nén ZIP tải từ GitHub Actions và cài app-debug.apk.
 2. Mở ứng dụng để chơi trận RTS độc lập, không cần nhập dữ liệu.
-3. Nếu ứng dụng mở thư viện dữ liệu đã nhập, chọn PLAY RTS để chơi.
+3. Mở DATA LIBRARY để xem dữ liệu đã lưu. PLAY RTS trở lại trận.
 4. MATCH > SAVE lưu trận thủ công; LOAD tải lại trận đã lưu.
    App tự lưu định kỳ và khi chuyển nền. Khi mở lại, chọn MATCH >
    RESUME nếu trận được khôi phục ở trạng thái tạm dừng.
@@ -29,8 +29,12 @@ CÀI ĐẶT APK ARM64
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
 
-Từ game, chọn MAP LIBRARY > IMPORT DATA để chọn ZIP hoặc thư mục
-dữ liệu bạn sở hữu. Hoặc từ trình quản lý tệp, chọn Mở bằng/Chia sẻ ZIP
+Từ game, bấm DATA / IMPORT ở góc trên bên phải (DATA LIBRARY nếu
+đã có dữ liệu); chọn IMPORT DATA hoặc IMPORT ZIP OR FOLDER. Chọn ZIP
+hoặc thư mục dữ liệu bạn sở hữu. Màn hình báo dung lượng đã xử lý,
+số tệp đã sao chép, đang kiểm tra, thất bại hoặc đã lưu. FILE CHECKS
+xem kết quả kiểm tra các định dạng. PLAY RTS trở lại trận.
+Ứng dụng không tự mở thư viện khi khởi động bình thường. Hoặc từ trình quản lý tệp, chọn Mở bằng/Chia sẻ ZIP
 với ứng dụng. Chờ nhập hoàn tất; dữ liệu được lưu trong vùng riêng của
 ứng dụng và được sử dụng lại. Thao tác Mở bằng/Chia sẻ không thay thế
 dữ liệu đang sử dụng nếu dữ liệu hiện có hợp lệ.

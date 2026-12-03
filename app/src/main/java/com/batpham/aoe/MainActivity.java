@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.widget.Toast;
 
@@ -32,7 +33,19 @@ public final class MainActivity extends SDLActivity {
     private static volatile int copiedFiles;
     private static final java.util.concurrent.atomic.AtomicBoolean importing = new java.util.concurrent.atomic.AtomicBoolean();
 
-    private static native void nativeGameDataImported(String path);
+    private static native void nativeGameDataImported(String path, int revealLibrary);
+    // Numeric values match library_ui::TransferPhase. Counters describe
+    // local uncompressed bytes processed and retained files, not a percentage.
+    private static native void nativeImportProgress(int phase, long bytes, int files);
+    private static final int COPY=1, CHECK=2, FAILED=3, CANCELED=4;
+    private long lastProgress;
+    private void publishCopyProgress() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastProgress >= 250) {
+            lastProgress = now;
+            nativeImportProgress(COPY, copiedBytes, copiedFiles);
+        }
+    }
     private static native void nativeMidiPreviewState(long token, int state);
     private LocalMidiPreview midiPreview;
     private boolean startupReady;
@@ -134,7 +147,13 @@ public final class MainActivity extends SDLActivity {
         if (hasArchives(destination)) {
             // The installed files, not a preference flag, are authoritative.
             getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
-            nativeGameDataImported(destination.getAbsolutePath());
+            nativeGameDataImported(destination.getAbsolutePath(), sharedZip != null ? 1 : 0);
+            return;
+        }
+        // If a rename could not be recovered, the validated backup can
+        // still be inspected directly without deleting or modifying it.
+        if (hasArchives(backup)) {
+            nativeGameDataImported(backup.getAbsolutePath(), sharedZip != null ? 1 : 0);
             return;
         }
         // Prefer a private local ZIP if supplied; never fetch game data remotely.
@@ -142,7 +161,7 @@ public final class MainActivity extends SDLActivity {
         if (external != null) {
             File externalData = new File(external, "game_data");
             if (hasArchives(externalData)) {
-                nativeGameDataImported(externalData.getAbsolutePath());
+                nativeGameDataImported(externalData.getAbsolutePath(), sharedZip != null ? 1 : 0);
                 return;
             }
         }
@@ -182,10 +201,13 @@ public final class MainActivity extends SDLActivity {
     }
 
     private void showImportOptions() {
-        if (importing.get()) return;
+        if (importing.get()) {
+            Toast.makeText(this, "Đang nhập dữ liệu. Vui lòng chờ.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Nhập dữ liệu game")
-                .setMessage("Chọn ZIP hoặc thư mục dữ liệu bạn sở hữu. Chỉ cần nhập một lần.")
+                .setMessage("Chọn aoe1.zip hoặc thư mục dữ liệu bạn sở hữu. Tệp được lưu riêng trên thiết bị và chỉ dùng để kiểm tra/xem dữ liệu. Không cần nhập để chơi RTS độc lập.")
                 .setPositiveButton("Chọn ZIP", (dialog, which) -> chooseZip())
                 .setNeutralButton("Chọn thư mục", (dialog, which) -> chooseGameFolder())
                 .setNegativeButton("Đóng", (dialog, which) -> dialog.dismiss())
@@ -218,10 +240,11 @@ public final class MainActivity extends SDLActivity {
                         while((n=zip.read(buffer))!=-1) {
                             copiedBytes+=n;
                             if(copiedBytes>MAX_IMPORT_BYTES)return false;
+                            publishCopyProgress();
                             if(stream!=null)stream.write(buffer,0,n);
                         }
                     }
-                    if(keep)copiedFiles++;
+                    if(keep){copiedFiles++;publishCopyProgress();}
                     zip.closeEntry();
                 }
             }
@@ -239,8 +262,11 @@ public final class MainActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if ((requestCode != REQUEST_GAME_FOLDER && requestCode != REQUEST_GAME_ZIP) || resultCode != RESULT_OK
-                || data == null || data.getData() == null) return;
+        if (requestCode != REQUEST_GAME_FOLDER && requestCode != REQUEST_GAME_ZIP) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            if (!importing.get()) nativeImportProgress(CANCELED, 0, 0);
+            return;
+        }
         Uri treeUri = data.getData();
         try {
             getContentResolver().takePersistableUriPermission(
@@ -254,18 +280,21 @@ public final class MainActivity extends SDLActivity {
 
     private void startImport(ImportSource source, boolean manual) {
         if (!importing.compareAndSet(false, true)) return;
-        if (manual) Toast.makeText(this, "Importing game data…", Toast.LENGTH_SHORT).show();
+        copiedBytes=0;
+        copiedFiles=0;
+        lastProgress=0;
+        nativeImportProgress(COPY, 0, 0);
+        if (manual) Toast.makeText(this, "Đang sao chép dữ liệu game…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             File destination = new File(getFilesDir(), "game_data");
             File staging = new File(getFilesDir(), "game_data_pending");
             File backup = new File(getFilesDir(), "game_data_backup");
-            copiedBytes = 0;
-            copiedFiles = 0;
             boolean success = false;
             try {
                 if (!destination.exists() && backup.exists() && !backup.renameTo(destination)) throw new IllegalStateException("Cannot restore game data");
                 if (deleteTree(staging) && staging.mkdirs()) {
                     boolean copied = source.copyTo(staging);
+                    if (copied) nativeImportProgress(CHECK, copiedBytes, copiedFiles);
                     if (copied && copiedFiles > 0 && hasArchives(staging) && deleteTree(backup)) {
                         if (!destination.exists() || destination.renameTo(backup)) {
                             success = staging.renameTo(destination);
@@ -278,20 +307,31 @@ public final class MainActivity extends SDLActivity {
                 success = false;
             } finally {
                 deleteTree(staging);
-                importing.set(false);
             }
             final boolean ok = success;
             final int count = copiedFiles;
+            final long bytes = copiedBytes;
             runOnUiThread(() -> {
+                importing.set(false);
                 if (isFinishing() || isDestroyed()) return;
                 if (ok && count > 0 && hasArchives(destination)) {
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_IMPORTED, true).apply();
-                    nativeGameDataImported(destination.getAbsolutePath());
+                    nativeImportProgress(0, bytes, count);
+                    nativeGameDataImported(destination.getAbsolutePath(), manual ? 1 : 0);
                     if (manual) Toast.makeText(this, "Đã nhập " + count + " tệp dữ liệu game.", Toast.LENGTH_LONG).show();
                 } else {
                     // Preserve a previously valid data set when replacement fails.
-                    if (hasArchives(destination)) nativeGameDataImported(destination.getAbsolutePath());
-                    if (manual) Toast.makeText(this, "Không tìm thấy dữ liệu hợp lệ. Hãy chọn ZIP hoặc thư mục chứa data và data2.", Toast.LENGTH_LONG).show();
+                    File previous = hasArchives(destination) ? destination : hasArchives(backup) ? backup : null;
+                    if (previous == null) {
+                        File external = getExternalFilesDir(null);
+                        if (external != null) {
+                            File externalData = new File(external, "game_data");
+                            if (hasArchives(externalData)) previous = externalData;
+                        }
+                    }
+                    nativeGameDataImported(previous != null ? previous.getAbsolutePath() : "", manual ? 1 : 0);
+                    nativeImportProgress(FAILED, bytes, count);
+                    if (manual) Toast.makeText(this, "Nhập thất bại. Kiểm tra ZIP/thư mục có graphics.drs và interfac.drs hợp lệ, giới hạn 512 MiB giải nén. Dữ liệu cũ không bị thay thế nếu kiểm tra thất bại.", Toast.LENGTH_LONG).show();
                 }
             });
         }, "aoe-game-data-import").start();
@@ -327,6 +367,7 @@ public final class MainActivity extends SDLActivity {
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     if (!copyDirectory(treeUri, id, new File(target, name), depth + 1)) return false;
                 } else if (isGameFile(name)) {
+                    if (copiedFiles >= 10000) return false;
                     File output = new File(target, name);
                     try (InputStream input = getContentResolver().openInputStream(childUri);
                          FileOutputStream stream = new FileOutputStream(output)) {
@@ -336,9 +377,11 @@ public final class MainActivity extends SDLActivity {
                         while ((n = input.read(buffer)) != -1) {
                             copiedBytes += n;
                             if (copiedBytes > MAX_IMPORT_BYTES) return false;
+                            publishCopyProgress();
                             stream.write(buffer, 0, n);
                         }
                         copiedFiles++;
+                        publishCopyProgress();
                     } catch (Exception ignored) {
                         output.delete();
                         return false;

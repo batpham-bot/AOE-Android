@@ -96,8 +96,13 @@ as gameplay content.
 
 ### Read-only map library
 
-Use MAP LIBRARY from the field, then IMPORT DATA to open a ZIP or folder
-picker if desired. The library displays decoded terrain and object locations
+Use the highlighted DATA / IMPORT button in the field (DATA LIBRARY when
+a local copy is available), then IMPORT DATA or IMPORT ZIP OR FOLDER to open
+the Android picker. Copying and validation display local processed bytes and
+retained file counts, not a guessed percentage. Failed/canceled replacements
+leave previously valid imported data intact. Existing local files are detected
+at launch, but scanning and sample resource decoding are deferred until the
+library is opened; the active RTS does not switch screens on normal startup. The library displays decoded terrain and object locations
 for compatible imported scenarios and resource diagnostics, not playable
 scenarios. The flat terrain renderer rejects frames whose opaque shape does
 not match its diamond footprint.
@@ -114,7 +119,7 @@ without extracting them to separate files. SCN/SCX and CPN/CPX buttons jump
 between the standalone and campaign map groups. These are still preview-only
 maps; mission objectives, triggers and progression are not implemented.
 
-Open **FILES** in the map library for a background scan of local imported data:
+Open **FILE CHECKS** in the data library for the results of the background scan of local imported data:
 - DAT: bounded raw-DEFLATE validation and classic version header for
   `empires.dat`; other DAT files are counted separately as auxiliary files
   (their formats are not interpreted). The CATALOG page parses sound and
@@ -190,7 +195,7 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/m
 ## Importing game data
 
 
-Install the ARM64 APK. From an Android file manager, open or share your own compatible data ZIP with the app. The app validates and imports the archive in private storage without opening the in-game data picker. If a valid installed data set already exists, it is reused rather than replaced. You can also use MAP LIBRARY > IMPORT DATA to import or replace a ZIP or folder manually. Import is optional for the independent RTS.
+Install the ARM64 APK. From an Android file manager, open or share your own compatible data ZIP with the app. The app validates and imports the archive in private storage without opening the in-game data picker. If a valid installed data set already exists, it is reused rather than replaced. You can also use DATA / IMPORT > IMPORT DATA to import or replace a ZIP or folder manually. Import is optional for the independent RTS.
 
 The downloaded CI ZIP contains the APK and installation instructions, never proprietary game data. See [Vietnamese installation instructions](docs/INSTALL_VI.txt).
 

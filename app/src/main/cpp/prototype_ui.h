@@ -56,7 +56,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "STANDARD IS THE NORMAL CHALLENGE. VETERAN STARTS EARLY.",
         "MATCH > SAVE STORES A MANUAL SLOT. LOAD RESTORES IT.",
         "AUTOSAVE RESTORES PAUSED WHEN YOU REOPEN THE APP.",
-        "MAP LIBRARY IS A SEPARATE READ-ONLY DATA VIEWER."}}}
+        "DATA / IMPORT OPENS THE READ-ONLY DATA LIBRARY."}}}
 }};
 constexpr unsigned guideNavigate(unsigned page,int x,int y){
     if(guidePrev.contains(x,y)&&page>0)return page-1;

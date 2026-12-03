@@ -9,6 +9,7 @@
 #include <optional>
 #include "classic_scenario.h"
 #include "prototype_ui.h"
+#include "library_ui.h"
 #include "terrain_tile.h"
 #include "resource_inventory.h"
 #include "classic_catalog.h"
@@ -31,10 +32,12 @@
 namespace {
 namespace ui = aoe::prototype_ui;
 namespace rts = aoe::rts;
+namespace libui = aoe::library_ui;
 ui::Page commandPage=ui::Page::Economy;
 std::mutex g_importMutex;
 std::string g_pendingImportPath;
-bool g_importPending = false;
+bool g_importPending = false,g_revealLibrary=false,g_progressPending=false;
+libui::Transfer g_pendingProgress,transfer;
 struct SpriteFrame { SDL_Texture* texture; int w,h,hx,hy; };
 std::array<std::vector<SpriteFrame>,21> spriteSets;
 std::array<unsigned,21> spriteAngles{}, spriteStride{};
@@ -463,7 +466,7 @@ SDL_Texture* previewTexture=nullptr;
 bool previewTextureDirty=true;
 inventory::Inventory dataInventory;
 std::future<inventory::Inventory> inventoryJob;
-std::string pendingInventoryRoot;
+std::string pendingInventoryRoot,storedRoot,pendingResourceRoot;
 bool inventoryReady=false,inventoryScanning=false,inventoryFailed=false;
 std::size_t wavIndex=0,dbIndex=0,midiIndex=0,scriptIndex=0;
 SDL_AudioDeviceID previewAudio=0;
@@ -588,26 +591,31 @@ void loadPreview(){
 // Worker returns a complete snapshot; only the SDL thread changes UI or audio.
 void requestInventoryScan(const std::string& root){
     stopPreviewAudio();wavIndex=dbIndex=midiIndex=scriptIndex=0;inventoryPage=InventoryPage::Files;
-    pendingInventoryRoot=root;inventoryReady=false;inventoryFailed=false;inventoryScanning=true;
+    storedRoot=root;pendingInventoryRoot=root;pendingResourceRoot=root;inventoryReady=false;inventoryFailed=false;inventoryScanning=!root.empty();
     originalScenarios.clear();mapIndex=0;previewMap={};previewTextureDirty=true;
-    dataInventory={};originalExplore=false;mapBrowser=true;
+    dataInventory={};originalExplore=false;
 }
 void pollInventoryScan(){
     if(inventoryJob.valid()&&inventoryJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
         try{
             auto result=inventoryJob.get();
-            if(pendingInventoryRoot.empty()){
+            if(pendingInventoryRoot.empty()&&!transfer.busy()&&!storedRoot.empty()){
                 dataInventory=std::move(result);
                 originalScenarios=std::move(dataInventory.maps);
                 inventoryReady=true;inventoryScanning=false;
                 loadPreview();
                 SDL_Log("Map previews available: %zu",originalScenarios.size());
+            }else if(pendingInventoryRoot.empty()&&!storedRoot.empty()){
+                pendingInventoryRoot=storedRoot;
             }
         }catch(...){
-            if(pendingInventoryRoot.empty()){inventoryFailed=true;inventoryScanning=false;}
+            if(pendingInventoryRoot.empty()){
+                if(transfer.busy()&&!storedRoot.empty())pendingInventoryRoot=storedRoot;
+                else{inventoryFailed=!storedRoot.empty();inventoryScanning=false;}
+            }
         }
     }
-    if(!inventoryJob.valid()&&!pendingInventoryRoot.empty()){
+    if(!inventoryJob.valid()&&!pendingInventoryRoot.empty()&&!transfer.busy()&&(mapBrowser||inventoryOpen)){
         auto root=std::move(pendingInventoryRoot);pendingInventoryRoot.clear();
         try{inventoryJob=std::async(std::launch::async,[root]{return inventory::scan(root);});}
         catch(...){inventoryFailed=true;inventoryScanning=false;}
@@ -775,7 +783,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     for (const auto& set : spriteSets) resourceDiagnostics.spriteFrames += set.size();
     resourceDiagnostics.status =
         resourceDiagnostics.datGraphics && resourceDiagnostics.spriteRoles == spriteSets.size()
-        && resourceDiagnostics.flatTerrainFrames ? "DATA DECODED" : "PARTIAL DATA";
+        && resourceDiagnostics.flatTerrainFrames ? "SAMPLE DECODED" : "PARTIAL CHECK";
     SDL_Log("AOE sprite roles loaded: %zu/%zu",static_cast<std::size_t>(loadedRoles),spriteSets.size());
     return true;
 }
@@ -807,8 +815,8 @@ void hudText(SDL_Renderer* r,int x,int y,const std::string& value,int scale=2){
 void drawResourceDiagnostics(SDL_Renderer* r) {
     const auto& d = resourceDiagnostics;
     constexpr int x = 710;
-    hudText(r,x,120,"DATA STATUS");
-    hudText(r,x,150,d.status);
+    hudText(r,x,142,"RESOURCE CHECK");
+    hudText(r,x,163,d.status);
     hudText(r,x,184,"DAT GRAPHICS "+std::to_string(d.datGraphics));
     hudText(r,x,206,"GRAPHICS DRS "+std::to_string(d.graphicsLayers));
     hudText(r,x,228,"INTERFACE DRS "+std::to_string(d.interfaceLayers));
@@ -852,12 +860,12 @@ void refreshPreviewTexture(SDL_Renderer* r) {
         previewTexture=nullptr;
     }
 }
-constexpr ui::Rect inventoryButton{710,66,220,38};
-constexpr ui::Rect importButton{222,7,150,37};
+constexpr auto inventoryButton=libui::filesButton;
+constexpr auto importButton=libui::importButton;
 constexpr ui::Rect inventoryBack{780,7,166,38};
 constexpr ui::Rect catalogButton{345,7,142,38},midiButton{497,7,130,38},scriptButton{637,7,133,38},localWavsButton{340,368,230,38},archiveWavsButton{585,368,230,38};
 // Jump directly between the two groups, without changing scenario data.
-constexpr ui::Rect standaloneJump{22,390,220,38},campaignJump{22,434,220,38};
+constexpr auto standaloneJump=libui::standaloneButton,campaignJump=libui::campaignButton;
 constexpr ui::Rect wavPrev{24,466,190,50},wavPlay{230,466,190,50},
                    wavStop{436,466,190,50},wavNext{642,466,190,50};
 void inventoryButtonDraw(SDL_Renderer* r,ui::Rect rect,const std::string& label,bool enabled=true){
@@ -984,38 +992,72 @@ void drawInventoryScreen(SDL_Renderer* r){
     inventoryButtonDraw(r,wavNext,"NEXT",hasWav);
 }
 
+libui::State libraryState(){
+    const bool ready=inventoryReady&&!transfer.busy();
+    const bool hasMap=ready&&mapIndex<originalScenarios.size();
+    const bool preview=hasMap&&previewMap.width&&previewMap.height;
+    return {transfer.busy(),ready,hasMap,preview,hasMap&&dataInventory.standaloneMaps>0,
+        hasMap&&dataInventory.campaignMaps>0,hasMap&&mapIndex>0,
+        hasMap&&mapIndex+1<originalScenarios.size(),
+        !transfer.busy()&&inventoryFailed&&!storedRoot.empty(),!transfer.busy()&&!hasMap};
+}
 void drawMapBrowser(SDL_Renderer* r){
-    fill(r,0,0,960,540,{24,29,27,255});
+    const auto st=libraryState();
+    fill(r,0,0,960,540,{18,28,37,255});
     fill(r,0,0,960,55,{29,48,53,255});
-    hudText(r,24,20,"IMPORTED MAPS",3);
-    fill(r,382,7,160,37,{47,89,91,255});
-    fill(r,552,7,220,37,{47,89,91,255});
-    fill(r,782,7,164,37,{70,79,96,255});
-    hudText(r,400,20,"EXPLORE",2);
-    hudText(r,568,20,isoPreview?"TOP VIEW":"ISO VIEW",2);
-    hudText(r,798,20,"PLAY RTS",2);
-    inventoryButtonDraw(r,importButton,"IMPORT DATA");
+    hudText(r,24,20,"DATA LIBRARY",3);
+    inventoryButtonDraw(r,importButton,"IMPORT DATA",!st.busy);
+    inventoryButtonDraw(r,libui::exploreButton,"EXPLORE",st.preview);
+    inventoryButtonDraw(r,libui::viewButton,isoPreview?"TOP VIEW":"ISO VIEW",st.preview);
+    inventoryButtonDraw(r,libui::playButton,"PLAY RTS");
+    fill(r,22,58,916,27,{31,50,62,255});
+    const bool partial=inventoryReady&&(dataInventory.incomplete||dataInventory.readErrors||dataInventory.mapsLimited||
+        dataInventory.audioLimited||dataInventory.midiLimited||dataInventory.scriptLimited);
+    hudText(r,30,66,libui::status(transfer,!storedRoot.empty(),inventoryScanning,inventoryReady,inventoryFailed,partial),2);
+    hudText(r,724,66,"READ ONLY",2);
+    inventoryButtonDraw(r,inventoryButton,"FILE CHECKS",st.ready);
+    if(!st.hasMap){
+        fill(r,22,100,668,388,{24,40,51,255});
+        if(st.busy){
+            hudText(r,42,124,"IMPORT IN PROGRESS",3);
+            hudText(r,42,175,"PROCESSED MIB "+std::to_string(transfer.bytes/(1024*1024)),3);
+            hudText(r,42,213,"RETAINED FILES "+std::to_string(transfer.files),3);
+            hudText(r,42,269,"KEEP THE APP OPEN WHILE COPYING AND CHECKING.",2);
+            hudText(r,42,305,"YOUR PREVIOUS COPY IS NOT REPLACED UNTIL VALIDATED.",2);
+            hudText(r,42,351,"THIS IS LOCAL STORAGE ONLY.",2);
+        }else{
+            hudText(r,42,124,inventoryScanning?"CHECKING LOCAL FILES":inventoryFailed?"SCAN FAILED":
+                st.ready?"NO SUPPORTED MAPS":storedRoot.empty()?"NO LOCAL DATA":"DATA STORED",3);
+            hudText(r,42,167,"1  TAP IMPORT DATA.",2);
+            hudText(r,42,193,"2  CHOOSE AOE1 ZIP OR YOUR EXTRACTED GAME FOLDER.",2);
+            hudText(r,42,219,"3  WAIT FOR LOCAL CHECKS, THEN OPEN FILE CHECKS.",2);
+            inventoryButtonDraw(r,libui::emptyImport,"IMPORT ZIP OR FOLDER");
+            if(st.canRescan)inventoryButtonDraw(r,libui::rescanButton,"RETRY FILE SCAN");
+            hudText(r,42,405,"IMPORT IS OPTIONAL. PLAY RTS RETURNS TO THE GAME.",2);
+            hudText(r,42,435,"IMPORTED DATA IS NOT USED FOR PLAYABLE MATCHES.",2);
+        }
+        if(st.ready)drawResourceDiagnostics(r);
+        return;
+    }
     drawResourceDiagnostics(r);
-    inventoryButtonDraw(r,inventoryButton,"FILES");
-    if(originalScenarios.empty()){hudText(r,30,100,inventoryScanning?"SCANNING LOCAL FILES":"NO SUPPORTED MAPS");return;}
     const auto& entry=originalScenarios[mapIndex];
     auto name=hudFilename(entry.path,65);
     if(entry.member)name+=" / "+std::to_string(entry.member);
-    hudText(r,30,65,name);
+    hudText(r,30,98,name);
     inventoryButtonDraw(r,standaloneJump,"SCN SCX "+std::to_string(dataInventory.standaloneMaps),dataInventory.standaloneMaps>0);
     inventoryButtonDraw(r,campaignJump,"CPN CPX "+std::to_string(dataInventory.campaignMaps),dataInventory.campaignMaps>0);
-    hudText(r,30,90,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
-    int previewX=300,previewY=120,previewW=360,previewH=360;
+    hudText(r,30,122,std::to_string(previewMap.width)+" X "+std::to_string(previewMap.height));
+    int previewX=310,previewY=142,previewW=340,previewH=340;
     if(previewMap.width&&previewMap.height){
         const auto& m=previewMap;
-        if(m.width>=m.height){previewH=std::max(1,int(360ull*m.height/m.width));previewY+=(360-previewH)/2;}
-        else{previewW=std::max(1,int(360ull*m.width/m.height));previewX+=(360-previewW)/2;}
-        fill(r,290,110,380,380,{12,24,27,255});
+        if(m.width>=m.height){previewH=std::max(1,int(340ull*m.height/m.width));previewY+=(340-previewH)/2;}
+        else{previewW=std::max(1,int(340ull*m.width/m.height));previewX+=(340-previewW)/2;}
+        fill(r,300,132,360,360,{12,24,27,255});
         if(isoPreview){
-            const float scale=350.f/(m.width+m.height);
+            const float scale=330.f/(m.width+m.height);
             for(unsigned y=0;y<m.height;++y)for(unsigned x=0;x<m.width;++x){
                 unsigned t=m.tiles[3*(y*m.width+x)],e=m.tiles[3*(y*m.width+x)+1];
-                int px=int(300+(x+float(m.height)-y)*scale),py=int(120+(x+y)*scale*.5f-e*scale*.25f);
+                int px=int(310+(x+float(m.height)-y)*scale),py=int(142+(x+y)*scale*.5f-e*scale*.25f);
                 fill(r,px,py,std::max(1,int(scale+1)),std::max(1,int(scale*.5f+1)),{Uint8(40+(t*53)%160),Uint8(45+(t*31)%160),Uint8(40+(t*71+e*9)%160),255});
             }
         }else{
@@ -1035,20 +1077,19 @@ void drawMapBrowser(SDL_Renderer* r){
             ++counts[o.owner];
             if(o.x<0||o.y<0||o.x>=m.width||o.y>=m.height)continue;
             int x=previewX+int(o.x*previewW/m.width),y=previewY+int(o.y*previewH/m.height);
-            if(isoPreview){float scale=350.f/(m.width+m.height);x=int(300+(o.x+m.height-o.y)*scale);y=int(120+(o.x+o.y)*scale*.5f);}
+            if(isoPreview){float scale=330.f/(m.width+m.height);x=int(310+(o.x+m.height-o.y)*scale);y=int(142+(o.x+o.y)*scale*.5f);}
             fill(r,x,y,1,1,colors[o.owner]);
         }
-        hudText(r,30,130,m.objectsValid?"OBJECTS "+std::to_string(m.objects.size()):"OBJECT DATA INVALID");
+        hudText(r,30,146,m.objectsValid?"OBJECTS "+std::to_string(m.objects.size()):"OBJECT DATA INVALID");
         for(unsigned i=0;i<9;++i){
-            fill(r,30,160+int(i)*24,10,10,colors[i]);
-            hudText(r,48,160+int(i)*24,std::to_string(i)+": "+std::to_string(counts[i]));
+            fill(r,30,171+int(i)*24,10,10,colors[i]);
+            hudText(r,48,171+int(i)*24,std::to_string(i)+": "+std::to_string(counts[i]));
         }
-    }else hudText(r,30,130,"MAP DECODE FAILED");
-    fill(r,22,494,220,40,{47,89,91,255});
-    fill(r,718,494,220,40,{47,89,91,255});
-    hudText(r,36,507,"PREVIOUS",3);
+    }else hudText(r,30,146,"MAP DECODE FAILED");
+    inventoryButtonDraw(r,libui::previousButton,"PREVIOUS",st.previous);
+    inventoryButtonDraw(r,libui::nextButton,"NEXT",st.next);
     hudText(r,410,505,std::to_string(mapIndex+1)+"/"+std::to_string(originalScenarios.size()),3);
-    hudText(r,800,507,"NEXT",3);
+
 }
 void drawOriginalExplore(SDL_Renderer* r){
     fill(r,0,0,kWidth,kHeight,{24,29,27,255});
@@ -1231,7 +1272,7 @@ void drawPrototypeHud(SDL_Renderer* r){
         fill(r,x,5,120,36,{31,50,62,255});
         fill(r,x,5,3,36,accents[i]);hudText(r,x+10,7,names[i],2);hudText(r,x+10,21,values[i],3);
     }
-    drawUiButton(r,ui::mapButton,"MAP LIBRARY");
+    drawUiButton(r,ui::mapButton,storedRoot.empty()?"DATA / IMPORT":"DATA LIBRARY",storedRoot.empty());
     fill(r,ui::commandPanel.x,ui::commandPanel.y,ui::commandPanel.w,ui::commandPanel.h,{17,33,44,255});
     for(unsigned i=0;i<ui::pageNames.size();++i)drawUiButton(r,ui::tabRect(i),ui::pageNames[i],static_cast<unsigned>(commandPage)==i);
     auto commands=ui::commands(commandPage);
@@ -1622,19 +1663,22 @@ extern "C" int SDL_main(int, char**) {
         }
         if(pointerDown && originalExplore){if(y<55&&x>780){originalExplore=false;mapBrowser=true;}pointerDown=dragging=false;return;}
         if(pointerDown && mapBrowser){
-            if(importButton.contains(downX,downY)&&importButton.contains(x,y))openImporter();
-            else if(inventoryButton.contains(downX,downY)&&inventoryButton.contains(x,y))inventoryOpen=true;
-            else if(standaloneJump.contains(downX,downY)&&standaloneJump.contains(x,y)&&dataInventory.standaloneMaps){
-                mapIndex=0;loadPreview();
-            }else if(campaignJump.contains(downX,downY)&&campaignJump.contains(x,y)&&dataInventory.campaignMaps){
-                mapIndex=dataInventory.standaloneMaps;loadPreview();
-            }else if(y<55&&x>780)mapBrowser=false;
-            else if(y<55&&x>=380&&x<550&&previewMap.width&&previewMap.height){originalExplore=true;mapBrowser=false;exploreX=exploreY=0;}
-            else if(y<55&&x>=550&&x<=780)isoPreview=!isoPreview;
-            else if(y>490&&!originalScenarios.empty()){if(x<250&&mapIndex>0)--mapIndex;else if(x>710&&mapIndex+1<originalScenarios.size())++mapIndex;loadPreview();}
+            switch(libui::hit(libraryState(),downX,downY,x,y)){
+                case libui::Action::Import:stopPreviewAudio();openImporter();break;
+                case libui::Action::Files:inventoryOpen=true;inventoryPage=InventoryPage::Files;break;
+                case libui::Action::Standalone:mapIndex=0;loadPreview();break;
+                case libui::Action::Campaign:mapIndex=dataInventory.standaloneMaps;loadPreview();break;
+                case libui::Action::Play:mapBrowser=false;break;
+                case libui::Action::Explore:originalExplore=true;mapBrowser=false;exploreX=exploreY=0;break;
+                case libui::Action::View:isoPreview=!isoPreview;break;
+                case libui::Action::Previous:--mapIndex;loadPreview();break;
+                case libui::Action::Next:++mapIndex;loadPreview();break;
+                case libui::Action::Rescan:requestInventoryScan(storedRoot);break;
+                default:break;
+            }
             pointerDown=dragging=false;return;
         }
-        if(pointerDown && !missionMenu && !guideOpen && !restartPrompt && ui::mapButton.contains(downX,downY) && ui::mapButton.contains(x,y)){saveField(true);stopFieldAudio();mapBrowser=true;loadPreview();pointerDown=dragging=false;return;}
+        if(pointerDown && !missionMenu && !guideOpen && !restartPrompt && ui::mapButton.contains(downX,downY) && ui::mapButton.contains(x,y)){saveField(true);stopFieldAudio();mapBrowser=true;if(!transfer.busy())loadPreview();pointerDown=dragging=false;return;}
         if(pointerDown){
             motion(x,y);
             if(dragging && boxSelect&&!guideOpen&&!missionMenu&&!restartPrompt){
@@ -1713,19 +1757,35 @@ extern "C" int SDL_main(int, char**) {
         }
 
         std::string importPath;
+        bool revealLibrary=false,receivedPath=false;
+        const bool wasCopying=transfer.busy();
         {
             std::lock_guard<std::mutex> lock(g_importMutex);
+            if(g_progressPending){transfer=g_pendingProgress;g_progressPending=false;}
             if (g_importPending) {
                 importPath = g_pendingImportPath;
+                revealLibrary=g_revealLibrary;receivedPath=true;
                 g_importPending = false;
             }
         }
-        if (!importPath.empty()) {
-            loadImportedSprite(renderer, importPath);
+        if(!wasCopying&&transfer.busy()&&(mapBrowser||inventoryOpen||originalExplore)){
+            stopPreviewAudio();mapBrowser=true;inventoryOpen=originalExplore=false;
+            pointerDown=dragging=pinching=false;
+        }
+        if (receivedPath) {
             requestInventoryScan(importPath);
-            stopFieldAudio();pointerDown=dragging=pinching=false;
+            resourceDiagnostics={};
+            if(inventoryOpen){inventoryOpen=false;mapBrowser=true;}
+            if(revealLibrary&&!mapBrowser){
+                saveField(true);stopFieldAudio();mapBrowser=true;guideOpen=missionMenu=restartPrompt=false;
+                pointerDown=dragging=pinching=false;
+            }
         }
         pollInventoryScan();
+        if((mapBrowser||inventoryOpen)&&inventoryReady&&!transfer.busy()&&!pendingResourceRoot.empty()){
+            auto root=std::move(pendingResourceRoot);pendingResourceRoot.clear();
+            loadImportedSprite(renderer,root);
+        }
 
         // Clear the complete drawable before drawing inside SDL's 16:9 logical
         // viewport. Without this, letterbox regions on taller displays can show
@@ -1781,16 +1841,25 @@ extern "C" int SDL_main(int, char**) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_batpham_aoe_MainActivity_nativeGameDataImported(
-        JNIEnv* env, jclass, jstring path) {
+        JNIEnv* env, jclass, jstring path,jint revealLibrary) {
     if (!path) return;
     const char* chars = env->GetStringUTFChars(path, nullptr);
     if (!chars) return;
     {
         std::lock_guard<std::mutex> lock(g_importMutex);
         g_pendingImportPath.assign(chars);
+        g_revealLibrary=revealLibrary!=0;
         g_importPending = true;
     }
     env->ReleaseStringUTFChars(path, chars);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_batpham_aoe_MainActivity_nativeImportProgress(JNIEnv*,jclass,jint phase,jlong bytes,jint files){
+    if(phase<0||phase>4||bytes<0||files<0)return;
+    std::lock_guard<std::mutex> lock(g_importMutex);
+    g_pendingProgress={static_cast<libui::TransferPhase>(phase),static_cast<std::uint64_t>(bytes),static_cast<unsigned>(files)};
+    g_progressPending=true;
 }
 
 #ifdef __ANDROID__
