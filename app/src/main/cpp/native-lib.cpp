@@ -479,23 +479,81 @@ bool readBinaryFile(const std::filesystem::path& path, std::vector<std::uint8_t>
     return static_cast<bool>(file.read(reinterpret_cast<char*>(bytes.data()), length));
 }
 
-std::filesystem::path findGameFile(const std::filesystem::path& root, const std::string& wanted) {
+std::string lowerFilename(const std::filesystem::path& path) {
+    std::string name = path.filename().string();
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
+}
+
+bool isExpansionData(const std::filesystem::path& path) {
+    return lowerFilename(path.parent_path()) == "data2";
+}
+
+// Keep a deterministic order; expansion archives are overlays, not replacements.
+std::vector<std::filesystem::path> findGameFiles(const std::filesystem::path& root,
+                                                  const std::string& wanted,
+                                                  bool preferExpansion) {
     std::error_code ec;
     std::vector<std::filesystem::path> matches;
     for (std::filesystem::recursive_directory_iterator it(
              root, std::filesystem::directory_options::skip_permission_denied, ec), end;
          it != end; it.increment(ec)) {
         if (ec) { ec.clear(); continue; }
-        if (!it->is_regular_file(ec)) continue;
-        std::string name = it->path().filename().string();
-        std::transform(name.begin(), name.end(), name.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (name == wanted) matches.push_back(it->path());
+        if (it->is_regular_file(ec) && lowerFilename(it->path()) == wanted)
+            matches.push_back(it->path());
     }
-    if (matches.empty()) return {};
-    std::sort(matches.begin(), matches.end(),
-              [](const auto& a, const auto& b) { return a.string().size() < b.string().size(); });
-    return matches.front();
+    auto rank = [preferExpansion](const std::filesystem::path& path) {
+        if (isExpansionData(path)) return preferExpansion ? 0 : 2;
+        if (lowerFilename(path.parent_path()) == "data") return preferExpansion ? 1 : 0;
+        return preferExpansion ? 2 : 1;
+    };
+    std::sort(matches.begin(), matches.end(), [&](const auto& a, const auto& b) {
+        if (rank(a) != rank(b)) return rank(a) < rank(b);
+        if (a.string().size() != b.string().size()) return a.string().size() < b.string().size();
+        return a.generic_string() < b.generic_string();
+    });
+    return matches;
+}
+
+struct ArchiveLayer {
+    std::filesystem::path path;
+    std::vector<std::uint8_t> bytes;
+};
+
+std::vector<ArchiveLayer> loadArchiveLayers(const std::filesystem::path& root,
+                                            const std::string& wanted,
+                                            bool preferExpansion) {
+    std::vector<ArchiveLayer> layers;
+    bool loadedBase = false, loadedExpansion = false;
+    for (const auto& path : findGameFiles(root, wanted, preferExpansion)) {
+        bool& loaded = isExpansionData(path) ? loadedExpansion : loadedBase;
+        if (loaded) continue;
+        ArchiveLayer layer{path, {}};
+        if (!readBinaryFile(path, layer.bytes)) {
+            SDL_Log("Cannot read archive: %s", path.string().c_str());
+            continue;
+        }
+        layers.push_back(std::move(layer));
+        loaded = true;
+    }
+    return layers;
+}
+
+bool findLayeredResource(const std::vector<ArchiveLayer>& layers, const char* extension,
+                         std::uint32_t id, aoe::genie::ByteView& resource,
+                         std::string* error = nullptr) {
+    resource = {};
+    std::string lastError = "No readable archive layer";
+    for (const auto& layer : layers) {
+        if (aoe::genie::findDrsResource({layer.bytes.data(), layer.bytes.size()},
+                                         extension, id, resource, &lastError)) {
+            if (error) error->clear();
+            return true;
+        }
+    }
+    if (error) *error = lastError;
+    return false;
 }
 
 struct OriginalScenario { std::filesystem::path path; unsigned width,height; };
@@ -582,48 +640,53 @@ bool inspectDat(const std::filesystem::path& path) {
     if(!valid || std::memcmp(decoded.data(),"VER 3.7",8)!=0) return false;
     decoded.resize(size);
     datGraphics.clear();
-    if(parseGraphicCatalog(decoded)) SDL_Log("DAT graphic catalog: %zu entries",datGraphics.size());
-    else SDL_Log("DAT graphic catalog unsupported; using fallback");
-    SDL_Log("AOE DAT verified: %s (%lu decoded bytes)",path.string().c_str(),static_cast<unsigned long>(size));
+    if(!parseGraphicCatalog(decoded)) {
+        SDL_Log("DAT graphic catalog unsupported: %s",path.string().c_str());
+        return false;
+    }
+    SDL_Log("DAT graphic catalog: %zu entries (%s)",datGraphics.size(),path.string().c_str());
     return true;
 }
 
 bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
     datGraphics.clear();
-    const auto dat=findGameFile(root,"empires.dat");
-    if(!dat.empty() && !inspectDat(dat)) SDL_Log("AOE DAT validation failed");
-    const auto interfacePath = findGameFile(root, "interfac.drs");
-    const auto graphicsPath = findGameFile(root, "graphics.drs");
-    if (interfacePath.empty() || graphicsPath.empty()) {
-        SDL_Log("AOE import: Interfac.drs or graphics.drs was not found.");
+    bool preferExpansion = false;
+    for (const auto& dat : findGameFiles(root, "empires.dat", true)) {
+        if (inspectDat(dat)) {
+            preferExpansion = isExpansionData(dat);
+            break;
+        }
+        SDL_Log("DAT validation failed: %s", dat.string().c_str());
+    }
+    const auto interfaceLayers = loadArchiveLayers(root, "interfac.drs", preferExpansion);
+    const auto graphicsLayers = loadArchiveLayers(root, "graphics.drs", preferExpansion);
+    if (interfaceLayers.empty() || graphicsLayers.empty()) {
+        SDL_Log("AOE import: readable interface or graphics archives were not found.");
         return false;
     }
-    std::vector<std::uint8_t> interfaceBytes, graphicsBytes;
-    if (!readBinaryFile(interfacePath, interfaceBytes) ||
-        !readBinaryFile(graphicsPath, graphicsBytes)) {
-        SDL_Log("AOE import: unable to read DRS archives.");
-        return false;
-    }
-    aoe::genie::ByteView paletteResource, spriteResource;
     std::string error;
-    if (!aoe::genie::findDrsResource(
-            {interfaceBytes.data(), interfaceBytes.size()}, "anib", 50500,
-            paletteResource, &error)) {
-        SDL_Log("AOE palette lookup failed: %s", error.c_str());
-        return false;
-    }
     std::array<aoe::genie::Rgba, 256> palette{};
     std::size_t paletteSize = 0;
-    if (!aoe::genie::parseJascPalette(paletteResource, palette, paletteSize, &error)) {
-        SDL_Log("AOE palette parse failed: %s", error.c_str());
+    // A partial expansion archive may omit the palette, so try each layer.
+    for (const auto& layer : interfaceLayers) {
+        aoe::genie::ByteView paletteResource;
+        if (aoe::genie::findDrsResource({layer.bytes.data(), layer.bytes.size()}, "anib", 50500,
+                                        paletteResource, &error) &&
+            aoe::genie::parseJascPalette(paletteResource, palette, paletteSize, &error)) break;
+        paletteSize = 0;
+    }
+    if (!paletteSize) {
+        SDL_Log("AOE palette lookup or parse failed: %s", error.c_str());
         return false;
     }
+    SDL_Log("AOE archive layers: graphics=%zu interface=%zu expansion=%s",
+            graphicsLayers.size(), interfaceLayers.size(), preferExpansion ? "yes" : "no");
     for(auto& tiles:g_terrain){for(auto* tex:tiles)SDL_DestroyTexture(tex);tiles.clear();}
-    std::vector<std::uint8_t> terrainBytes;
-    if (readBinaryFile(findGameFile(root, "terrain.drs"), terrainBytes)) {
+    const auto terrainLayers = loadArchiveLayers(root, "terrain.drs", preferExpansion);
+    if (!terrainLayers.empty()) {
         for (unsigned i=0; i<g_terrain.size(); ++i) {
             aoe::genie::ByteView tile;
-            if (!aoe::genie::findDrsResource({terrainBytes.data(),terrainBytes.size()}, "pls",15000+i,tile,&error)) continue;
+            if (!findLayeredResource(terrainLayers, "pls",15000+i,tile,&error)) continue;
             for(unsigned frame=0;frame<25;++frame){
             aoe::genie::SlpFrame f;
             if(!aoe::genie::decodeSlpFrame(tile,frame,1,palette,paletteSize,f,&error))break;
@@ -683,7 +746,7 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
         }
         SDL_Log("Sprite role %zu: SLP %u",role,id);
         aoe::genie::ByteView slp;
-        if(!id || !aoe::genie::findDrsResource({graphicsBytes.data(),graphicsBytes.size()},"pls",id,slp,&error)) continue;
+        if(!id || !findLayeredResource(graphicsLayers,"pls",id,slp,&error)) continue;
         for(unsigned i=0;i<frameLimit;++i) {
             aoe::genie::SlpFrame f;
             if(!aoe::genie::decodeSlpFrame(slp,i,(role==4||role==5||role==9)?2:1,palette,paletteSize,f,&error)) break;
@@ -697,6 +760,9 @@ bool loadImportedSprite(SDL_Renderer* renderer, const std::string& root) {
             set.push_back({tex,int(f.width),int(f.height),f.hotspotX,f.hotspotY});
         }
     }
+    const auto loadedRoles = std::count_if(spriteSets.begin(), spriteSets.end(),
+                                           [](const auto& set) { return !set.empty(); });
+    SDL_Log("AOE sprite roles loaded: %zu/%zu",static_cast<std::size_t>(loadedRoles),spriteSets.size());
     return true;
 }
 bool drawAsset(SDL_Renderer* renderer,int role,int x,int y,bool animate,int facing=0) {
