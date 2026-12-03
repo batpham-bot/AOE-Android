@@ -136,26 +136,51 @@ jobs:
           test -s smoke-output/pid-fixture.txt
           adb logcat -d > smoke-output/logcat-fixture.txt
           grep -F 'Original scenarios available: 1' smoke-output/logcat-fixture.txt
-          adb exec-out screencap -p > smoke-output/02-synthetic-map-library.png
-          # Tap FIELD TEST then the BUILD tab using the screenshot's dimensions.
+          # Check visible screen state, not only process survival. Detect the
+          # SDL header bounds so Android system bars do not offset taps.
+          if ! python3 -c 'import PIL'; then
+            python3 -m pip install --target "$RUNNER_TEMP/smoke-python" Pillow
+            export PYTHONPATH="$RUNNER_TEMP/smoke-python:${PYTHONPATH:-}"
+          fi
           python3 - <<'PY'
-          import struct, subprocess, time
+          from PIL import Image
+          from io import BytesIO
           from pathlib import Path
-          image=Path('smoke-output/02-synthetic-map-library.png').read_bytes()
-          assert image[:8]==b'\x89PNG\r\n\x1a\n'
-          w,h=struct.unpack('>II',image[16:24])
-          assert w>h,(w,h)
-          scale=min(w/960,h/540)
-          def tap(x,y):
-              px=round((w-960*scale)/2+x*scale)
-              py=round((h-540*scale)/2+y*scale)
+          import subprocess, time
+          def screenshot():
+              raw=subprocess.check_output(['adb','exec-out','screencap','-p'])
+              return raw,Image.open(BytesIO(raw)).convert('RGB')
+          def bounds(im,color):
+              for y in range(im.height//3):
+                  if im.getpixel((10,y))==color:
+                      row=[x for x in range(im.width) if im.getpixel((x,y))==color]
+                      if len(row)>im.width*0.7:
+                          return min(row),y,(max(row)-min(row)+1)/960
+              return None
+          def point(b,x,y):
+              return round(b[0]+x*b[2]),round(b[1]+y*b[2])
+          def wait_screen(name,color,check=lambda im,b: True):
+              deadline=time.monotonic()+60
+              while time.monotonic()<deadline:
+                  raw,im=screenshot()
+                  b=bounds(im,color)
+                  if b and check(im,b):
+                      Path('smoke-output',name).write_bytes(raw)
+                      print(name,'visible; SDL bounds:',b,flush=True)
+                      return b
+                  time.sleep(2)
+              Path('smoke-output','failed-'+name).write_bytes(raw)
+              raise RuntimeError('Expected visible screen missing: '+name)
+          def tap(b,x,y):
+              px,py=point(b,x,y)
               subprocess.check_call(['adb','shell','input','tap',str(px),str(py)])
-          tap(865,25)
-          time.sleep(2)
-          tap(470,470)
-          time.sleep(2)
+          map_bounds=wait_screen('02-synthetic-map-library.png',(29,48,53))
+          tap(map_bounds,865,25)
+          field_bounds=wait_screen('03-field-test.png',(25,39,47))
+          tap(field_bounds,470,470)
+          wait_screen('04-build-tab.png',(25,39,47),
+                      lambda im,b: im.getpixel(point(b,400,459))==(45,109,104))
           PY
-          adb exec-out screencap -p > smoke-output/03-field-test.png
           adb shell pidof "$pkg" | tee smoke-output/pid-after-taps.txt
           test -s smoke-output/pid-after-taps.txt
           adb logcat -d > smoke-output/logcat-final.txt
