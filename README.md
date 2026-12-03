@@ -76,7 +76,16 @@ The confirmation checks the actual route and charges only on success. CANCEL
 leaves resources and worker orders unchanged. Box selection only starts in
 the unobstructed battlefield; dragging across controls does not issue orders.
 In ECONOMY,
-IDLE CREW cycles between available workers and centers the camera. SQUADS has
+IDLE CREW cycles between available workers and centers the camera. The Vietnamese
+ECONOMY > Quản lý panel pauses the simulation and shows stock, carried cargo,
+assigned gatherers (including return trips), and remaining resources at
+currently visible sites only. Choose idle or explicitly selected crew and
+assign one worker or all of them to a resource type. Deterministic route scoring spreads work
+between reachable sites; normal gathering and delivery rules still apply.
+Chọn dân rảnh selects all idle workers and centers the camera. ORDERS > Bỏ chọn
+clears the selection without stopping workers; tap a visible resource site
+to inspect its actual remaining amount and workforce. No new save fields.
+SQUADS has
 three temporary control groups: SET stores the current selection; SELECT
 recalls its surviving units. Keyboard Ctrl+1/2/3 and 1/2/3 provide the same
 functions; Space toggles pause. Control groups reset on new or loaded matches.

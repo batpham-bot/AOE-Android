@@ -27,7 +27,13 @@ CÀI ĐẶT APK ARM64
    Khó (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).
    Mọi mức dùng cùng chi phí; độ khó được lưu và giữ khi chuyển nhiệm vụ.
    Bản lưu cũ v1/v2 vẫn đọc được ở mức Thường; v3 giữ mức độ khó.
-7. Kinh tế > Dân rảnh để tìm công nhân rảnh. Đội quân > Lập đội 1/2/3 lưu
+7. Kinh tế > Dân rảnh để tìm từng công nhân rảnh. Kinh tế > Quản lý
+   xem tồn kho, hàng đang mang, công nhân thu thập và nguồn tài nguyên
+   còn nhìn thấy. Chọn Dân rảnh hoặc Dân đã chọn, chọn Số lượng (1 hoặc Tất cả), rồi Phân công ở hàng
+   tài nguyên cần lấy. Trận tạm dừng khi xem bảng. Chọn dân rảnh chọn
+   toàn bộ công nhân rảnh và đưa camera tới nhóm. Mệnh lệnh > Bỏ chọn
+   không dừng công việc; chạm nguồn tài nguyên để xem lượng còn lại.
+   Đội quân > Lập đội 1/2/3 lưu
    nhóm đang chọn; Chọn đội 1/2/3 chọn lại và đưa camera tới nhóm.
    Nhóm tạm thời được xóa khi bắt đầu hoặc tải lại trận.
 8. Chọn quân chiến đấu, Mệnh lệnh > Tuần tra, chạm điểm đến để tuần tra
