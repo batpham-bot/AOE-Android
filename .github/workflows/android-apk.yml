@@ -20,6 +20,9 @@ jobs:
         with:
           submodules: true
 
+      - name: Check bounded Gradle retry behavior
+        run: bash tools/test_build_arm64_retry.sh
+
       - name: Run synthetic native resource, layout and RTS regression checks
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_resource_inventory.cpp app/src/main/cpp/resource_inventory.cpp -lz -o "$RUNNER_TEMP/test-resource-inventory"
@@ -72,9 +75,10 @@ jobs:
         with:
           gradle-version: '8.9'
           validate-wrappers: false
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/android-bootstrap') }}
 
       - name: Build ARM64 debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: bash tools/build_arm64_apk.sh
 
       - name: Prepare installation ZIP contents
         run: |
