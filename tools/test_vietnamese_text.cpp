@@ -46,6 +46,8 @@ int main(){
     for(auto formation:{rts::Formation::Compact,rts::Formation::Line,rts::Formation::Column})
         assert(vi::width(rts::formationButtonLabel(formation),1)<=actionRect(6,commands(Page::Squads).count).w-10);
     for(unsigned slot=0;slot<3;++slot)assert(vi::width(rts::groupRecallLabel(slot,60),1)<=actionRect(slot*2+1,commands(Page::Squads).count).w-10);
+    for(const auto* label:{"Còn 12 giây","Hết chỗ dân","Tắc lối ra","Chờ xuất quân","Chưa xây xong","Chờ khoảng 24 giây"})
+        assert(vi::width(label,1)<=queueSlot(0,0).w-10);
     for(const auto& p:guidePages){
         assert(vi::width(p.title,3)<=520);
         for(const auto* line:p.lines)assert(vi::width(line,2)<=636);

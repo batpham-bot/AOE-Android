@@ -25,8 +25,9 @@ inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,
 constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
 constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
-inline constexpr Rect producerPanel{108,100,744,330},producerPrev{128,386,150,32},
-    producerNext{288,386,150,32},producerClose{682,386,150,32};
+inline constexpr Rect producerPanel{88,88,784,366},producerPrev{108,407,150,34},
+    producerNext{268,407,150,34},producerClose{702,407,150,34},
+    producerPriority{108,363,176,34},producerCancelJob{294,363,176,34};
 inline constexpr unsigned producersPerPage=4;
 inline constexpr Rect economyPanel{100,100,760,330},
     economyIdle{120,136,174,32},economySelected{304,136,174,32},
@@ -34,8 +35,14 @@ inline constexpr Rect economyPanel{100,100,760,330},
 inline constexpr Rect economyRow(unsigned i){return {120,180+44*int(i),720,40};}
 inline constexpr Rect economyAssign(unsigned i){return {690,economyRow(i).y+4,142,32};}
 constexpr int economyHit(int x,int y){for(unsigned i=0;i<4;++i)if(economyAssign(i).contains(x,y))return int(i);return -1;}
-inline constexpr Rect producerRow(unsigned i){return {128,151+54*int(i),704,49};}
-inline constexpr Rect queueSlot(unsigned row,unsigned slot){return {370+150*int(slot),producerRow(row).y+8,143,32};}
+inline constexpr Rect producerRow(unsigned i){return {108,142+49*int(i),744,44};}
+inline constexpr Rect producerName(unsigned i){const auto q=producerRow(i);return {q.x,q.y,234,q.h};}
+inline constexpr Rect queueSlot(unsigned row,unsigned slot){return {350+166*int(slot),producerRow(row).y+4,158,36};}
+constexpr int producerSlotHit(unsigned row,int x,int y){
+    if(row>=producersPerPage)return -1;
+    for(unsigned slot=0;slot<3;++slot)if(queueSlot(row,slot).contains(x,y))return int(slot);
+    return -1;
+}
 constexpr int producerHit(int x,int y){for(unsigned i=0;i<producersPerPage;++i)if(producerRow(i).contains(x,y))return int(i);return -1;}
 // A non-destructive in-match help overlay; navigation uses the same
 // rectangles for drawing and touch dispatch.
@@ -64,7 +71,7 @@ inline constexpr std::array<GuidePage,5> guidePages{{
     {"Huấn luyện và nghiên cứu",{{"Xây doanh trại để đào tạo bộ binh và xạ thủ.",
         "Nâng cấp mở khóa xưởng máy và tháp canh.",
         "Huấn luyện giữ trước tài nguyên và chỗ dân số.",
-        "Huấn luyện > Sản xuất: xem tất cả công trình sản xuất.",
+        "Sản xuất: chạm ô lệnh để hủy hoặc đưa lên kế tiếp.",
         "Huấn luyện > Tập kết: đặt điểm đến cho quân mới.",
         "Nút lệnh hiển thị chi phí, hàng đợi và điều kiện mở khóa."}}},
     {"Nhiệm vụ và lưu trận",{{"Trận đấu > Nhiệm vụ: chọn nhiệm vụ và độ khó.",

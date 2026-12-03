@@ -62,8 +62,16 @@ Cost strips also show the real command prerequisites: remaining queue space,
 missing producer, population reservation, tier limit or insufficient stock.
 Tapping a restricted action explains why, without charging resources.
 TRAIN > PRODUCERS pauses time to list owned production buildings (including
-unfinished sites), all three queue slots and the active job timer. Tap a site
-to select it, center the camera and return to training; CREW is available
+unfinished sites), all three queue slots with active progress, estimated waiting time and
+specific completed-job blocks (population limit or no free spawn).
+Tap a building name to select it, center the camera and return to training.
+Tap an occupied queue slot instead to manage that job: cancel refunds its
+paid cost and population reservation; canceling the active job resets
+progress for the next job. Lên kế tiếp moves a waiting third-slot job
+ahead of the second slot, without interrupting current production.
+Automatic producer choice prefers non-stalled exits, then least remaining
+training work, with stable ID ties; explicit producer selection is honored.
+CREW is available
 in both TRAIN and ECONOMY. CLOSE returns without changing selection.
 Units wait for a free spawn cell. RESEARCH unlocks later-tier buildings and
 improves combat or collection. ORDERS selects groups, stops units, returns

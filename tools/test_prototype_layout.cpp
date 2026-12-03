@@ -45,12 +45,18 @@ int main(){
         const auto row=producerRow(i);
         assert(producerPanel.contains(row.x,row.y)&&producerPanel.contains(row.x+row.w-1,row.y+row.h-1));
         assert(producerHit(row.x+5,row.y+5)==int(i)&&producerHit(row.x,row.y+row.h)==-1);
+        const auto name=producerName(i);
+        assert(row.contains(name.x,name.y)&&row.contains(name.x+name.w-1,name.y+name.h-1));
+        assert(producerSlotHit(i,name.x,name.y)==-1);
         for(unsigned j=0;j<3;++j){
             auto q=queueSlot(i,j);
             assert(row.contains(q.x,q.y)&&row.contains(q.x+q.w-1,q.y+q.h-1));
+            assert(!name.contains(q.x,q.y)&&producerSlotHit(i,q.x,q.y)==int(j));
+            assert(producerSlotHit(i,q.x+q.w-1,q.y+q.h-1)==int(j));
+            assert(producerSlotHit(i,q.x+q.w,q.y)==-1);
         }
     }
-    for(auto r:{producerPrev,producerNext,producerClose})
+    for(auto r:{producerPrev,producerNext,producerClose,producerPriority,producerCancelJob})
         assert(producerPanel.contains(r.x,r.y)&&producerHit(r.x,r.y)==-1);
     assert(!viewport.contains(mapButton.x,mapButton.y));
     assert(viewport.contains(minimap.x,minimap.y));

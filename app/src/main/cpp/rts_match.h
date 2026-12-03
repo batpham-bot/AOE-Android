@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <cstddef>
 
 namespace aoe::rts {
 // Original test rules and fixed board; no imported game definitions or levels.
@@ -52,6 +54,7 @@ inline constexpr const char* orderName(Order o){
     }
 }
 enum class Research { None, Tier, Power, Armor, Logistics };
+enum class ProductionState { Unfinished, Empty, Training, Ready, NoCapacity, ExitBlocked };
 enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
 inline const char* resultText(Result result){
     switch(result){
@@ -459,25 +462,72 @@ struct Match {
         }
         return Result::Blocked;
     }
-    Result cancelLast(int owner,Id id){
+    Result queueJobCheck(int owner,Id id,std::size_t slot)const{
+        const auto* b=building(id);
+        return b&&b->owner==owner&&b->complete()&&producer(b->kind)&&slot<b->queue.size()?Result::Ok:Result::Invalid;
+    }
+    Result cancelJob(int owner,Id id,std::size_t slot){
+        const auto check=queueJobCheck(owner,id,slot);
+        if(check!=Result::Ok)return check;
         auto* b=building(id);
-        if(!b||b->owner!=owner||b->queue.empty())return Result::Invalid;
-        // Cancel the last reserved job; no unit was created, so refund its cost.
-        const auto& cost=spec(b->queue.back()).cost;
+        const auto& cost=spec(b->queue[slot]).cost;
         for(unsigned i=0;i<4;++i)teams[owner].stock[i]+=cost[i];
-        b->queue.pop_back();
-        if(b->queue.empty())b->trainRemaining=0;
+        b->queue.erase(b->queue.begin()+static_cast<std::ptrdiff_t>(slot));
+        // Canceling the running job discards its progress. The next job
+        // starts from its own full duration; other cancellations preserve it.
+        if(slot==0)b->trainRemaining=b->queue.empty()?0:spec(b->queue.front()).train;
         return Result::Ok;
+    }
+    Result cancelLast(int owner,Id id){
+        const auto* b=building(id);
+        return !b||b->queue.empty()?Result::Invalid:cancelJob(owner,id,b->queue.size()-1);
+    }
+    Result prioritizeCheck(int owner,Id id,std::size_t slot)const{
+        return slot>1?queueJobCheck(owner,id,slot):Result::Invalid;
+    }
+    Result prioritizeJob(int owner,Id id,std::size_t slot){
+        const auto check=prioritizeCheck(owner,id,slot);
+        if(check!=Result::Ok)return check;
+        auto* b=building(id);
+        const auto job=b->queue[slot];
+        b->queue.erase(b->queue.begin()+static_cast<std::ptrdiff_t>(slot));
+        b->queue.insert(b->queue.begin()+1,job);
+        return Result::Ok;
+    }
+    std::optional<Cell> freeSpawn(const Building& b)const{
+        for(auto p:neighbors(b.cell))if(!blocked(p)&&!occupied(p))return p;
+        return {};
+    }
+    ProductionState productionState(const Building& b)const{
+        if(!b.complete()||!producer(b.kind))return ProductionState::Unfinished;
+        if(b.queue.empty())return ProductionState::Empty;
+        if(b.trainRemaining>0)return ProductionState::Training;
+        if(population(b.owner)>=capacity(b.owner))return ProductionState::NoCapacity;
+        return freeSpawn(b)?ProductionState::Ready:ProductionState::ExitBlocked;
+    }
+    static int remainingQueueWork(const Building& b){
+        int ticks=b.trainRemaining;
+        for(std::size_t slot=1;slot<b.queue.size();++slot)ticks+=spec(b.queue[slot]).train;
+        return ticks;
     }
     struct TrainingOffer {Result result;Id producer=0;};
     TrainingOffer trainingOffer(int owner,UnitKind kind,Id preferred=0)const{
         if(teams[owner].tier<spec(kind).tier)return {Result::NeedsTier};
         if(population(owner)+queued(owner)>=capacity(owner))return {Result::NoCapacity};
         if(!canPay(owner,spec(kind).cost))return {Result::NoFunds};
-        const Building* best=nullptr;bool producer=false;
+        const Building* best=nullptr;bool producer=false,bestStalled=false;int bestWork=0;
         for(const auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==spec(kind).producer&&(!preferred||b.id==preferred)){
             producer=true;
-            if(b.queue.size()<3&&(!best||b.queue.size()<best->queue.size()))best=&b;
+            if(b.queue.size()>=3)continue;
+            // Prefer a producer with at least one usable exit now, then
+            // the least remaining paid work; break ties by stable ID.
+            // A blocked producer remains eligible if explicitly chosen or
+            // if no other producer has a free exit.
+            const bool stalled=!freeSpawn(b);
+            const int work=remainingQueueWork(b);
+            if(!best||(bestStalled&&!stalled)||(stalled==bestStalled&&(work<bestWork||(work==bestWork&&b.id<best->id)))){
+                best=&b;bestWork=work;bestStalled=stalled;
+            }
         }
         if(!best)return {producer?Result::QueueFull:Result::NoProducer};
         return {Result::Ok,best->id};
@@ -703,8 +753,8 @@ struct Match {
         if(b.queue.empty())return;
         if(b.trainRemaining>0)--b.trainRemaining;
         if(b.trainRemaining>0||population(b.owner)>=capacity(b.owner))return;
-        for(auto p:neighbors(b.cell))if(!blocked(p)&&!occupied(p)){
-            const Id spawned=addUnit(b.owner,b.queue.front(),p);b.queue.pop_front();if(b.owner==0)events|=Completed;
+        if(auto p=freeSpawn(b)){
+            const Id spawned=addUnit(b.owner,b.queue.front(),*p);b.queue.pop_front();if(b.owner==0)events|=Completed;
             if(b.hasRally)moveGroup({spawned},b.rally);
             b.trainRemaining=b.queue.empty()?0:spec(b.queue.front()).train;return;
         }

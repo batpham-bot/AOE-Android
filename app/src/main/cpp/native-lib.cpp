@@ -84,7 +84,9 @@ bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,att
 eco::Scope economyScope=eco::Scope::Idle;
 bool economyAll=false;
 std::string economyStatus;
-unsigned guidePage=0,producerPage=0;
+unsigned guidePage=0,producerPage=0,producerJobSlot=0;
+rts::Id producerJobId=0;
+std::string producerStatus;
 rts::Mission pendingMission=rts::Mission::Outpost;
 rts::Difficulty pendingDifficulty=rts::Difficulty::Standard;
 bool fieldSounds=true,autoSaveEnabled=true;
@@ -194,6 +196,34 @@ void groupCommand(unsigned slot,bool assign){
         focusSelection();fieldStatus="Đội "+std::to_string(slot+1)+" đã chọn";
     }
 }
+void clearProducerJob(){
+    producerJobId=0;producerJobSlot=0;producerStatus.clear();
+}
+void chooseProducerJob(rts::Id id,unsigned slot){
+    clearProducerJob();
+    if(field.queueJobCheck(0,id,slot)!=rts::Result::Ok){producerStatus="Ô lệnh trống";return;}
+    producerJobId=id;producerJobSlot=slot;
+}
+void editProducerJob(bool prioritize){
+    const auto* b=field.building(producerJobId);
+    if(!b||field.queueJobCheck(0,producerJobId,producerJobSlot)!=rts::Result::Ok){
+        clearProducerJob();producerStatus="Chọn ô lệnh trước";return;
+    }
+    const auto kind=b->queue[producerJobSlot];
+    const auto result=prioritize?field.prioritizeJob(0,producerJobId,producerJobSlot):field.cancelJob(0,producerJobId,producerJobSlot);
+    cue(result==rts::Result::Ok?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);
+    if(result!=rts::Result::Ok){
+        producerStatus=prioritize?(producerJobSlot==0?"Không đổi lệnh đang chạy":"Lệnh đã ở vị trí kế tiếp"):"Không thể hủy lệnh";return;
+    }
+    if(prioritize){
+        producerJobSlot=1;
+        producerStatus=std::string(rts::spec(kind).name)+" sẽ được huấn luyện kế tiếp";
+    }else{
+        clearProducerJob();
+        producerStatus=std::string("Đã hủy ")+rts::spec(kind).name+" / Hoàn "+costLabel(rts::spec(kind).cost);
+    }
+    fieldStatus=producerStatus;
+}
 void focusProducer(rts::Id id){
     if(const auto* b=field.building(id);b&&b->owner==0&&rts::Match::producer(b->kind)){
         selection.clear();selectedBuilding=id;placing.reset();placementSite.reset();
@@ -257,7 +287,7 @@ void commandAction(ui::Action action){
         clearFieldSelection();fieldStatus="Đã bỏ chọn";return;
     }
     if(action==ui::Action::Producers){
-        producerOpen=true;producerPage=0;stopFieldAudio();return;
+        producerOpen=true;producerPage=0;clearProducerJob();stopFieldAudio();return;
     }
     inspectedNode=-1;
     // An active placement can always be canceled, even if resources changed
@@ -1345,7 +1375,7 @@ void drawContextHud(SDL_Renderer* r){
             done=b->work;total=info.work;
         }else if(!b->queue.empty()){
             const auto& job=rts::spec(b->queue.front());
-            status+=" / "+std::string(job.name)+(b->trainRemaining>0?" "+std::to_string((b->trainRemaining+rts::hz-1)/rts::hz)+" giây":" Chờ");
+            status+=" / "+std::string(job.name)+" "+offers::productionStatus(field,*b);
             status+=" Chờ "+std::to_string(b->queue.size());
             total=job.train;done=total-b->trainRemaining;
         }else{
@@ -1388,35 +1418,51 @@ void drawContextHud(SDL_Renderer* r){
 void drawProducerPanel(SDL_Renderer* r){
     const auto ids=offers::producers(field,0);
     const unsigned pages=std::max(1u,unsigned((ids.size()+ui::producersPerPage-1)/ui::producersPerPage));
-    producerPage=std::min(producerPage,pages-1);
+    if(producerPage>=pages){producerPage=pages-1;clearProducerJob();}
     const auto panel=ui::producerPanel;
     fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
     fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
-    hudText(r,128,108,"Công trình sản xuất",3,500);
-    hudText(r,650,117,std::to_string(producerPage+1)+"/"+std::to_string(pages),2);
-    hudText(r,128,132,"Chạm công trình để chọn / Đã tạm dừng",2,694);
-    if(ids.empty())hudText(r,128,203,"Chưa có công trình sản xuất",3);
+    hudText(r,108,94,"Công trình sản xuất",3,500);
+    hudText(r,650,105,std::to_string(producerPage+1)+"/"+std::to_string(pages),2);
+    hudText(r,108,122,"Chạm tên nhà để chọn; chạm ô lệnh để quản lý / Tạm dừng",2,744);
+    if(ids.empty())hudText(r,108,203,"Chưa có công trình sản xuất",3);
     for(unsigned row=0;row<ui::producersPerPage;++row){
         const auto i=producerPage*ui::producersPerPage+row;
         if(i>=ids.size())break;
         const auto* b=field.building(ids[i]);if(!b)continue;
         const auto q=ui::producerRow(row);
         fill(r,q.x,q.y,q.w,q.h,b->id==selectedBuilding?Color{38,84,81,255}:Color{31,50,62,255});
-        hudText(r,q.x+8,q.y+6,std::string(rts::spec(b->kind).name)+"  "+std::to_string(b->cell.x)+"/"+std::to_string(b->cell.y),2,232);
+        hudText(r,q.x+8,q.y+3,std::string(rts::spec(b->kind).name)+"  "+std::to_string(b->cell.x)+"/"+std::to_string(b->cell.y),2,218);
         const auto info=b->complete()?"Máu "+std::to_string(b->hp)+"  Chờ "+std::to_string(b->queue.size())+"/3"+(b->hasRally?" Tập kết":""):
             "Xây "+std::to_string(100*b->work/std::max(1,rts::spec(b->kind).work))+"%";
-        hudText(r,q.x+8,q.y+22,info,2,232);
+        hudText(r,q.x+8,q.y+20,info,2,218);
         for(unsigned j=0;j<3;++j){
             const auto cell=ui::queueSlot(row,j);
             const bool has=j<b->queue.size(),active=has&&j==0;
-            fill(r,cell.x,cell.y,cell.w,cell.h,active?Color{45,109,104,255}:has?Color{43,65,76,255}:Color{20,37,47,255});
-            hudText(r,cell.x+5,cell.y+6,offers::jobLabel(*b,j),2,cell.w-12);
-            if(active){const auto& job=rts::spec(b->queue.front());contextBar(r,cell.x+5,cell.y+23,cell.w-10,job.train-b->trainRemaining,job.train,{111,190,165,255});}
+            const bool chosen=has&&b->id==producerJobId&&j==producerJobSlot;
+            fill(r,cell.x,cell.y,cell.w,cell.h,chosen?Color{102,89,49,255}:active?Color{45,109,104,255}:has?Color{43,65,76,255}:Color{20,37,47,255});
+            hudText(r,cell.x+5,cell.y+1,has?rts::spec(b->queue[j]).name:"Trống",2,cell.w-10);
+            hudText(r,cell.x+5,cell.y+17,offers::jobStatus(field,*b,j),1,cell.w-10);
+            if(active){const auto& job=rts::spec(b->queue.front());contextBar(r,cell.x+5,cell.y+30,cell.w-10,job.train-b->trainRemaining,job.train,{111,190,165,255});}
+            if(chosen)fill(r,cell.x,cell.y,cell.w,2,{240,199,107,255});
         }
     }
+    const bool canCancel=field.queueJobCheck(0,producerJobId,producerJobSlot)==rts::Result::Ok;
+    const bool canPrioritize=field.prioritizeCheck(0,producerJobId,producerJobSlot)==rts::Result::Ok;
+    std::string detail="Chọn một ô lệnh để đổi thứ tự hoặc hủy.";
+    if(canCancel){
+        const auto* b=field.building(producerJobId);
+        const auto kind=b->queue[producerJobSlot];
+        detail=std::string(rts::spec(kind).name)+" / Hoàn "+costLabel(rts::spec(kind).cost);
+        if(producerJobSlot==0)detail+=" / Hủy sẽ mất tiến độ lệnh đầu";
+    }
+    hudText(r,108,339,producerStatus.empty()?detail:producerStatus,2,744);
+    drawUiButton(r,ui::producerPriority,"Lên kế tiếp",canPrioritize);
+    drawUiButton(r,ui::producerCancelJob,"Hủy lệnh",canCancel);
+    hudText(r,485,369,canCancel?(producerJobSlot==0?"Lệnh đang huấn luyện":"Lệnh đang chờ"):"Chưa chọn lệnh",2,360);
     if(producerPage>0)drawUiButton(r,ui::producerPrev,"Trang trước");
     if(producerPage+1<pages)drawUiButton(r,ui::producerNext,"Trang sau");
-    hudText(r,455,397,"Số nhà "+std::to_string(ids.size()),2);
+    hudText(r,435,415,"Số nhà "+std::to_string(ids.size()),2,250);
     drawUiButton(r,ui::producerClose,"Đóng");
 }
 void drawEconomyPanel(SDL_Renderer* r){
@@ -1843,11 +1889,17 @@ extern "C" int SDL_main(int, char**) {
             const auto ids=offers::producers(field,0);
             const unsigned pages=std::max(1u,unsigned((ids.size()+ui::producersPerPage-1)/ui::producersPerPage));
             if(hit(ui::producerClose))producerOpen=false;
-            else if(hit(ui::producerPrev)&&producerPage>0)--producerPage;
-            else if(hit(ui::producerNext)&&producerPage+1<pages)++producerPage;
-            else if(int row=ui::producerHit(x,y);row>=0&&hit(ui::producerRow(unsigned(row)))){
+            else if(hit(ui::producerPrev)&&producerPage>0){--producerPage;clearProducerJob();}
+            else if(hit(ui::producerNext)&&producerPage+1<pages){++producerPage;clearProducerJob();}
+            else if(hit(ui::producerPriority))editProducerJob(true);
+            else if(hit(ui::producerCancelJob))editProducerJob(false);
+            else if(int row=ui::producerHit(x,y);row>=0){
                 const auto i=producerPage*ui::producersPerPage+unsigned(row);
-                if(i<ids.size())focusProducer(ids[i]);
+                if(i<ids.size()){
+                    const int slot=ui::producerSlotHit(unsigned(row),x,y);
+                    if(slot>=0){if(hit(ui::queueSlot(unsigned(row),unsigned(slot))))chooseProducerJob(ids[i],unsigned(slot));}
+                    else if(hit(ui::producerName(unsigned(row))))focusProducer(ids[i]);
+                }
             }
             return;
         }

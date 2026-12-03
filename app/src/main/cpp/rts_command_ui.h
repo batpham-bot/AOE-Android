@@ -67,10 +67,29 @@ inline Offer rally(const Match& m,int owner,Id producer){
 }
 inline Offer cancel(const Match& m,int owner,Id producer){
     const auto* b=m.building(producer);
-    if(!b||b->owner!=owner||!Match::producer(b->kind))
-        return {Result::Invalid,"Chọn công trình","Chọn công trình sản xuất"};
+    if(!b||b->owner!=owner||!b->complete()||!Match::producer(b->kind))
+        return {Result::Invalid,"Chọn công trình","Chọn công trình sản xuất hoàn chỉnh"};
     if(b->queue.empty())return {Result::Invalid,"Hàng đợi trống","Không có lệnh để hủy"};
     return {Result::Ok,"Hoàn tài nguyên","Hủy lệnh cuối"};
+}
+inline std::string productionStatus(const Match& m,const Building& b){
+    switch(m.productionState(b)){
+        case ProductionState::Training:return "Còn "+std::to_string((b.trainRemaining+hz-1)/hz)+" giây";
+        case ProductionState::NoCapacity:return "Hết chỗ dân";
+        case ProductionState::ExitBlocked:return "Tắc lối ra";
+        case ProductionState::Ready:return "Chờ xuất quân";
+        case ProductionState::Unfinished:return "Chưa xây xong";
+        default:return "Hàng đợi trống";
+    }
+}
+inline std::string jobStatus(const Match& m,const Building& b,std::size_t slot){
+    if(slot>=b.queue.size())return b.complete()?"Chưa có lệnh":"Chưa xây xong";
+    if(slot==0)return productionStatus(m,b);
+    const auto state=m.productionState(b);
+    if(state==ProductionState::NoCapacity||state==ProductionState::ExitBlocked)return "Chờ lệnh trước";
+    int ticks=b.trainRemaining;
+    for(std::size_t i=1;i<slot;++i)ticks+=spec(b.queue[i]).train;
+    return ticks>0?"Chờ khoảng "+std::to_string((ticks+hz-1)/hz)+" giây":"Chờ lượt";
 }
 inline std::vector<Id> producers(const Match& m,int owner){
     std::vector<Id> ids;

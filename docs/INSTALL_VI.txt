@@ -14,9 +14,14 @@ CÀI ĐẶT APK ARM64
    động Tạm dừng, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
    Tiếp tục trận ngay trên bản đồ (hoặc Trận đấu > Tiếp tục).
 5. Chọn công trình huấn luyện, Huấn luyện > Tập kết rồi chạm điểm tập kết.
-   Huấn luyện > Sản xuất xem công trình sản xuất và đủ 3 ô hàng đợi; chạm
-   công trình để chọn và đưa camera tới đó. Trận dừng trong lúc xem.
-   Hủy lệnh cuối hủy và hoàn tài nguyên lệnh cuối. Công nhân có trong Huấn luyện
+   Huấn luyện > Sản xuất xem công trình sản xuất và đủ 3 ô hàng đợi;
+   chạm tên công trình để chọn và đưa camera tới đó. Trận dừng trong lúc xem.
+   Chạm ô lệnh để Hủy lệnh (hoàn tài nguyên và chỗ dân); hủy ô đầu
+   làm mất tiến độ đang huấn luyện. Lên kế tiếp đưa ô thứ ba lên ô thứ
+   hai, không ảnh hưởng lệnh đầu. Ô đầu báo Tắc lối ra hoặc Hết chỗ dân
+   khi đã huấn luyện xong nhưng chưa thể xuất quân. Hủy lệnh cuối vẫn
+   hủy và hoàn tài nguyên lệnh cuối. Khi chưa chọn nhà, hệ thống ưu tiên
+   công trình không tắc lối ra và ít thời gian huấn luyện còn lại. Công nhân có trong Huấn luyện
    và Kinh tế. Nút lệnh hiển thị chi phí và lý do chưa thể thực hiện.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
 6. Trận đấu > Nhiệm vụ để chọn 3 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
