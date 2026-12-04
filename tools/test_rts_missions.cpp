@@ -8,9 +8,9 @@ using namespace aoe::rts;
 
 void check(const Match& m){
     std::set<std::pair<int,int>> places;
-    for(auto& b:m.buildings){assert(b.hp>0&&inside(b.cell)&&!m.water(b.cell));assert(places.emplace(b.cell.x,b.cell.y).second);}
-    for(auto& n:m.nodes)if(n.remaining&&!n.garden){assert(inside(n.cell)&&!m.water(n.cell)&&n.kind<4);assert(places.emplace(n.cell.x,n.cell.y).second);}
-    for(auto& u:m.units)assert(u.hp>0&&inside(m.cell(u))&&!m.blocked(m.cell(u)));
+    for(auto& b:m.buildings){assert(b.hp>0&&m.inside(b.cell)&&!m.water(b.cell));assert(places.emplace(b.cell.x,b.cell.y).second);}
+    for(auto& n:m.nodes)if(n.remaining&&!n.garden){assert(m.inside(n.cell)&&!m.water(n.cell)&&n.kind<4);assert(places.emplace(n.cell.x,n.cell.y).second);}
+    for(auto& u:m.units)assert(u.hp>0&&m.inside(m.cell(u))&&!m.blocked(m.cell(u)));
 }
 int main(){
     for(unsigned index=0;index<missionCount;++index){
@@ -22,7 +22,7 @@ int main(){
             assert(!m.path(u,m.building(m.core(1))->cell,true).empty());
             for(std::size_t n=0;n<m.nodes.size();++n)assert(!m.path(u,m.nodes[n].cell,true).empty());
         }
-        save::Snapshot a,b;a.match=m;
+        save::Snapshot a,b;a.match=m;a.explored.assign(m.board().cells(),0);
         assert(save::decode(save::encode(a),b)&&b.match.mission==mission);
         for(int t=0;t<3200&&!a.match.result;++t){
             a.match.tick();b.match.tick();

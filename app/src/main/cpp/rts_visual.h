@@ -61,9 +61,9 @@ inline SDL_Color terrainColor(Mission mission,int x,int y){
     const int small=int(hash(unsigned(x),unsigned(y),1)%9)-4;
     if(water(mission,{x,y}))return shade({36,89,101,255},small);
     const SDL_Color grass=mission==Mission::SupplyCrossing?SDL_Color{139,139,91,255}:
-        mission==Mission::HoldRelay?SDL_Color{94,128,105,255}:SDL_Color{114,143,78,255};
+        mission==Mission::HoldRelay?SDL_Color{94,128,105,255}:mission==Mission::TwinCrossings?SDL_Color{101,137,108,255}:SDL_Color{114,143,78,255};
     const SDL_Color earth=mission==Mission::SupplyCrossing?SDL_Color{177,144,99,255}:
-        mission==Mission::HoldRelay?SDL_Color{123,124,105,255}:SDL_Color{156,134,87,255};
+        mission==Mission::HoldRelay?SDL_Color{123,124,105,255}:mission==Mission::TwinCrossings?SDL_Color{147,133,102,255}:SDL_Color{156,134,87,255};
     const float dirt=std::clamp((landscape(x,y)-.24f)*1.55f,0.f,.92f);
     return shade(mix(grass,earth,dirt),small);
 }
@@ -104,7 +104,7 @@ inline void tile(Mesh& m,Mission mission,int tx,int ty,float x,float y,bool expl
         }
         const std::array<Cell,4> neighbors{{{tx+1,ty},{tx,ty+1},{tx-1,ty},{tx,ty-1}}};
         const std::array<SDL_FPoint,4> corners{{p(x+20,y),p(x,y+10),p(x-20,y),p(x,y-10)}};
-        for(unsigned i=0;i<4;++i)if(inside(neighbors[i])&&!water(mission,neighbors[i])){
+        for(unsigned i=0;i<4;++i)if(inside(boardSize(mission),neighbors[i])&&!water(mission,neighbors[i])){
             auto a=corners[i],b=corners[(i+1)%4];
             m.tri(a,b,p((a.x+b.x)*.43f+x*.14f,(a.y+b.y)*.43f+y*.14f),{122,145,120,255});
             m.line(a.x*.9f+x*.1f,a.y*.9f+y*.1f,b.x*.9f+x*.1f,b.y*.9f+y*.1f,1.1f,{173,195,167,255});

@@ -18,26 +18,32 @@ using Id=std::uint32_t;
 using Stock=std::array<int,4>; // timber, metal, stone, provisions
 enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
 enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier };
-enum class Mission { Outpost, SupplyCrossing, HoldRelay };
+enum class Mission { Outpost, SupplyCrossing, HoldRelay, TwinCrossings };
+struct BoardSize {int columns=width,rows=height;constexpr int cells()const{return columns*rows;}};
+inline constexpr BoardSize boardSize(Mission mission){return mission==Mission::TwinCrossings?BoardSize{52,34}:BoardSize{};}
+inline constexpr bool inside(BoardSize board,Cell p){return p.x>=0&&p.y>=0&&p.x<board.columns&&p.y<board.rows;}
+inline constexpr Cell homeCell(Mission mission,int owner){
+    return mission==Mission::TwinCrossings?(owner?Cell{45,25}:Cell{6,8}):(owner?Cell{25,10}:Cell{4,7});
+}
 enum class Difficulty { Relaxed, Standard, Veteran };
 inline constexpr unsigned difficultyCount=3;
 inline constexpr const char* difficultyName(Difficulty d){
     return d==Difficulty::Relaxed?"Dễ":d==Difficulty::Veteran?"Khó":"Thường";
 }
 inline constexpr unsigned raidSeconds(Mission m,Difficulty d){
-    const unsigned normal=m==Mission::SupplyCrossing?75u:m==Mission::HoldRelay?35u:45u;
+    const unsigned normal=m==Mission::SupplyCrossing?75u:m==Mission::HoldRelay?35u:m==Mission::TwinCrossings?60u:45u;
     return d==Difficulty::Relaxed?normal+70:d==Difficulty::Veteran?normal*2/3:normal;
 }
 inline constexpr unsigned crewLimit(Difficulty d){
     return d==Difficulty::Relaxed?4u:d==Difficulty::Veteran?8u:6u;
 }
-inline constexpr unsigned missionCount=3;
+inline constexpr unsigned missionCount=4;
 inline constexpr int supplyGoal=140,relaySeconds=150;
 inline constexpr const char* missionName(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";default:return "Tiền đồn";}
+    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";case Mission::TwinCrossings:return "Hai lối vượt";default:return "Tiền đồn";}
 }
 inline constexpr const char* missionGoal(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";default:return "Phá căn cứ đối phương";}
+    switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";case Mission::TwinCrossings:return "Vượt sông, phá căn cứ đối phương";default:return "Phá căn cứ đối phương";}
 }
 enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol };
 enum class Stance { Defensive, Assault, Passive };
@@ -119,7 +125,7 @@ inline constexpr std::array<BuildingSpec,8> buildingSpecs{{
 inline const UnitSpec& spec(UnitKind k){return unitSpecs[static_cast<unsigned>(k)];}
 inline const BuildingSpec& spec(BuildingKind k){return buildingSpecs[static_cast<unsigned>(k)];}
 inline bool same(Cell a,Cell b){return a.x==b.x&&a.y==b.y;}
-inline bool inside(Cell p){return p.x>=0&&p.y>=0&&p.x<width&&p.y<height;}
+inline bool inside(Cell p){return inside(BoardSize{},p);}
 inline float distance(float x,float y,float a,float b){return std::hypot(x-a,y-b);}
 inline bool water(Cell p){
     // Two fixed ponds and a broad central land corridor. Not a random map.
@@ -127,6 +133,16 @@ inline bool water(Cell p){
            (p.x>=27&&p.y<=2)||(p.x<=2&&p.y>=15);
 }
 inline bool water(Mission mission,Cell p){
+    if(mission==Mission::TwinCrossings){
+        // Authored 52×34 board: two broad causeways in a winding river,
+        // plus wetlands at the north-west and south-east corners.
+        const int bank=23+(p.y>=14&&p.y<25?2:0);
+        const bool passage=(p.y>=6&&p.y<=10)||(p.y>=23&&p.y<=27);
+        return (p.x>=bank&&p.x<=bank+4&&!passage)||
+            (p.x<=3&&p.y>=23)||(p.x>=48&&p.y<=10)||
+            (p.x>=12&&p.x<=16&&p.y>=25&&p.y<=29)||
+            (p.x>=35&&p.x<=39&&p.y>=3&&p.y<=7);
+    }
     if(mission==Mission::SupplyCrossing){
         // A river broken by two broad, fixed land bridges.
         return (p.x>=13&&p.x<=16&&!((p.y>=5&&p.y<=7)||(p.y>=11&&p.y<=13)))||
@@ -185,9 +201,26 @@ struct Match {
     Id nextId=1;
     unsigned events=0; // transient feedback, not part of simulation state
 
+    BoardSize board()const{return boardSize(mission);}
+    bool inside(Cell p)const{return rts::inside(board(),p);}
     Match(){reset();}
     void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard){
         mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;
+        if(mission==Mission::TwinCrossings){
+            addBuilding(0,BuildingKind::Core,homeCell(mission,0),true);
+            addBuilding(1,BuildingKind::Core,homeCell(mission,1),true);
+            for(auto p:std::array<Cell,3>{{{7,8},{6,7},{6,9}}})addUnit(0,UnitKind::Crew,p);
+            for(auto p:std::array<Cell,3>{{{44,25},{45,24},{45,26}}})addUnit(1,UnitKind::Crew,p);
+            addUnit(0,UnitKind::Guard,{8,8});addUnit(1,UnitKind::Guard,{43,25});
+            nodes={{{7,4},0,260},{{10,6},0,260},{{9,11},3,260},{{5,12},3,210},
+                {{11,8},2,260},{{12,11},1,240},{{44,29},0,260},{{41,27},0,260},
+                {{42,22},3,260},{{46,21},3,210},{{40,25},2,260},{{39,22},1,240},
+                {{19,8},0,220},{{20,11},1,220},{{31,24},2,220},{{32,21},3,220},
+                {{18,18},0,240},{{34,15},0,240},{{20,24},1,220},{{31,8},2,220},
+                {{12,18},3,240},{{39,16},3,240}};
+            teams[0].stock=teams[1].stock={92,24,28,82};
+            return;
+        }
         addBuilding(0,BuildingKind::Core,{4,7},true);
         addBuilding(1,BuildingKind::Core,{25,10},true);
         for(auto p:std::array<Cell,3>{{{5,7},{4,6},{4,8}}})addUnit(0,UnitKind::Crew,p);
@@ -270,9 +303,10 @@ struct Match {
     static std::array<Cell,4> neighbors(Cell p){return {{{p.x+1,p.y},{p.x,p.y+1},{p.x-1,p.y},{p.x,p.y-1}}};}
     // Fixed obstacle grid plus optional live crowd occupancy. The latter is
     // advisory for planning; continuous-space checks in walk enforce spacing.
-    std::vector<Cell> path(const Unit& u,Cell to,bool adjacent=false,bool crowd=false)const{
+    std::vector<Cell> path(const Unit& u,Cell to,bool adjacent=false,bool crowd=false,const std::vector<Cell>* alternatives=nullptr)const{
         if(!inside(to))return {};
         const auto start=cell(u);if(!inside(start))return {};
+        const auto size=board();const int width=size.columns,height=size.rows;
         std::vector<std::uint8_t> grid(width*height);
         auto mark=[&](Cell p){if(inside(p))grid[p.y*width+p.x]=1;};
         for(int y=0;y<height;++y)for(int x=0;x<width;++x)if(water({x,y}))mark({x,y});
@@ -297,19 +331,22 @@ struct Match {
         }
         if(adjacent&&!same(start,to))mark(to);
         grid[start.y*width+start.x]=0;
-        std::vector<Cell> best;
+        std::vector<Cell> best,goals;
+        const bool multi=alternatives||mission==Mission::TwinCrossings;
         auto tryGoal=[&](Cell p){
             if(!inside(p)||grid[p.y*width+p.x])return;
             // Other units already travelling here have first claim to the
             // interaction slot. They do not block the entire approach route.
             if(crowd&&!same(p,start))for(const auto& e:units)
                 if(e.hp>0&&e.id!=u.id&&e.next<e.route.size()&&same(e.route.back(),p))return;
+            if(multi){goals.push_back(p);return;}
             auto route=aoe::findPath(width,height,grid,start,p);
             if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
         };
-        if(adjacent){for(auto p:neighbors(to))tryGoal(p);}
+        if(alternatives){for(auto p:*alternatives)tryGoal(p);}
+        else if(adjacent){for(auto p:neighbors(to))tryGoal(p);}
         else tryGoal(to);
-        return best;
+        return multi?aoe::findPathToAny(width,height,grid,start,goals):best;
     }
     std::vector<Cell> routeFor(const Unit& u,Cell to,bool adjacent=false)const{
         auto route=path(u,to,adjacent,true);
@@ -801,14 +838,20 @@ struct Match {
         auto direct=routeFor(u,target,true);
         if(!direct.empty()||spec(u.kind).range<1.5f)return direct;
         const float range=spec(u.kind).range;
-        std::vector<Cell> best;
+        const int width=board().columns,height=board().rows;
+        std::vector<Cell> best,goals;
         for(int py=std::max(0,int(std::floor(y-range)));py<=std::min(height-1,int(std::ceil(y+range)));++py)
             for(int px=std::max(0,int(std::floor(x-range)));px<=std::min(width-1,int(std::ceil(x+range)));++px){
                 Cell p{px,py};
                 if(same(p,target)||blocked(p)||distance(x,y,float(px),float(py))>range)continue;
+                if(mission==Mission::TwinCrossings){goals.push_back(p);continue;}
                 auto route=routeFor(u,p);
                 if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
             }
+        if(mission==Mission::TwinCrossings&&!goals.empty()){
+            best=path(u,target,false,true,&goals);
+            if(best.empty())best=path(u,target,false,false,&goals);
+        }
         return best;
     }
     void attackTick(Unit& u,Id target){
@@ -980,7 +1023,8 @@ struct Match {
         }
         return true;
     }
-    bool aiBuild(Id id,BuildingKind kind,Cell base={25,10}){
+    bool aiBuild(Id id,BuildingKind kind,Cell base={-1,-1}){
+        if(!inside(base))base=homeCell(mission,1);
         auto* u=unit(id);if(!u||!canPay(u->owner,spec(kind).cost)||teams[u->owner].tier<spec(kind).tier)return false;
         for(int radius=1;radius<=5;++radius)for(int y=base.y-radius;y<=base.y+radius;++y)
             for(int x=base.x-radius;x<=base.x+radius;++x){
@@ -1008,6 +1052,8 @@ struct Match {
     void aiTick(){
         if(!autoOpponent||elapsed%hz)return;
         constexpr int owner=1;
+        const auto home=homeCell(mission,owner);
+        auto around=[&](int dx,int dy){return Cell{home.x+dx,home.y+dy};};
         const bool veteran=difficulty==Difficulty::Veteran,relaxed=difficulty==Difficulty::Relaxed;
         Id crew=0;unsigned workers=0;
         for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind==UnitKind::Crew){
@@ -1037,17 +1083,17 @@ struct Match {
             else if(veteran){
                 const auto& team=teams[owner];
                 if(workers>=4&&!hasBuilding(owner,BuildingKind::Depot))
-                    aiBuild(crew,BuildingKind::Depot,{22,7});
+                    aiBuild(crew,BuildingKind::Depot,around(-3,-3));
                 else if(team.tier>=2&&!hasBuilding(owner,BuildingKind::MachineShop))
                     aiBuild(crew,BuildingKind::MachineShop);
                 else if(team.tier>=2&&!hasBuilding(owner,BuildingKind::Tower))
-                    aiBuild(crew,BuildingKind::Tower,{21,10});
+                    aiBuild(crew,BuildingKind::Tower,around(-4,0));
             }
         }
         if(veteran)veteranResearch();
         // Keep exits clear by sending newly trained troops to a staging tile.
         for(auto& b:buildings)if(b.owner==owner&&b.complete()&&b.kind==BuildingKind::Yard&&!b.hasRally){
-            for(auto p:std::array<Cell,3>{{{22,9},{22,11},{24,12}}})if(setRally(owner,b.id,p)==Result::Ok)break;
+            for(auto p:std::array<Cell,3>{{around(-3,-1),around(-3,1),around(-1,2)}})if(setRally(owner,b.id,p)==Result::Ok)break;
         }
         // Reserve provisions for tier research instead of spending every
         // delivery immediately on the production queue. Keep the first four

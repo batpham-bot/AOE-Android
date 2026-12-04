@@ -11,14 +11,14 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=7;
+inline constexpr std::uint32_t magic=0x5354524f,version=8;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
 inline constexpr std::size_t researchTailBytes=2*(researchJobLimit-1)*4;
 struct Snapshot {
     Match match;
-    std::array<std::uint8_t,width*height> explored{};
+    std::vector<std::uint8_t> explored=std::vector<std::uint8_t>(width*height);
     int cameraX=0,cameraY=0;
     float zoom=1;
     bool sounds=true;
@@ -41,7 +41,7 @@ struct Writer{
     template<class E>void enumeration(E e){number(static_cast<std::uint32_t>(e));}
 };
 struct Reader{
-    const Bytes& bytes;std::size_t end,pos=0;bool ok=true;
+    const Bytes& bytes;std::size_t end,pos=0;bool ok=true;BoardSize board{};
     std::uint32_t number(){
         if(!ok||pos>end||end-pos<4){ok=false;return 0;}
         std::uint32_t n=0;for(unsigned i=0;i<4;++i)n|=std::uint32_t(bytes[pos++])<<(8*i);return n;
@@ -58,7 +58,7 @@ struct Reader{
         if(!std::isfinite(f)||f<low||f>high)ok=false;
         return ok?f:low;
     }
-    Cell cell(){return {range(0,width-1),range(0,height-1)};}
+    Cell cell(){return {range(0,board.columns-1),range(0,board.rows-1)};}
     template<class E>E enumeration(unsigned max){return static_cast<E>(count(max));}
 };
 // Selection and control groups may reference recent casualties in the live UI.
@@ -118,6 +118,9 @@ inline Bytes encode(const Snapshot& s){
     for(const auto& u:m.units)w.enumeration(u.stance);
     for(const auto& t:m.teams)for(std::size_t i=0;i<researchJobLimit-1;++i)
         w.enumeration(i<t.researchQueue.size()?t.researchQueue[i]:Research::None);
+    // Do not silently discard explored cells if a caller supplies fog from
+    // another board. write() validates before replacing an existing save.
+    if(s.explored.size()!=std::size_t(m.board().cells()))return {};
     for(auto v:s.explored)w.bytes.push_back(v);
     w.number(checksum(w.bytes,w.bytes.size()));return w.bytes;
 }
@@ -130,8 +133,11 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     const auto fileVersion=r.number();if(fileVersion<1||fileVersion>version)return false;
     Snapshot s;auto& m=s.match;
     // Build 230 saves had no mission field and always used Outpost.
-    if(fileVersion>=2)m.mission=r.enumeration<Mission>(missionCount-1);
+    if(fileVersion>=2)m.mission=r.enumeration<Mission>(fileVersion>=8?missionCount-1:2);
     if(fileVersion>=3)m.difficulty=r.enumeration<Difficulty>(difficultyCount-1);
+    r.board=m.board();
+    const int width=r.board.columns,height=r.board.rows;
+    s.explored.assign(std::size_t(r.board.cells()),0);
     m.units.clear();m.buildings.clear();m.nodes.clear();
     auto lo=r.number(),hi=r.number();m.elapsed=std::uint64_t(lo)|(std::uint64_t(hi)<<32);
     m.result=r.range(-1,1);m.autoOpponent=r.count(1);m.nextId=r.number();

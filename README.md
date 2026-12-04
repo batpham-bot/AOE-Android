@@ -16,7 +16,7 @@ separate **read-only** inspector for compatible local classic game data formats.
   with Pillow installed; normal Android builds use the checked-in atlas.
 
 - SDL2 Android app using native C++17; ARM64 APK build.
-- Independent RTS field match: three fixed 30 × 18 boards, original isometric vector art
+- Independent RTS field match: four fixed boards (three 30 × 18, one 52 × 34), original isometric vector art
   and original rules, with no external data requirement.
 - Native DRS/JASC-PAL/SLP 2.0N resource decoder and private local data importer.
 - No startup import prompt or blocking data overlay. If the user supplies data,
@@ -24,11 +24,15 @@ separate **read-only** inspector for compatible local classic game data formats.
 
 ### Independent field match
 
-**MATCH > MISSIONS** offers three original scenarios. Outpost is the original
+**MATCH > MISSIONS** offers four original scenarios. Outpost is the original
 test skirmish (destroy the opposing core). Supply Crossing has fixed river
 crossings; build two complete depots and accumulate 140 supplies. Hold Relay
 starts with basic defenses and requires surviving for 150 game seconds against
-raiders. In every mission the loss condition is destruction of the player's
+raiders. Twin Crossings features a 52 × 34 battlefield (1,768 cells) with two
+fixed causeways across a river; destroy the opposing core. The camera, minimap,
+fog and pathfinding support both board sizes. Multi-goal routing on the larger
+board uses one deterministic shortest-path search for alternative destinations;
+the minimap terrain mesh is cached until visibility or mission changes. In every mission the loss condition is destruction of the player's
 core; destroying the opposing core also wins. Win and choose NEXT MISSION to
 advance to the following scenario. All scenarios are also freely selectable
 with confirmation; switching mission never alters the manual save slot.
@@ -177,7 +181,8 @@ Version 6 additionally preserves the idle stance of each living unit.
 Version 7 adds three waiting research slots per team with strict
 sequence, enum and remaining-duration validation. Versions 1–6 remain
 readable with no queued research; versions 1–5 default to Tự vệ.
-Older APKs cannot read v7 saves after those slots are updated.
+Version 8 supports mission-specific board dimensions and fog size. Versions
+1–7 remain readable on the original boards; older APKs cannot read v8 saves.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field

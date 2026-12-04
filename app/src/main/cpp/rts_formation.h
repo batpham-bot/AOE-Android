@@ -51,7 +51,7 @@ inline FormationReport moveFormation(Match& m,int owner,const std::vector<Id>& i
     report.eligible=static_cast<unsigned>(remaining.size());
     if(remaining.empty())return report;
     report.result=Result::Blocked;
-    if(!inside(to)||mode==Formation::Compact)return report;
+    if(!m.inside(to)||mode==Formation::Compact)return report;
     const double dx=to.x-cx/report.eligible,dy=to.y-cy/report.eligible;
     const bool xAxis=std::abs(dx)>=std::abs(dy);
     const int fx=xAxis?(dx<0?-1:1):0,fy=xAxis?0:(dy<0?-1:1);
@@ -82,7 +82,7 @@ inline FormationReport moveFormation(Match& m,int owner,const std::vector<Id>& i
     // rank must not take another rank's unobstructed slot.
     for(auto& job:plan)assign(job,job.slot);
     for(auto& job:plan)if(!job.assigned){
-        const Cell center{std::clamp(job.slot.x,0,width-1),std::clamp(job.slot.y,0,height-1)};
+        const Cell center{std::clamp(job.slot.x,0,m.board().columns-1),std::clamp(job.slot.y,0,m.board().rows-1)};
         for(int radius=0;radius<=6&&!job.assigned;++radius)
             for(int dy=-radius;dy<=radius&&!job.assigned;++dy)
                 for(int dx=-radius;dx<=radius&&!job.assigned;++dx){

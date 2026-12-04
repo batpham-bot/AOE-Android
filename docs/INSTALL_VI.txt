@@ -35,12 +35,15 @@ CÀI ĐẶT APK ARM64
      Có thể mở từ Huấn luyện > Sản xuất > Lô huấn luyện.
    - Ngân sách: xem kho thực tế và tiền đã trả cho nghiên cứu/huấn
      luyện chưa xong; không phải tài nguyên có thể sử dụng thêm.
-   Bản lưu v7 giữ hàng đợi nghiên cứu; v1-v6 vẫn tải được, mặc định
-   không có lệnh nghiên cứu chờ. APK cũ không đọc được bản lưu v7.
+   Bản lưu v8 giữ kích thước bản đồ và vùng đã khám phá; v1-v7 vẫn
+   tải được. v1-v6 mặc định không có lệnh nghiên cứu chờ. APK cũ
+   không đọc được bản lưu v8.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
-6. Trận đấu > Nhiệm vụ để chọn 3 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
+6. Trận đấu > Nhiệm vụ để chọn 4 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
    Đường tiếp tế (2 kho + 140 tiếp tế), Giữ căn cứ (bảo vệ căn cứ
-   150 giây). Sau khi đổi nhiệm vụ chọn Tiếp tục để bắt đầu. Nhiệm vụ sau
+   150 giây), Hai lối vượt (52 × 34 ô, hai lối qua sông, phá căn cứ
+   địch). Bản đồ nhỏ giữ tỷ lệ theo kích thước; chạm để đưa camera
+   tới vị trí. Sau khi đổi nhiệm vụ chọn Tiếp tục để bắt đầu. Nhiệm vụ sau
    xuất hiện khi thắng nhiệm vụ trước. Chọn mức độ khó trước khi chọn nhiệm vụ:
    Dễ (đánh muộn, tối đa 2 đơn vị đột kích), Thường (như trước),
    Khó (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).

@@ -9,6 +9,7 @@ inline void repairChecksum(Bytes& bytes){
 }
 // Strip the v7 queue tail, generating a v6 fixture with no pending jobs.
 inline Bytes v6Fixture(const Snapshot& snapshot){
+    assert(snapshot.match.mission!=Mission::TwinCrossings);
     auto bytes=encode(snapshot);
     const auto end=bytes.end()-4-snapshot.explored.size();
     assert(std::all_of(end-researchTailBytes,end,[](auto v){return v==0;}));

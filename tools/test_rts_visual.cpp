@@ -3,8 +3,8 @@
 #include <iostream>
 using namespace aoe::rts;
 using namespace aoe::rts::visual;
-void check(const Mesh& mesh){
-    assert(!mesh.vertices.empty()&&mesh.vertices.size()%3==0&&mesh.vertices.size()<100000);
+void check(const Mesh& mesh,std::size_t maxVertices=100000){
+    assert(!mesh.vertices.empty()&&mesh.vertices.size()%3==0&&mesh.vertices.size()<maxVertices);
     for(const auto& v:mesh.vertices){
         assert(std::isfinite(v.position.x)&&std::isfinite(v.position.y));
         assert(v.color.a==255);
@@ -22,7 +22,8 @@ bool identical(const Mesh& a,const Mesh& b){
 void checkTerrain(){
     for(unsigned mission=0;mission<missionCount;++mission){
         auto m=static_cast<Mission>(mission);
-        for(int y=0;y<height;++y)for(int x=0;x<width;++x){
+        const auto board=boardSize(m);
+        for(int y=0;y<board.rows;++y)for(int x=0;x<board.columns;++x){
             Mesh visible,repeat,fog,hidden;
             tile(visible,m,x,y,0,0,true,true);
             tile(repeat,m,x,y,0,0,true,true);
@@ -74,10 +75,11 @@ int main(int argc,char** argv){
     checkTerrain();checkMotion(team);
     // Draw all terrain states and entity types using the actual renderer input.
     for(unsigned mission=0;mission<missionCount;++mission){
-        for(int y=0;y<height;++y)for(int x=0;x<width;++x)
+        const auto board=boardSize(static_cast<Mission>(mission));
+        for(int y=0;y<board.rows;++y)for(int x=0;x<board.columns;++x)
             tile(terrain,static_cast<Mission>(mission),x,y,float(70+(x-y)*20+300),
                  float(20+(x+y)*10),true,(x+y)%3!=0);
-        check(terrain);terrain.vertices.clear();
+        check(terrain,std::size_t(board.cells())*100);terrain.vertices.clear();
     }
     for(unsigned i=0;i<8;++i){
         Building b;b.kind=static_cast<BuildingKind>(i);b.hp=spec(b.kind).hp;b.work=spec(b.kind).work;

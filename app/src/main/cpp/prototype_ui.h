@@ -19,11 +19,11 @@ inline constexpr Rect commandPanel{0,450,960,90};
 inline constexpr Rect placementPanel{28,105,408,72};
 inline constexpr Rect placementConfirm{36,139,190,30},placementCancel{236,139,192,30};
 inline constexpr Rect restartOffer{302,278,174,42},nextMission{486,278,174,42};
-inline constexpr Rect missionPanel{184,82,592,336},missionCancel{604,380,152,30};
-inline constexpr Rect missionRow(unsigned i){return {204,165+int(i)*62,552,55};}
+inline constexpr Rect missionPanel{184,66,592,374},missionCancel{604,402,152,30};
+inline constexpr Rect missionRow(unsigned i){return {204,160+int(i)*53,552,49};}
 inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,33};}
 constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
-constexpr int missionHit(int x,int y){for(unsigned i=0;i<3;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
+constexpr int missionHit(int x,int y){for(unsigned i=0;i<4;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
 inline constexpr Rect producerPanel{88,88,784,366},producerPrev{108,407,150,34},
     producerNext{268,407,150,34},producerClose{702,407,150,34},

@@ -6,12 +6,12 @@ namespace aoe::field_ui {
 // The fixed logical projection is used by drawing, touch picking, panning,
 // anchored zoom and the minimap. Camera offsets retain the existing save format.
 struct Point {float x,y;};
-struct Camera {int x=0,y=0;float zoom=1.f;};
+struct Camera {int x=0,y=0;float zoom=1.f;rts::BoardSize board{};};
 inline constexpr Point origin{480,285};
 inline float fitZoom(float z){return std::clamp(z,.75f,1.75f);}
 inline Camera clamp(Camera c){
-    c.x=std::clamp(c.x,std::min(-440,-(rts::width-9)*20),std::max(300,(rts::height+7)*20));
-    c.y=std::clamp(c.y,std::min(-320,200-(rts::width+rts::height-2)*10),200);
+    c.x=std::clamp(c.x,std::min(-440,-(c.board.columns-9)*20),std::max(300,(c.board.rows+7)*20));
+    c.y=std::clamp(c.y,std::min(-320,200-(c.board.columns+c.board.rows-2)*10),200);
     c.zoom=fitZoom(c.zoom);return c;
 }
 inline Point world(Camera c,float x,float y){return {480+c.x+(x-y-8)*20,85+c.y+(x+y)*10};}
@@ -48,13 +48,19 @@ inline Camera pinch(Camera initial,Point from,Point to,float factor){
     return clamp(initial);
 }
 inline constexpr prototype_ui::Rect miniContent{prototype_ui::minimap.x+6,prototype_ui::minimap.y+6,170,100};
-inline Point minimapPoint(Point tile){
-    return {miniContent.x+(tile.x+.5f)*miniContent.w/rts::width,
-            miniContent.y+(tile.y+.5f)*miniContent.h/rts::height};
+inline prototype_ui::Rect minimapRect(rts::BoardSize board={}){
+    const int w=std::min(miniContent.w,miniContent.h*board.columns/board.rows);
+    const int h=std::min(miniContent.h,miniContent.w*board.rows/board.columns);
+    return {miniContent.x+(miniContent.w-w)/2,miniContent.y+(miniContent.h-h)/2,w,h};
 }
-inline Cell minimapCell(Point p){
-    return {std::clamp(int(std::floor((p.x-miniContent.x)*rts::width/miniContent.w)),0,rts::width-1),
-            std::clamp(int(std::floor((p.y-miniContent.y)*rts::height/miniContent.h)),0,rts::height-1)};
+inline Point minimapPoint(Point tile,rts::BoardSize board={}){
+    const auto r=minimapRect(board);
+    return {r.x+(tile.x+.5f)*r.w/board.columns,r.y+(tile.y+.5f)*r.h/board.rows};
+}
+inline Cell minimapCell(Point p,rts::BoardSize board={}){
+    const auto r=minimapRect(board);
+    return {std::clamp(int(std::floor((p.x-r.x)*board.columns/r.w)),0,board.columns-1),
+            std::clamp(int(std::floor((p.y-r.y)*board.rows/r.h)),0,board.rows-1)};
 }
 inline bool sameTarget(prototype_ui::Rect r,int x0,int y0,int x,int y){
     return r.contains(x0,y0)&&r.contains(x,y);

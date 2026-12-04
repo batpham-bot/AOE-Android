@@ -72,11 +72,13 @@ constexpr int kHeight = 540;
 constexpr int kTile = 30;
 constexpr int kMapX = 30;
 constexpr int kMapY = 90;
-constexpr int kColumns=rts::width;
-constexpr int kRows=rts::height;
+// The playable field is independent of imported resources.
+rts::Match field;
+int boardColumns(){return field.board().columns;}
+int boardRows(){return field.board().rows;}
 int cameraX=0,cameraY=0;
 float zoom=1.f;
-fui::Camera camera(bool scaled=true){return {cameraX,cameraY,scaled?zoom:1.f};}
+fui::Camera camera(bool scaled=true){return {cameraX,cameraY,scaled?zoom:1.f,field.board()};}
 void applyCamera(fui::Camera c){c=fui::clamp(c);cameraX=c.x;cameraY=c.y;zoom=c.zoom;}
 void changeZoom(float factor){zoom=fui::fitZoom(zoom*factor);}
 void clampCamera(){applyCamera(camera());}
@@ -84,7 +86,6 @@ void panCamera(int dx,int dy){cameraX+=dx;cameraY+=dy;clampCamera();}
 
 // The playable sandbox uses original, deterministic rules and geometric art.
 // Imported data remains a separate read-only inspection path.
-rts::Match field;
 std::vector<rts::Id> selection;
 rts::ControlGroups squads;
 rts::Formation formation=rts::Formation::Compact;
@@ -1609,24 +1610,26 @@ void drawOriginalExplore(SDL_Renderer* r){
     SDL_RenderSetClipRect(r,nullptr);
     hudText(r,20,20,"Địa hình đã nhập - chỉ khám phá",2);hudText(r,820,20,"Quay lại",3);
 }
-std::vector<uint8_t> explored(kColumns*kRows,0),visible(kColumns*kRows,0);
+std::vector<uint8_t> explored(boardColumns()*boardRows(),0),visible(boardColumns()*boardRows(),0);
 bool seenAt(float x,float y,bool current){
     int tx=int(std::lround(x)),ty=int(std::lround(y));
-    if(tx<0||ty<0||tx>=kColumns||ty>=kRows)return false;
-    return (current?visible:explored)[ty*kColumns+tx];
+    if(tx<0||ty<0||tx>=boardColumns()||ty>=boardRows())return false;
+    return (current?visible:explored)[ty*boardColumns()+tx];
 }
 void updateVision(){
-    visible.assign(kColumns*kRows,0);
+    const auto cells=std::size_t(field.board().cells());
+    if(explored.size()!=cells)explored.assign(cells,0);
+    visible.assign(cells,0);
     auto reveal=[](float x,float y,int radius){
-        for(int ty=std::max(0,int(std::floor(y))-radius);ty<std::min(kRows,int(std::ceil(y))+radius+1);++ty)
-            for(int tx=std::max(0,int(std::floor(x))-radius);tx<std::min(kColumns,int(std::ceil(x))+radius+1);++tx)
-                if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius)visible[ty*kColumns+tx]=explored[ty*kColumns+tx]=1;
+        for(int ty=std::max(0,int(std::floor(y))-radius);ty<std::min(boardRows(),int(std::ceil(y))+radius+1);++ty)
+            for(int tx=std::max(0,int(std::floor(x))-radius);tx<std::min(boardColumns(),int(std::ceil(x))+radius+1);++tx)
+                if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius)visible[ty*boardColumns()+tx]=explored[ty*boardColumns()+tx]=1;
     };
     for(auto& u:field.units)if(u.owner==0&&u.hp>0)reveal(u.x,u.y,u.kind==rts::UnitKind::Crew?rts::crewSight:6);
     for(auto& b:field.buildings)if(b.owner==0&&b.complete())reveal(float(b.cell.x),float(b.cell.y),4);
 }
 void centerField(){
-    const aoe::Cell base{4,7};
+    const auto base=rts::homeCell(field.mission,0);
     cameraX=-(base.x-base.y-8)*20;
     cameraY=ui::viewport.y+ui::viewport.h/2-85-(base.x+base.y)*10;
     zoom=1.4f;clampCamera();
@@ -1634,7 +1637,7 @@ void centerField(){
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
     field.reset(mission,difficulty);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
-    std::fill(explored.begin(),explored.end(),0);std::fill(visible.begin(),visible.end(),0);
+    explored.assign(std::size_t(field.board().cells()),0);visible.assign(explored.size(),0);
     centerField();updateVision();
 }
 void initSaveSlots(){
@@ -1651,7 +1654,7 @@ bool saveField(bool automatic){
     if(automatic&&!autoSaveEnabled)return false;
     rts::save::Snapshot s;s.match=field;s.cameraX=cameraX;s.cameraY=cameraY;s.zoom=zoom;s.sounds=fieldSounds;
     s.squads=squads;s.formation=formation;s.selection=selection;s.selectedBuilding=selectedBuilding;
-    updateVision();std::copy(explored.begin(),explored.end(),s.explored.begin());
+    updateVision();s.explored=explored;
     const bool ok=rts::save::write(automatic?autoSlot:manualSlot,s);
     if(!ok&&automatic){autoSaveEnabled=false;SDL_Log("Local autosave unavailable");}
     return ok;
@@ -2043,10 +2046,11 @@ void drawPrototypeHud(SDL_Renderer* r){
         for(unsigned i=0;i<rts::missionCount;++i){
             auto mission=static_cast<rts::Mission>(i);const auto row=ui::missionRow(i);
             fill(r,row.x,row.y,row.w,row.h,mission==field.mission?Color{39,91,88,255}:Color{32,51,64,255});
-            hudText(r,row.x+12,row.y+8,std::to_string(i+1)+"  "+rts::missionName(mission),3,row.w-24);
-            hudText(r,row.x+12,row.y+33,rts::missionGoal(mission),2,row.w-24);
+            const auto board=rts::boardSize(mission);
+            hudText(r,row.x+12,row.y+3,std::to_string(i+1)+"  "+rts::missionName(mission)+" / "+std::to_string(board.columns)+"×"+std::to_string(board.rows),3,row.w-24);
+            hudText(r,row.x+12,row.y+28,rts::missionGoal(mission),2,row.w-24);
         }
-        hudText(r,204,355,pendingDifficulty==rts::Difficulty::Relaxed?"Địch đến muộn / Tối đa 2 quân đột kích":
+        hudText(r,204,378,pendingDifficulty==rts::Difficulty::Relaxed?"Địch đến muộn / Tối đa 2 quân đột kích":
             pendingDifficulty==rts::Difficulty::Veteran?"Địch đến sớm / AI nâng cao":"Khởi đầu và đột kích ở mức chuẩn",2);
         drawUiButton(r,ui::missionCancel,"Hủy");
     }
@@ -2092,16 +2096,16 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     auto screen=[](float x,float y){return fieldScreen(x,y);};
     // Static texture details are cached until visible cells, camera or map
     // change. Playback never generates a new map or touches imported art.
-    static rts::visual::Mesh terrain;
+    static rts::visual::Mesh terrain,miniTerrain;
     static std::vector<std::uint8_t> cachedExplored,cachedVisible;
     static auto cachedMission=field.mission;
     static int cachedX=0,cachedY=0;
-    if(terrain.vertices.empty()||cachedMission!=field.mission||cachedX!=cameraX||cachedY!=cameraY||
-       cachedExplored!=explored||cachedVisible!=visible){
+    const bool mapChanged=cachedMission!=field.mission||cachedExplored!=explored||cachedVisible!=visible;
+    if(terrain.vertices.empty()||mapChanged||cachedX!=cameraX||cachedY!=cameraY){
         cachedMission=field.mission;cachedX=cameraX;cachedY=cameraY;
         cachedExplored=explored;cachedVisible=visible;
-        terrain.vertices.clear();terrain.vertices.reserve(kColumns*kRows*72);
-        for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
+        terrain.vertices.clear();terrain.vertices.reserve(std::min(field.board().cells(),1000)*72);
+        for(int y=0;y<boardRows();++y)for(int x=0;x<boardColumns();++x){
             auto p=screen(float(x),float(y));
             if(p.x<-64||p.x>kWidth+64||p.y<-64||p.y>kHeight+64)continue;
             rts::visual::tile(terrain,field.mission,x,y,p.x,p.y,seenAt(x,y,false),seenAt(x,y,true));
@@ -2109,14 +2113,14 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     }
     if(!terrain.draw(renderer)){
         // Compatibility fallback if the current renderer rejects geometry.
-        for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
+        for(int y=0;y<boardRows();++y)for(int x=0;x<boardColumns();++x){
             auto p=screen(float(x),float(y));
             Color c=seenAt(x,y,false)?tileColor(x,y):Color{9,14,21,255};
             if(seenAt(x,y,false)&&!seenAt(x,y,true)){c.r/=2;c.g/=2;c.b/=2;}
             diamond(renderer,p.x,p.y,20,10,c);
         }
     }
-    if(!placing&&rts::inside({selectedX,selectedY})){
+    if(!placing&&field.inside({selectedX,selectedY})){
         auto p=screen(float(selectedX),float(selectedY));
         SDL_SetRenderDrawColor(renderer,230,211,145,255);
         SDL_Point points[]={{p.x,p.y-10},{p.x+20,p.y},{p.x,p.y+10},{p.x-20,p.y},{p.x,p.y-10}};
@@ -2232,26 +2236,37 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         SDL_Rect dst{int(480-480*zoom),int(285-285*zoom),int(kWidth*zoom),int(kHeight*zoom)};
         SDL_RenderCopy(renderer,world,nullptr,&dst);SDL_RenderSetClipRect(renderer,nullptr);
     }
-    // Draw one rectangle per tile, not one per minimap pixel.
+    // Cache one mesh for all minimap terrain/fog cells. Camera-only panning
+    // does not rebuild the minimap; live unit dots are drawn separately.
     fill(renderer,ui::minimap.x,ui::minimap.y,ui::minimap.w,ui::minimap.h,{28,43,49,255});
-    constexpr int miniW=170,miniH=100;
-    for(int y=0;y<kRows;++y)for(int x=0;x<kColumns;++x){
+    const auto mini=fui::minimapRect(field.board());
+    auto miniColor=[&](int x,int y){
         Color c=seenAt(x,y,false)?tileColor(x,y):Color{8,10,15,255};
         if(!seenAt(x,y,true)){c.r/=2;c.g/=2;c.b/=2;}
-        const int l=x*miniW/kColumns,t=y*miniH/kRows;
-        fill(renderer,ui::minimap.x+6+l,ui::minimap.y+6+t,(x+1)*miniW/kColumns-l,(y+1)*miniH/kRows-t,c);
+        return c;
+    };
+    auto tileRects=[&](auto emit){
+        for(int y=0;y<boardRows();++y)for(int x=0;x<boardColumns();++x){
+            const int l=x*mini.w/boardColumns(),t=y*mini.h/boardRows();
+            emit(mini.x+l,mini.y+t,(x+1)*mini.w/boardColumns()-l,(y+1)*mini.h/boardRows()-t,miniColor(x,y));
+        }
+    };
+    if(mapChanged||miniTerrain.vertices.empty()){
+        miniTerrain.vertices.clear();miniTerrain.vertices.reserve(field.board().cells()*6);
+        tileRects([&](int x,int y,int w,int h,Color c){miniTerrain.rect(x,y,w,h,sdlColor(c));});
     }
+    if(!miniTerrain.draw(renderer))tileRects([&](int x,int y,int w,int h,Color c){fill(renderer,x,y,w,h,c);});
     auto dot=[&](float x,float y,Color c){
-        const auto p=fui::minimapPoint({x,y});
-        int px=std::clamp(int(p.x)-2,fui::miniContent.x,fui::miniContent.x+miniW-4);
-        int py=std::clamp(int(p.y)-2,fui::miniContent.y,fui::miniContent.y+miniH-4);
+        const auto p=fui::minimapPoint({x,y},field.board());
+        int px=std::clamp(int(p.x)-2,mini.x,mini.x+mini.w-4);
+        int py=std::clamp(int(p.y)-2,mini.y,mini.y+mini.h-4);
         fill(renderer,px,py,4,4,c);
     };
     for(auto& b:field.buildings)if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))dot(b.cell.x,b.cell.y,teams[b.owner]);
     for(auto& u:field.units)if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))dot(u.x,u.y,teams[u.owner]);
     // Draw the camera's actual projected viewport onto the map, clipped to
     // the map interior (does not expose any hidden resource or entity).
-    SDL_Rect miniClip{fui::miniContent.x,fui::miniContent.y,fui::miniContent.w,fui::miniContent.h};
+    SDL_Rect miniClip{mini.x,mini.y,mini.w,mini.h};
     SDL_RenderSetClipRect(renderer,&miniClip);
     const auto cv=camera(offscreen);
     const auto v=ui::viewport;
@@ -2259,7 +2274,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         {float(v.x+v.w),float(v.y+v.h)},{float(v.x),float(v.y+v.h)}}};
     SDL_Point outline[5];
     for(unsigned i=0;i<corners.size();++i){
-        auto p=fui::minimapPoint(fui::unproject(cv,corners[i]));outline[i]={int(std::lround(p.x)),int(std::lround(p.y))};
+        auto p=fui::minimapPoint(fui::unproject(cv,corners[i]),field.board());outline[i]={int(std::lround(p.x)),int(std::lround(p.y))};
     }
     outline[4]=outline[0];
     SDL_SetRenderDrawColor(renderer,224,221,163,255);SDL_RenderDrawLines(renderer,outline,5);
@@ -2326,7 +2341,7 @@ extern "C" int SDL_main(int, char**) {
     fui::Point pinchStart{};
     auto interactiveField=[&]{return !mapBrowser&&!originalExplore&&!inventoryOpen&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen&&!field.result;};
     auto jumpMinimap=[&](int x,int y){
-        const auto tile=fui::minimapCell({float(x),float(y)});
+        const auto tile=fui::minimapCell({float(x),float(y)},field.board());
         applyCamera(fui::center(camera(),{float(tile.x),float(tile.y)}));
     };
     SDL_FingerID finger=0;
@@ -2494,7 +2509,7 @@ extern "C" int SDL_main(int, char**) {
             if(object){selectedX=object->cell.x;selectedY=object->cell.y;++taps;commandTile(selectedX,selectedY,object->id);return;}
         }
         auto cell=fui::cellAt(cv,point);
-        if(rts::inside(cell)){selectedX=cell.x;selectedY=cell.y;++taps;commandTile(selectedX,selectedY);}
+        if(field.inside(cell)){selectedX=cell.x;selectedY=cell.y;++taps;commandTile(selectedX,selectedY);}
     };
     auto begin=[&](int x,int y){
         const auto* c=ui::actionHit(commandPage,x,y);
