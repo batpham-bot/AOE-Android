@@ -68,7 +68,7 @@ int main(int argc,char** argv){
     assert(production.building(hub)->hasRally);
     Snapshot p;p.match=production;assert(decode(encode(p),b)&&b.match.building(hub)->hasRally);
     // Short, bounded PCM effects use a silent attack/release envelope.
-    for(int i=0;i<6;++i){
+    for(unsigned i=0;i<=static_cast<unsigned>(audio::Cue::Tower);++i){
         auto pcm=audio::synthesize(static_cast<audio::Cue>(i));
         assert(!pcm.empty()&&pcm.size()<=audio::rate/2&&pcm.front()==0&&pcm.back()==0);
         assert(std::any_of(pcm.begin(),pcm.end(),[](auto v){return v!=0;}));

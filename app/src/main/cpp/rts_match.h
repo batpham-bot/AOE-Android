@@ -191,6 +191,22 @@ struct Team {
     void levels(const TechLevels& l){tier=l.tier;power=l.power;armor=l.armor;logistics=l.logistics;}
 };
 enum Event : unsigned { Strike=1, Completed=2 };
+enum class StrikeKind { Melee, Arrow, Siege, Tower };
+inline constexpr StrikeKind strikeKind(UnitKind kind){
+    return kind==UnitKind::Ranger?StrikeKind::Arrow:kind==UnitKind::Ram?StrikeKind::Siege:StrikeKind::Melee;
+}
+// Transient, bounded presentation data. Coordinates are the actual impact
+// location at the simulation hit, not a future projectile or a live target.
+struct StrikeEffect {
+    Id source=0,target=0;
+    int owner=0,damage=0;
+    StrikeKind kind=StrikeKind::Melee;
+    float x=0,y=0,tx=0,ty=0;
+    bool lethal=false,structure=false;
+    std::uint64_t tick=0;
+    unsigned lifetime()const{return lethal?16u:8u;}
+};
+inline constexpr std::size_t strikeLimit=256;
 struct Match {
     Mission mission=Mission::Outpost;
     Difficulty difficulty=Difficulty::Standard;
@@ -203,12 +219,13 @@ struct Match {
     bool autoOpponent=true;
     Id nextId=1;
     unsigned events=0; // transient feedback, not part of simulation state
+    std::deque<StrikeEffect> strikes;
 
     BoardSize board()const{return boardSize(mission);}
     bool inside(Cell p)const{return rts::inside(board(),p);}
     Match(){reset();}
     void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard){
-        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;
+        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
         if(mission==Mission::TwinCrossings){
             addBuilding(0,BuildingKind::Core,homeCell(mission,0),true);
             addBuilding(1,BuildingKind::Core,homeCell(mission,1),true);
@@ -770,6 +787,29 @@ struct Match {
         if(auto* b=building(id)){x=float(b->cell.x);y=float(b->cell.y);return true;}
         return false;
     }
+    bool strike(Id source,int owner,StrikeKind kind,float x,float y,Id target,int amount){
+        float tx=0,ty=0;
+        if(amount<=0||!targetPosition(target,tx,ty))return false;
+        const auto* u=unit(target);const auto* b=building(target);
+        const int before=u?u->hp:b->hp;
+        hit(target,amount);
+        const auto* liveUnit=unit(target);const auto* liveBuilding=building(target);
+        const int after=liveUnit?liveUnit->hp:liveBuilding?liveBuilding->hp:0;
+        if(after>=before)return false;
+        if(strikes.size()>=strikeLimit)strikes.pop_front();
+        strikes.push_back({source,target,owner,before-after,kind,x,y,tx,ty,after==0,b!=nullptr,elapsed});
+        if(owner==0)events|=Strike;
+        return true;
+    }
+    const StrikeEffect* lastStrike(Id source)const{
+        for(auto it=strikes.rbegin();it!=strikes.rend();++it)if(it->source==source)return &*it;
+        return nullptr;
+    }
+    void pruneStrikes(){
+        strikes.erase(std::remove_if(strikes.begin(),strikes.end(),[&](const StrikeEffect& e){
+            return elapsed<e.tick||elapsed-e.tick>=e.lifetime();
+        }),strikes.end());
+    }
     static constexpr float separation=.58f;
     bool clearStep(const Unit& u,float x,float y)const{
         for(const auto& e:units)if(e.hp>0&&e.id!=u.id){
@@ -831,8 +871,8 @@ struct Match {
     void fire(Unit& u,Id target){
         if(!target||u.cooldown)return;
         const auto& info=spec(u.kind);
-        hit(target,info.damage+teams[u.owner].power*2);u.cooldown=info.interval;
-        u.flash=6;u.visualTarget=target;if(u.owner==0)events|=Strike;
+        if(!strike(u.id,u.owner,strikeKind(u.kind),u.x,u.y,target,info.damage+teams[u.owner].power*2))return;
+        u.cooldown=info.interval;u.flash=6;u.visualTarget=target;
     }
     // Ranged units need a reachable firing position, not necessarily an
     // adjacent tile. First keep the ordinary approach, then try positions
@@ -1060,7 +1100,9 @@ struct Match {
             for(auto& u:units)if(u.owner!=b.owner&&u.hp>0){
                 float d=distance(u.x,u.y,float(b.cell.x),float(b.cell.y));if(d<=best){best=d;target=u.id;}
             }
-            if(target){hit(target,10+teams[b.owner].power);b.cooldown=24;b.visualTarget=target;if(b.owner==0)events|=Strike;}
+            if(target&&strike(b.id,b.owner,StrikeKind::Tower,float(b.cell.x),float(b.cell.y),target,10+teams[b.owner].power)){
+                b.cooldown=24;b.visualTarget=target;
+            }
         }
         if(b.queue.empty())return;
         if(b.trainRemaining>0)--b.trainRemaining;
@@ -1275,7 +1317,7 @@ struct Match {
     void tick(){
         events=0;
         if(result)return;
-        ++elapsed;
+        ++elapsed;pruneStrikes();
         for(auto& t:teams)researchTick(t);
         // Production may append units, but this loop does not hold unit refs.
         for(auto& b:buildings)buildingTick(b);

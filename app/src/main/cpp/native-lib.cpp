@@ -116,7 +116,7 @@ void openMissionMenu(){missionMenu=true;pendingDifficulty=field.difficulty;stopF
 void cue(rts::audio::Cue type){
     using namespace rts::audio;
     if(!fieldSounds)return;
-    if(type==Cue::Strike){
+    if(combatCue(type)){
         const Uint32 now=SDL_GetTicks();
         if(SDL_TICKS_PASSED(nextStrikeSound,now)&&nextStrikeSound!=now)return;
         nextStrikeSound=now+220;
@@ -2143,6 +2143,18 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
             diamond(renderer,p.x,p.y,20,10,c);
         }
     }
+    auto intersects=[&](SDL_Point p,float half,float height){
+        return rts::visual::screenIntersects(p.x,p.y,half,height,
+            offscreen?0:viewport.x,offscreen?0:viewport.y,
+            offscreen?kWidth:viewport.x+viewport.w,offscreen?kHeight:viewport.y+viewport.h);
+    };
+    rts::visual::Mesh waterMotion;
+    for(int y=0;y<boardRows();++y)for(int x=0;x<boardColumns();++x){
+        if(!field.water({x,y})||!seenAt(x,y,true))continue;
+        const auto p=screen(float(x),float(y));
+        if(intersects(p,20,10))rts::visual::waterGlints(waterMotion,x,y,p.x,p.y,field.elapsed);
+    }
+    waterMotion.draw(renderer);
     if(!placing&&field.inside({selectedX,selectedY})){
         auto p=screen(float(selectedX),float(selectedY));
         SDL_SetRenderDrawColor(renderer,230,211,145,255);
@@ -2172,58 +2184,73 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     struct Item{float depth;int kind;std::size_t n;};
     std::vector<Item> items;
     for(std::size_t i=0;i<field.nodes.size();++i){
-        const auto& n=field.nodes[i];if(field.available(int(i))&&!n.garden&&seenAt(n.cell.x,n.cell.y,true))items.push_back({float(n.cell.x+n.cell.y),0,i});
+        const auto& n=field.nodes[i];if(field.available(int(i))&&!n.garden&&seenAt(n.cell.x,n.cell.y,true)&&intersects(screen(n.cell.x,n.cell.y),30,60))items.push_back({float(n.cell.x+n.cell.y),0,i});
     }
     for(std::size_t i=0;i<field.buildings.size();++i){
-        auto& b=field.buildings[i];if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))items.push_back({float(b.cell.x+b.cell.y),1,i});
+        auto& b=field.buildings[i];if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true))&&intersects(screen(b.cell.x,b.cell.y),36,80))items.push_back({float(b.cell.x+b.cell.y),1,i});
     }
     for(std::size_t i=0;i<field.units.size();++i){
-        auto& u=field.units[i];if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))items.push_back({u.x+u.y,2,i});
+        auto& u=field.units[i];if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true))&&intersects(screen(u.x,u.y),30,54))items.push_back({u.x+u.y,2,i});
     }
     std::stable_sort(items.begin(),items.end(),[](auto& a,auto& b){return a.depth==b.depth?a.kind<b.kind:a.depth<b.depth;});
     const Color resources[]={{107,188,132,255},{230,183,81,255},{155,183,204,255},{225,125,111,255}};
     const Color teams[]={{83,213,202,255},{245,145,79,255}};
-    rts::visual::Mesh art;art.vertices.reserve(1024);
-    for(auto item:items){
-        art.vertices.clear();
-        if(item.kind==0){
-            auto& n=field.nodes[item.n];auto p=screen(float(n.cell.x),float(n.cell.y));
-            rts::visual::node(art,n.kind,p.x,p.y,sdlColor(resources[n.kind]),n.remaining);
-            if(!art.draw(renderer))diamond(renderer,p.x,p.y-10,10,9,resources[n.kind]);
-            if(int(item.n)==inspectedNode){
-                SDL_SetRenderDrawColor(renderer,resources[n.kind].r,resources[n.kind].g,resources[n.kind].b,255);
-                SDL_Point mark[]={{p.x,p.y-10},{p.x+20,p.y},{p.x,p.y+10},{p.x-20,p.y},{p.x,p.y-10}};
-                SDL_RenderDrawLines(renderer,mark,5);
-            }
-        }else if(item.kind==1){
-            auto& b=field.buildings[item.n];auto p=screen(float(b.cell.x),float(b.cell.y));
-            const auto& spec=rts::spec(b.kind);Color accent=teams[b.owner];
-            const bool selected=selectedBuilding==b.id;const int h=b.complete()?rts::visual::buildingHeight(b.kind):32;
-            rts::visual::building(art,b,p.x,p.y,sdlColor(accent),selected,field.elapsed);
-            if(!art.draw(renderer)){fill(renderer,p.x-13,p.y-h,26,h,{52,75,88,255});fill(renderer,p.x-13,p.y-h,26,4,accent);}
-            if(selected||b.hp<spec.hp)hpBar(renderer,p.x,p.y-h-7,b.hp,spec.hp,30,accent);
-            if(!b.complete())hpBar(renderer,p.x,p.y+6,b.work,std::max(1,spec.work),30,{232,196,96,255});
-            else if(!b.queue.empty())hpBar(renderer,p.x,p.y+6,rts::spec(b.queue.front()).train-b.trainRemaining,rts::spec(b.queue.front()).train,30,{116,195,238,255});
-        }else{
-            auto& u=field.units[item.n];auto p=screen(u.x,u.y);
-            auto c=teams[u.owner];const auto& spec=rts::spec(u.kind);
-            int facing=0;float tx=0,ty=0;
-            if(u.flash&&field.targetPosition(u.visualTarget,tx,ty))facing=(tx-u.x)-(ty-u.y)<0?-1:1;
-            bool working=false;
-            if(u.order==rts::Order::Gather&&field.available(u.node)){
-                const auto& n=field.nodes[u.node];working=field.near(u,n.cell);
-                if(working)facing=(n.cell.x-u.x)-(n.cell.y-u.y)<0?-1:1;
-            }else if(u.order==rts::Order::Build||u.order==rts::Order::Repair){
-                if(const auto* b=field.building(u.target);b&&field.near(u,b->cell)){
-                    working=u.order==rts::Order::Build?!b->complete():b->hp<rts::spec(b->kind).hp&&field.teams[u.owner].stock[0]>0;
-                    if(working)facing=(b->cell.x-u.x)-(b->cell.y-u.y)<0?-1:1;
+    // Batch depth-sorted artwork and health bars into one mesh; if geometry
+    // is unsupported, draw the previous simplified sprites in the same order.
+    rts::visual::Mesh art;art.vertices.reserve(items.size()*400);
+    for(bool fallback:{false,true}){
+        auto bar=[&](int x,int y,int hp,int max,int w,Color color){
+            if(fallback)hpBar(renderer,x,y,hp,max,w,color);
+            else rts::visual::healthBar(art,x,y,hp,max,w,sdlColor(color));
+        };
+        for(auto item:items){
+            if(item.kind==0){
+                auto& n=field.nodes[item.n];auto p=screen(float(n.cell.x),float(n.cell.y));
+                if(fallback)diamond(renderer,p.x,p.y-10,10,9,resources[n.kind]);
+                else rts::visual::node(art,n.kind,p.x,p.y,sdlColor(resources[n.kind]),n.remaining);
+                if(int(item.n)==inspectedNode){
+                    const SDL_Point mark[]={{p.x,p.y-10},{p.x+20,p.y},{p.x,p.y+10},{p.x-20,p.y},{p.x,p.y-10}};
+                    const auto c=resources[n.kind];
+                    if(fallback){SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,255);SDL_RenderDrawLines(renderer,mark,5);}
+                    else for(unsigned i=1;i<5;++i)art.line(mark[i-1].x,mark[i-1].y,mark[i].x,mark[i].y,1,sdlColor(c));
+                }
+            }else if(item.kind==1){
+                auto& b=field.buildings[item.n];auto p=screen(float(b.cell.x),float(b.cell.y));
+                const auto& spec=rts::spec(b.kind);Color accent=teams[b.owner];
+                const bool selected=selectedBuilding==b.id;const int h=b.complete()?rts::visual::buildingHeight(b.kind):32;
+                if(fallback){fill(renderer,p.x-13,p.y-h,26,h,{52,75,88,255});fill(renderer,p.x-13,p.y-h,26,4,accent);}
+                else rts::visual::building(art,b,p.x,p.y,sdlColor(accent),selected,field.elapsed);
+                if(selected||b.hp<spec.hp)bar(p.x,p.y-h-7,b.hp,spec.hp,30,accent);
+                if(!b.complete())bar(p.x,p.y+6,b.work,std::max(1,spec.work),30,{232,196,96,255});
+                else if(!b.queue.empty())bar(p.x,p.y+6,rts::spec(b.queue.front()).train-b.trainRemaining,rts::spec(b.queue.front()).train,30,{116,195,238,255});
+            }else{
+                auto& u=field.units[item.n];auto p=screen(u.x,u.y);
+                auto c=teams[u.owner];const auto& spec=rts::spec(u.kind);
+                if(fallback)diamond(renderer,p.x,p.y-10,9,10,c);
+                else{
+                    using rts::visual::Facing;using rts::visual::facingFor;
+                    Facing facing=Facing::Auto;
+                    if(u.flash)if(auto* e=field.lastStrike(u.id))facing=facingFor(e->tx-e->x,e->ty-e->y);
+                    bool working=false;
+                    if(u.order==rts::Order::Gather&&field.available(u.node)){
+                        const auto& n=field.nodes[u.node];working=field.near(u,n.cell);
+                        if(working)facing=facingFor(n.cell.x-u.x,n.cell.y-u.y);
+                    }else if(u.order==rts::Order::Build||u.order==rts::Order::Repair){
+                        if(const auto* b=field.building(u.target);b&&field.near(u,b->cell)){
+                            working=u.order==rts::Order::Build?!b->complete():b->hp<rts::spec(b->kind).hp&&field.teams[u.owner].stock[0]>0;
+                            if(working)facing=facingFor(b->cell.x-u.x,b->cell.y-u.y);
+                        }
+                    }
+                    rts::visual::unit(art,u,p.x,p.y,sdlColor(c),selected(u.id),field.elapsed,facing,working);
+                }
+                if(selected(u.id)||u.hp<spec.hp)bar(p.x,p.y-rts::visual::unitHeight(u.kind)-5,u.hp,spec.hp,20,c);
+                if(u.cargo>0&&u.cargoKind>=0){
+                    if(fallback)fill(renderer,p.x+8,p.y-13,5,5,resources[u.cargoKind]);
+                    else art.rect(p.x+8,p.y-13,5,5,sdlColor(resources[u.cargoKind]));
                 }
             }
-            rts::visual::unit(art,u,p.x,p.y,sdlColor(c),selected(u.id),field.elapsed,facing,working);
-            if(!art.draw(renderer))diamond(renderer,p.x,p.y-10,9,10,c);
-            if(selected(u.id)||u.hp<spec.hp)hpBar(renderer,p.x,p.y-rts::visual::unitHeight(u.kind)-5,u.hp,spec.hp,20,c);
-            if(u.cargo>0&&u.cargoKind>=0)fill(renderer,p.x+8,p.y-13,5,5,resources[u.cargoKind]);
         }
+        if(fallback||art.draw(renderer))break;
     }
     if(placing&&placementSite){
         const auto site=*placementSite;auto p=screen(float(site.x),float(site.y));
@@ -2233,25 +2260,15 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         SDL_Point inner[]={{p.x,p.y-8},{p.x+16,p.y},{p.x,p.y+8},{p.x-16,p.y},{p.x,p.y-8}};
         SDL_RenderDrawLines(renderer,outer,5);SDL_RenderDrawLines(renderer,inner,5);
     }
-    // Feedback is tied to the last actual simulation hit, not an invented
-    // projectile trajectory or an imported animation. Never reveal fog targets.
+    // Use the captured impact, not the current location or survival of the
+    // target. Both endpoints must still be in visible terrain.
     rts::visual::Mesh feedback;
-    auto trace=[&](float x,float y,int height,rts::Id target,int intensity,Color accent){
-        if(!target||!seenAt(x,y,true))return;
-        float tx=0,ty=0;
-        if(!field.targetPosition(target,tx,ty)||!seenAt(tx,ty,true))return;
-        auto from=screen(x,y),to=screen(tx,ty);to.y-=10;
-        // A short flash and sparks at the verified hit position. Ranged
-        // attacks also show a brief streak, never a simulated projectile.
-        if(height>20||rts::distance(x,y,tx,ty)>2.f){
-            const auto warm=rts::visual::mix(sdlColor(accent),{255,236,161,255},.55f);
-            feedback.line(from.x,from.y-height,to.x,to.y,1+intensity*.15f,warm);
-        }
-        rts::visual::impact(feedback,to.x,to.y,unsigned(intensity),sdlColor(accent));
-    };
-    for(auto& u:field.units)if(u.flash>0)trace(u.x,u.y,20,u.visualTarget,u.flash,teams[u.owner]);
-    for(auto& b:field.buildings)if(b.kind==rts::BuildingKind::Tower&&b.cooldown>=20)
-        trace(b.cell.x,b.cell.y,48,b.visualTarget,b.cooldown-19,teams[b.owner]);
+    for(const auto& e:field.strikes){
+        if(!rts::visual::visibleStrike(e,field.elapsed,[](float x,float y){return seenAt(x,y,true);}))continue;
+        const auto from=screen(e.x,e.y),to=screen(e.tx,e.ty);
+        rts::visual::strikeEffect(feedback,e,field.elapsed,
+            rts::visual::p(from.x,from.y),rts::visual::p(to.x,to.y),sdlColor(teams[e.owner]));
+    }
     feedback.draw(renderer);
     SDL_RenderSetClipRect(renderer,nullptr);
     if(offscreen){
@@ -2827,7 +2844,18 @@ extern "C" int SDL_main(int, char**) {
             if(field.result){cue(field.result>0?rts::audio::Cue::Victory:rts::audio::Cue::Defeat);saveField(true);}
             else{
                 if(field.events&rts::Completed)cue(rts::audio::Cue::Completed);
-                else if(field.events&rts::Strike)cue(rts::audio::Cue::Strike);
+                else if(field.events&rts::Strike){
+                    using rts::audio::Cue;
+                    Cue sound=Cue::Strike;
+                    int priority=-1;
+                    for(const auto& e:field.strikes)if(e.owner==0&&e.tick==field.elapsed){
+                        const int rank=e.kind==rts::StrikeKind::Siege?3:e.kind==rts::StrikeKind::Tower?2:e.kind==rts::StrikeKind::Arrow?1:0;
+                        if(rank<=priority)continue;
+                        priority=rank;
+                        sound=rank==3?Cue::Siege:rank==2?Cue::Tower:rank==1?Cue::Arrow:Cue::Melee;
+                    }
+                    cue(sound);
+                }
                 if(field.elapsed%(30*rts::hz)==0)saveField(true);
             }
         }

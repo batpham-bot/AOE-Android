@@ -77,6 +77,8 @@ jobs:
           "$RUNNER_TEMP/test-rts-construction"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o "$RUNNER_TEMP/test-rts-visual"
           "$RUNNER_TEMP/test-rts-visual"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_effects.cpp -o "$RUNNER_TEMP/test-rts-effects"
+          "$RUNNER_TEMP/test-rts-effects"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5

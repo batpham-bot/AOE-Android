@@ -128,6 +128,23 @@ inline void tile(Mesh& m,Mission mission,int tx,int ty,float x,float y,bool expl
         m.diamond(x+3,y+1.6f,2.5f,.65f,shade(c,-20));
     }
 }
+inline void healthBar(Mesh& m,float x,float y,int hp,int maximum,int w,SDL_Color color){
+    if(maximum<=0||w<=0)return;
+    m.rect(x-w*.5f,y,float(w),3,{25,29,36,255});
+    if(hp>0)m.rect(x-w*.5f,y,float(w*std::clamp(hp,0,maximum)/maximum),3,color);
+}
+inline bool screenIntersects(float x,float y,float half,float height,float left,float top,float right,float bottom){
+    return x+half>=left&&x-half<=right&&y+12>=top&&y-height<=bottom;
+}
+inline void waterGlints(Mesh& m,int tx,int ty,float x,float y,std::uint64_t tick){
+    const unsigned seed=hash(unsigned(tx),unsigned(ty),83);
+    const unsigned phase=unsigned((tick/3+seed)%12);
+    const float dy=float(int(seed%7)-3);
+    const float dx=float(int(phase)-6);
+    const int glow=phase<6?int(phase):12-int(phase);
+    m.line(x+dx-3,y+dy,x+dx+3,y+dy,.8f,shade({69,121,133,255},glow*3));
+    if((seed&3u)==0)m.line(x-dx-2,y-dy+2,x-dx+2,y-dy+2,.7f,{89,141,145,255});
+}
 inline int buildingHeight(BuildingKind kind){
     switch(kind){case BuildingKind::Core:return 56;case BuildingKind::Tower:return 63;
         case BuildingKind::Garden:return 13;case BuildingKind::Barrier:return 22;
@@ -362,15 +379,25 @@ inline void building(Mesh& m,const Building& b,float x,float y,SDL_Color accent,
             m.line(x-10,y-13,x+10,y-13,2,cloth);break;
     }
 }
-inline void unit(Mesh& m,const Unit& u,float x,float y,SDL_Color accent,bool selected,std::uint64_t tick,int face=0,bool working=false){
+enum class Facing { Auto, DownRight, DownLeft, UpLeft, UpRight };
+inline Facing facingFor(float dx,float dy){
+    if(std::abs(dx)+std::abs(dy)<.0001f)return Facing::Auto;
+    if(std::abs(dx)>=std::abs(dy))return dx>=0?Facing::DownRight:Facing::UpLeft;
+    return dy>=0?Facing::DownLeft:Facing::UpRight;
+}
+inline bool rear(Facing face){return face==Facing::UpLeft||face==Facing::UpRight;}
+inline float side(Facing face){return face==Facing::DownLeft||face==Facing::UpLeft?-1.f:1.f;}
+inline void unit(Mesh& m,const Unit& u,float x,float y,SDL_Color accent,bool selected,std::uint64_t tick,Facing face=Facing::Auto,bool working=false){
     const SDL_Color dark{51,48,37,255},metal{170,168,145,255},wood{132,87,46,255},skin{203,160,112,255};
     const bool moving=u.next<u.route.size()&&u.order!=Order::Idle;
-    if(!face&&moving){
-        const auto c=u.route[u.next];const float dx=c.x-u.x,dy=c.y-u.y;
-        face=dx-dy<0?-1:1;
+    if(face==Facing::Auto&&moving){
+        const auto c=u.route[u.next];face=facingFor(c.x-u.x,c.y-u.y);
     }
-    if(!face)face=u.owner==0?1:-1;
-    const float f=float(face);
+    if(face==Facing::Auto)face=u.owner==0?Facing::DownRight:Facing::DownLeft;
+    const float f=side(face);const bool back=rear(face);
+    const int phase=int((tick/2+u.id)%8);
+    constexpr float gait[]{0,2,4,2,0,-2,-4,-2};
+    const float stride=moving?gait[phase]:0,bob=moving?float((phase%4)==2):0;
     shadow(m,x,y,12,5);
     if(selected){
         m.diamond(x,y+1,14,7,{240,211,113,255});
@@ -383,39 +410,47 @@ inline void unit(Mesh& m,const Unit& u,float x,float y,SDL_Color accent,bool sel
         for(float k:{-1.f,1.f}){
             oval(m,x+k*(w-5),y+1,5,6,dark);
             oval(m,x+k*(w-5),y+1,3,4,wood);
-            oval(m,x+k*(w-5),y+1,1.5f,1.5f,metal);
+            const float center=x+k*(w-5);
+            // Spokes are rotated by the walk phase; no movement means no wheel spin.
+            for(unsigned i=0;i<4;++i){
+                const float angle=(float(i)*1.570796f)+(moving?float(phase)*.39f:0.f);
+                m.line(center,y+1,center+std::cos(angle)*2.8f,y+1+std::sin(angle)*3.7f,.8f,shade(wood,36));
+            }
+            oval(m,center,y+1,1.5f,1.5f,metal);
         }
-        m.block(x,y-4,w,5,7,wood,shade(wood,31));
+        m.block(x,y-4-bob,w,5,7,wood,shade(wood,31));
         for(int i=-1;i<=1;++i)m.line(x+i*5,y-11,x+i*5,y-1,1,shade(wood,-30));
         if(u.kind==UnitKind::Ram){
             m.block(x,y-11,11,5,9,wood,accent);
-            m.line(x-f*6,y-22,x+f*14,y-15,5,wood);
-            m.line(x+f*9,y-17,x+f*16,y-14,4,metal);
+            const float recoil=u.flash?float(u.flash)*.6f:0;
+            m.line(x-f*(6+recoil),y-22,x+f*(14-recoil),y-(back?25:15),5,wood);
+            m.line(x+f*(9-recoil),y-(back?23:17),x+f*(16-recoil),y-(back?26:14),4,metal);
             m.diamond(x,y-24,5,3,shade(accent,20));
         }else{
             m.block(x,y-11,8,4,7,wood,accent);
-            m.diamond(x,y-22,5,3,metal);m.line(x,y-19,x+f*13,y-14,3,metal);
+            m.diamond(x,y-22,5,3,metal);m.line(x,y-19,x+f*13,y-(back?25:14),3,metal);
             m.line(x-f*8,y-12,x+f*8,y-6,1.3f,shade(accent,28));
         }
         return;
     }
-    const int phase=int((tick/2+u.id)%8);
-    constexpr float gait[]{0,2,4,2,0,-2,-4,-2};
-    const float stride=moving?gait[phase]:0, bob=moving?float((phase%4)==2):0;
     const float hip=y-11-bob;
     m.line(x-2,hip,x-3+stride,y-3,3.5f,{91,72,47,255});
     m.line(x+2,hip,x+3-stride,y-2,3.5f,{112,88,52,255});
     m.line(x-3+stride,y-3,x-3+stride+f*3,y-1,3,dark);
     m.line(x+3-stride,y-2,x+3-stride+f*3,y,3,dark);
     // Tunic with lit edge, belt and visible arms.
-    const auto tunic=mix(accent,{136,119,75,255},.25f);
+    const auto tunic=mix(accent,{136,119,75,255},back?.42f:.25f);
     m.poly({p(x-6,y-24-bob),p(x+5,y-25-bob),p(x+6,y-14-bob),p(x+3,y-8-bob),p(x-5,y-9-bob)},tunic);
     m.poly({p(x-6,y-24-bob),p(x-2,y-23-bob),p(x-2,y-9-bob),p(x-5,y-9-bob)},shade(tunic,23));
     m.line(x-5,y-14-bob,x+5,y-14-bob,2,dark);
-    m.rect(x-1,y-15-bob,2.4f,2.4f,{225,183,92,255});
+    if(back)m.line(x-f*4,y-24-bob,x+f*4,y-10-bob,2.3f,shade(wood,13));
+    else m.rect(x-1,y-15-bob,2.4f,2.4f,{225,183,92,255});
     oval(m,x+f,y-28-bob,4.3f,5.1f,skin);
-    m.line(x-f*1.7f,y-29-bob,x+f*3,y-29-bob,.8f,shade(skin,18));
-    m.rect(x+f*2-.8f,y-28-bob,1.4f,1.2f,dark);
+    if(back)oval(m,x+f,y-29-bob,3.6f,3.7f,shade(wood,-25));
+    else{
+        m.line(x-f*1.7f,y-29-bob,x+f*3,y-29-bob,.8f,shade(skin,18));
+        m.rect(x+f*2-.8f,y-28-bob,1.4f,1.2f,dark);
+    }
     if(u.kind==UnitKind::Crew){
         // Cloth head wrap, shoulder satchel; work swing reflects the
         // active simulation work at a reachable target rather than a queued order.
@@ -435,7 +470,7 @@ inline void unit(Mesh& m,const Unit& u,float x,float y,SDL_Color accent,bool sel
         m.poly({p(x-5,y-29-bob),p(x-4,y-34-bob),p(x,y-36-bob),p(x+4,y-34-bob),p(x+5,y-29-bob)},metal);
         m.line(x-4,y-30-bob,x+4,y-30-bob,1.3f,dark);
         m.line(x-f*4,y-23-bob,x-f*7,y-16-bob,3.7f,skin);
-        const float strike=u.flash?4.f:0.f;
+        const float strike=u.flash?float(u.flash)*.75f:0.f;
         m.line(x+f*4,y-23-bob,x+f*(7+strike),y-16-bob-strike,3.7f,skin);
         if(u.kind==UnitKind::Guard){
             oval(m,x-f*7,y-16-bob,5.2f,7.4f,shade(metal,-20));
@@ -464,4 +499,48 @@ inline void impact(Mesh& m,float x,float y,unsigned strength,SDL_Color accent){
     }
     m.diamond(x,y,2.2f,1.7f,{255,235,153,255});
 }
+// For fog-safe display, check both actual endpoints. The helper is used for
+// every effect, including lethal events whose target no longer exists.
+template<class Visible>bool visibleStrike(const StrikeEffect& e,std::uint64_t now,Visible visible){
+    return now>=e.tick&&now-e.tick<e.lifetime()&&visible(e.x,e.y)&&visible(e.tx,e.ty);
+}
+inline void strikeEffect(Mesh& m,const StrikeEffect& e,std::uint64_t now,
+                         SDL_FPoint from,SDL_FPoint to,SDL_Color accent){
+    if(now<e.tick||now-e.tick>=e.lifetime())return;
+    const unsigned age=unsigned(now-e.tick);
+    to.y-=e.structure?13.f:9.f;
+    const float fade=1.f-float(age)/e.lifetime();
+    const auto warm=mix({100,101,96,255},mix(accent,{255,235,150,255},.65f),fade);
+    if(age<5){
+        const float height=e.kind==StrikeKind::Tower?48.f:e.kind==StrikeKind::Siege?19.f:21.f;
+        if(e.kind!=StrikeKind::Melee){
+            from.y-=height;
+            const float progress=float(age+1)/5;
+            // A stylized impact streak, not a new simulated projectile.
+            auto a=p(from.x+(to.x-from.x)*std::max(0.f,progress-.55f),
+                     from.y+(to.y-from.y)*std::max(0.f,progress-.55f));
+            const auto b=p(from.x+(to.x-from.x)*progress,from.y+(to.y-from.y)*progress);
+            m.line(a.x,a.y,b.x,b.y,e.kind==StrikeKind::Siege?2.5f:1.4f,warm);
+        }else{
+            const float f=to.x>=from.x?1.f:-1.f;
+            m.line(to.x-f*7,to.y-5,to.x,to.y-9,1.5f,warm);
+            m.line(to.x,to.y-9,to.x+f*6,to.y-4,1.5f,warm);
+        }
+        impact(m,to.x,to.y,std::max(1u,6-age),accent);
+    }
+    if(age>=5&&age<8&&!e.lethal&&e.kind!=StrikeKind::Siege)impact(m,to.x,to.y,8-age,warm);
+    if(e.kind==StrikeKind::Siege||e.lethal){
+        const unsigned count=e.lethal?8:5;
+        for(unsigned i=0;i<count;++i){
+            const unsigned seed=hash(e.source,e.target,i);
+            const float angle=float(i)*6.2831853f/count;
+            const float spread=3.f+float(age)*(e.lethal?1.2f:.8f);
+            const float x=to.x+std::cos(angle)*spread;
+            const float y=to.y+std::sin(angle)*spread*.5f-float(age)*.4f;
+            const float size=1+float(seed%3)*fade;
+            m.diamond(x,y,size,size*.55f,mix({86,94,89,255},warm,fade));
+        }
+    }
+}
+
 }

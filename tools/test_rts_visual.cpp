@@ -40,21 +40,24 @@ void checkTerrain(){
 void checkMotion(SDL_Color team){
     for(unsigned i=0;i<5;++i){
         Unit u;u.kind=static_cast<UnitKind>(i);u.id=i+1;
-        Mesh left,right;unit(left,u,0,0,team,false,0,-1);unit(right,u,0,0,team,false,0,1);
+        Mesh left,right;unit(left,u,0,0,team,false,0,Facing::DownLeft);unit(right,u,0,0,team,false,0,Facing::DownRight);
         check(left);check(right);assert(!identical(left,right));
-        if(u.kind==UnitKind::Crew||u.kind==UnitKind::Guard||u.kind==UnitKind::Ranger){
+        Mesh upLeft,upRight;unit(upLeft,u,0,0,team,false,0,Facing::UpLeft);unit(upRight,u,0,0,team,false,0,Facing::UpRight);
+        check(upLeft);check(upRight);
+        assert(!identical(left,upLeft)&&!identical(right,upRight)&&!identical(upLeft,upRight));
+        {
             u.order=Order::Move;u.route.push_back({1,0});
-            Mesh walk1,walk2;unit(walk1,u,0,0,team,false,0,1);unit(walk2,u,0,0,team,false,2,1);
+            Mesh walk1,walk2;unit(walk1,u,0,0,team,false,0,Facing::DownRight);unit(walk2,u,0,0,team,false,2,Facing::DownRight);
             assert(!identical(walk1,walk2));
         }
     }
     Unit crew;crew.id=1;crew.order=Order::Gather;
-    Mesh idle,work,cargo;unit(idle,crew,0,0,team,false,0,1);
-    unit(work,crew,0,0,team,false,0,1,true);assert(!identical(idle,work));
-    crew.cargo=3;unit(cargo,crew,0,0,team,false,0,1,true);assert(!identical(work,cargo));
+    Mesh idle,work,cargo;unit(idle,crew,0,0,team,false,0,Facing::DownRight);
+    unit(work,crew,0,0,team,false,0,Facing::DownRight,true);assert(!identical(idle,work));
+    crew.cargo=3;unit(cargo,crew,0,0,team,false,0,Facing::DownRight,true);assert(!identical(work,cargo));
     Unit guard;guard.kind=UnitKind::Guard;
-    Mesh normal,hit;unit(normal,guard,0,0,team,false,0,1);
-    guard.flash=3;unit(hit,guard,0,0,team,false,0,1);assert(!identical(normal,hit));
+    Mesh normal,hit;unit(normal,guard,0,0,team,false,0,Facing::DownRight);
+    guard.flash=3;unit(hit,guard,0,0,team,false,0,Facing::DownRight);assert(!identical(normal,hit));
     Mesh sparks;impact(sparks,0,0,4,team);check(sparks);
     Building b;b.kind=BuildingKind::Core;b.hp=spec(b.kind).hp;b.work=spec(b.kind).work;
     Mesh flag1,flag2;building(flag1,b,0,0,team,false,0);building(flag2,b,0,0,team,false,4);

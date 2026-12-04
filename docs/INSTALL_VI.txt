@@ -46,6 +46,10 @@ CÀI ĐẶT APK ARM64
    Bản lưu v9 giữ cả hai công trình và thời gian hồi; v1-v8 vẫn
    tải được. APK cũ không đọc được bản lưu v9.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
+   Có bốn hướng nhìn, bánh xe quay khi đi, gợn nước động và hiệu
+   ứng riêng cho cận chiến, cung, công thành, tháp. Vị trí hiệu ứng
+   là nơi trúng đòn thực sự; chỉ hiển thị trong vùng nhìn thấy.
+   Hiệu ứng không thay đổi luật chiến đấu và không lưu vào bản lưu.
 6. Trận đấu > Nhiệm vụ để chọn 4 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
    Đường tiếp tế (2 kho + 140 tiếp tế), Giữ căn cứ (bảo vệ căn cứ
    150 giây), Hai lối vượt (52 × 34 ô, hai lối qua sông, phá căn cứ

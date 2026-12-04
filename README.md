@@ -143,9 +143,17 @@ terrain palette, coherent grass/earth patches, surface texture, fog and
 rippled shores. Original frontier-style vector artwork depicts timber and
 stone buildings, leafy trees, ore and supply caches, human workers and
 combatants, and wheeled equipment. Construction frames track build progress;
-flags, movement and reachable work targets animate, and strike feedback
-is tied to simulation hits. SDL terrain meshes are cached between camera/
-map/visibility changes, with simple rendering fallback. No imported data
+flags, four-direction front/back unit poses, rotating wagon wheels, animated
+water glints, movement and reachable work targets animate. Actual
+armor-adjusted combat hits capture the impact coordinate and lethal status
+before a target moves or is removed; distinct melee, arrow, siege and tower
+effects use a bounded transient history (up to 256 hits, 8/16 ticks).
+Both endpoints must be visible, and expired effects disappear; no simulated
+projectile changes the combat rules. The effect history is not serialized and is cleared on load/reset.
+SDL terrain meshes are cached between camera/map/visibility changes, offscreen
+sprites are culled using full sprite bounds, and the depth-sorted visible
+entity art and health bars are batched into one mesh with simple fallback.
+No imported data
 changes the playable artwork. Tap visible sprite bodies/roofs
 as well as their ground footprint to select or interact. The MATCH tab contains
 PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND, MISSIONS and GUIDE.
@@ -186,8 +194,9 @@ healthy troops, workers and enemies are not evacuated. The larger battlefield's
 Veteran AI may construct and use these facilities in the late game using
 normal costs and prerequisites.
 
-cost strips turn red if the stockpile is insufficient. Sounds are original short
-synthesized feedback effects, independent of all imported media.
+Cost strips turn red if the stockpile is insufficient. Sounds are original short
+synthesized feedback effects, including distinct melee, arrow, siege and tower
+cues. They are rate-limited and independent of all imported media.
 
 The separate, app-private manual and automatic save slots use a versioned
 little-endian format with a checksum, bounded decoding and temporary-file
