@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=8;
+inline constexpr std::uint32_t magic=0x5354524f,version=9;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -174,10 +174,11 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     }
     const auto buildings=r.count(160);std::array<int,2> cores{};
     for(unsigned i=0;i<buildings&&r.ok;++i){
-        Building b;b.id=r.number();b.owner=r.range(0,1);b.kind=r.enumeration<BuildingKind>(7);b.cell=r.cell();
+        Building b;b.id=r.number();b.owner=r.range(0,1);b.kind=r.enumeration<BuildingKind>(fileVersion>=9?static_cast<unsigned>(buildingSpecs.size()-1):7);b.cell=r.cell();
         b.hp=r.range(1,spec(b.kind).hp);b.work=r.range(0,spec(b.kind).work);
-        b.cooldown=r.range(0,24);b.trainRemaining=r.range(0,230);
+        b.cooldown=r.range(0,b.kind==BuildingKind::Exchange?Match::tradeCooldown:b.kind==BuildingKind::Clinic?Match::clinicCooldown:24);b.trainRemaining=r.range(0,230);
         const auto queued=r.count(3);
+        if((b.kind==BuildingKind::Exchange||b.kind==BuildingKind::Clinic)&&!b.complete()&&b.cooldown)return false;
         if(!validId(b.id)||m.water(b.cell)||!footprints.insert(b.cell.y*width+b.cell.x).second)return false;
         if(b.kind==BuildingKind::Core&&++cores[b.owner]>1)return false;
         for(unsigned j=0;j<queued&&r.ok;++j){

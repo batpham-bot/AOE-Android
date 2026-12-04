@@ -35,9 +35,16 @@ CÀI ĐẶT APK ARM64
      Có thể mở từ Huấn luyện > Sản xuất > Lô huấn luyện.
    - Ngân sách: xem kho thực tế và tiền đã trả cho nghiên cứu/huấn
      luyện chưa xong; không phải tài nguyên có thể sử dụng thêm.
-   Bản lưu v8 giữ kích thước bản đồ và vùng đã khám phá; v1-v7 vẫn
-   tải được. v1-v6 mặc định không có lệnh nghiên cứu chờ. APK cũ
-   không đọc được bản lưu v8.
+   - Trao đổi: từ Kinh tế > Trao đổi, chọn loại tài nguyên trả và
+     nhận khác nhau. Xây Trạm đổi ở cấp 2 để đổi 10 lấy 6 hoặc
+     30 lấy 18. Mỗi trạm chờ 5 giây trong trận; đóng bảng để thời
+     gian chạy. Phí đổi 40%, không trừ tiền lúc lệnh bị từ chối.
+   - Trạm y tế (Xây dựng, cấp 2): tự hồi tối đa 6 máu cho một đơn
+     vị ta bị thương trong 3 ô mỗi giây, tốn 1 tiếp tế mỗi lần.
+     Đội quân > Quân đội > Đến trạm y tế đưa quân bị thương đã chọn
+     đến vị trí có thể đi tới; không dịch chuyển tức thời.
+   Bản lưu v9 giữ cả hai công trình và thời gian hồi; v1-v8 vẫn
+   tải được. APK cũ không đọc được bản lưu v9.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
 6. Trận đấu > Nhiệm vụ để chọn 4 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
    Đường tiếp tế (2 kho + 140 tiếp tế), Giữ căn cứ (bảo vệ căn cứ

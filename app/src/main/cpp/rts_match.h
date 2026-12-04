@@ -17,7 +17,7 @@ inline constexpr float step=1.f/hz;
 using Id=std::uint32_t;
 using Stock=std::array<int,4>; // timber, metal, stone, provisions
 enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
-enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier };
+enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier, Exchange, Clinic };
 enum class Mission { Outpost, SupplyCrossing, HoldRelay, TwinCrossings };
 struct BoardSize {int columns=width,rows=height;constexpr int cells()const{return columns*rows;}};
 inline constexpr BoardSize boardSize(Mission mission){return mission==Mission::TwinCrossings?BoardSize{52,34}:BoardSize{};}
@@ -89,7 +89,7 @@ inline void applyResearch(TechLevels& levels,Research kind){
     case Research::Armor:++levels.armor;break;case Research::Logistics:++levels.logistics;break;default:break;}
 }
 enum class ProductionState { Unfinished, Empty, Training, Ready, NoCapacity, ExitBlocked };
-enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection };
+enum class Result { Ok, Invalid, Blocked, NoFunds, NoCapacity, NeedsTier, QueueFull, NoProducer, NoSelection, CoolingDown };
 inline const char* resultText(Result result){
     switch(result){
         case Result::Ok:return "Đã nhận lệnh";
@@ -100,6 +100,7 @@ inline const char* resultText(Result result){
         case Result::QueueFull:return "Hàng đợi đầy";
         case Result::NoProducer:return "Chưa có công trình sản xuất hoàn chỉnh";
         case Result::NoSelection:return "Chọn công nhân hoặc đơn vị";
+        case Result::CoolingDown:return "Đang chờ hồi phục";
         default:return "Lệnh không hợp lệ";
     }
 }
@@ -112,7 +113,7 @@ inline constexpr std::array<UnitSpec,5> unitSpecs{{
     {"Xe công thành",{34,25,0,0},120,21,38,230,3,1.5f,3.0f,BuildingKind::MachineShop}
 }};
 struct BuildingSpec {const char* name;Stock cost;int hp,work,tier,capacity;};
-inline constexpr std::array<BuildingSpec,8> buildingSpecs{{
+inline constexpr std::array<BuildingSpec,10> buildingSpecs{{
     {"Căn cứ",{0,0,0,0},480,0,1,5},
     {"Nhà ở",{18,0,5,0},150,110,1,4},
     {"Kho hàng",{24,0,4,0},180,120,1,0},
@@ -120,7 +121,9 @@ inline constexpr std::array<BuildingSpec,8> buildingSpecs{{
     {"Doanh trại",{32,0,8,0},220,150,1,0},
     {"Xưởng máy",{40,12,10,0},260,200,2,0},
     {"Tháp canh",{12,0,25,0},180,150,2,0},
-    {"Hàng rào",{0,0,6,0},130,55,1,0}
+    {"Hàng rào",{0,0,6,0},130,55,1,0},
+    {"Trạm đổi",{28,8,10,0},200,150,2,0},
+    {"Trạm y tế",{30,0,12,12},190,140,2,0}
 }};
 inline const UnitSpec& spec(UnitKind k){return unitSpecs[static_cast<unsigned>(k)];}
 inline const BuildingSpec& spec(BuildingKind k){return buildingSpecs[static_cast<unsigned>(k)];}
@@ -515,6 +518,7 @@ struct Match {
         return Result::Ok;
     }
     Result constructionPrerequisites(int owner,BuildingKind kind)const{
+        if(owner<0||owner>=int(teams.size())||static_cast<unsigned>(kind)>=buildingSpecs.size())return Result::Invalid;
         if(kind==BuildingKind::Core)return Result::Blocked;
         if(teams[owner].tier<spec(kind).tier)return Result::NeedsTier;
         if(!canPay(owner,spec(kind).cost))return Result::NoFunds;
@@ -963,9 +967,94 @@ struct Match {
             else if(++u.work>=hz){u.work=0;--teams[u.owner].stock[0];b->hp=std::min(s.hp,b->hp+8);}
         }
     }
+    // Original logistics rules: one exchange consumes a fixed lot with a
+    // fee; each completed station has its own cooldown. No queued stock,
+    // pending research or opponent-owned station can be spent.
+    static constexpr int tradeCooldown=5*hz,clinicCooldown=hz,clinicHeal=6;
+    static constexpr float clinicRadius=3.f;
+    struct TradeOffer {Result result=Result::Invalid;Id station=0;int paid=0,received=0,wait=0;};
+    TradeOffer tradeOffer(int owner,unsigned from,unsigned to,int amount,Id preferred=0)const{
+        TradeOffer offer;
+        if(result||owner<0||owner>=int(teams.size())||from>=4||to>=4||from==to||(amount!=10&&amount!=30))return offer;
+        offer.paid=amount;offer.received=amount*3/5;
+        const Building* station=nullptr;
+        for(const auto& b:buildings)if((!preferred||b.id==preferred)&&b.owner==owner&&b.kind==BuildingKind::Exchange&&b.complete()){
+            if(!station||b.cooldown<station->cooldown||(b.cooldown==station->cooldown&&b.id<station->id))station=&b;
+        }
+        if(!station){offer.result=Result::NoProducer;return offer;}
+        offer.station=station->id;offer.wait=station->cooldown;
+        if(offer.wait){offer.result=Result::CoolingDown;return offer;}
+        if(teams[owner].stock[from]<amount){offer.result=Result::NoFunds;return offer;}
+        if(teams[owner].stock[to]>10000000-offer.received)return offer;
+        offer.result=Result::Ok;return offer;
+    }
+    Result trade(int owner,unsigned from,unsigned to,int amount,Id preferred=0){
+        auto check=tradeOffer(owner,from,to,amount,preferred);
+        if(check.result!=Result::Ok)return check.result;
+        teams[owner].stock[from]-=check.paid;teams[owner].stock[to]+=check.received;
+        building(check.station)->cooldown=tradeCooldown;
+        if(owner==0)events|=Completed;
+        return Result::Ok;
+    }
+    bool hasClinic(int owner)const{
+        return std::any_of(buildings.begin(),buildings.end(),[&](const Building& b){
+            return b.owner==owner&&b.kind==BuildingKind::Clinic&&b.complete();
+        });
+    }
+    bool clinicNear(int owner,float x,float y)const{
+        return std::any_of(buildings.begin(),buildings.end(),[&](const Building& b){
+            return b.owner==owner&&b.kind==BuildingKind::Clinic&&b.complete()&&
+                distance(x,y,float(b.cell.x),float(b.cell.y))<=clinicRadius;
+        });
+    }
+    // Send only wounded combatants, using reachable distinct cells within
+    // a treatment radius. Moving here is a normal order, not teleportation.
+    unsigned evacuate(int owner,const std::vector<Id>& ids){
+        if(result||owner<0||owner>=int(teams.size()))return 0;
+        std::vector<Id> sorted=ids;std::sort(sorted.begin(),sorted.end());
+        sorted.erase(std::unique(sorted.begin(),sorted.end()),sorted.end());
+        std::vector<Cell> used;unsigned accepted=0;
+        for(auto id:sorted){
+            auto* u=unit(id);
+            if(!u||u->owner!=owner||u->kind==UnitKind::Crew||u->hp>=spec(u->kind).hp)continue;
+            std::vector<Cell> goals;
+            for(const auto& b:buildings)if(b.owner==owner&&b.kind==BuildingKind::Clinic&&b.complete()){
+                for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){
+                    const Cell p{b.cell.x+dx,b.cell.y+dy};
+                    if(dx*dx+dy*dy>4||blocked(p)||(!same(p,cell(*u))&&occupied(p))||
+                       std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
+                    goals.push_back(p);
+                }
+            }
+            if(goals.empty())continue;
+            auto route=path(*u,goals.front(),false,true,&goals);
+            if(route.empty())route=path(*u,goals.front(),false,false,&goals);
+            if(route.empty())continue;
+            const auto target=route.back();idle(*u);u->order=Order::Move;u->goal=target;
+            setPath(*u,std::move(route));used.push_back(target);++accepted;
+        }
+        return accepted;
+    }
+    void healAt(Building& b){
+        if(b.cooldown||teams[b.owner].stock[3]<=0)return;
+        Unit* chosen=nullptr;
+        for(auto& u:units)if(u.hp>0&&u.owner==b.owner&&u.hp<spec(u.kind).hp&&
+            distance(u.x,u.y,float(b.cell.x),float(b.cell.y))<=clinicRadius){
+            // Lowest health fraction, stable id tie. A full or enemy unit
+            // is never charged for and no casualty can be resurrected.
+            const int a=chosen?u.hp*spec(chosen->kind).hp:0;
+            const int c=chosen?chosen->hp*spec(u.kind).hp:1;
+            if(!chosen||a<c||(a==c&&u.id<chosen->id))chosen=&u;
+        }
+        if(chosen){
+            --teams[b.owner].stock[3];chosen->hp=std::min(spec(chosen->kind).hp,chosen->hp+clinicHeal);
+            b.cooldown=clinicCooldown;
+        }
+    }
     void buildingTick(Building& b){
         if(!b.complete())return;
         if(b.cooldown>0)--b.cooldown;
+        if(b.kind==BuildingKind::Clinic)healAt(b);
         if(b.kind==BuildingKind::Tower&&!b.cooldown){
             Id target=0;float best=4.5f;
             for(auto& u:units)if(u.owner!=b.owner&&u.hp>0){
@@ -1088,6 +1177,21 @@ struct Match {
                     aiBuild(crew,BuildingKind::MachineShop);
                 else if(team.tier>=2&&!hasBuilding(owner,BuildingKind::Tower))
                     aiBuild(crew,BuildingKind::Tower,around(-4,0));
+                else if(mission==Mission::TwinCrossings&&elapsed>=90u*hz&&team.tier>=2&&!hasBuilding(owner,BuildingKind::Clinic))
+                    aiBuild(crew,BuildingKind::Clinic,around(-2,2));
+                else if(mission==Mission::TwinCrossings&&elapsed>=110u*hz&&team.tier>=2&&!hasBuilding(owner,BuildingKind::Exchange))
+                    aiBuild(crew,BuildingKind::Exchange);
+            }
+        }
+        if(veteran&&mission==Mission::TwinCrossings&&elapsed>=110u*hz){
+            // Convert only genuine excess timber when provisions are low.
+            if(teams[owner].stock[0]>=110&&teams[owner].stock[3]<24)trade(owner,0,3,30);
+            if(teams[owner].stock[3]>0&&hasClinic(owner)){
+                std::vector<Id> wounded;
+                for(const auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew&&
+                    u.order!=Order::Move&&u.hp*2<spec(u.kind).hp&&
+                    (u.order!=Order::Idle||!clinicNear(owner,u.x,u.y)))wounded.push_back(u.id);
+                evacuate(owner,wounded);
             }
         }
         if(veteran)veteranResearch();
@@ -1149,6 +1253,9 @@ struct Match {
                     if(attackers<2&&u.order==Order::Idle&&attack(u.id,target)==Result::Ok)++attackers;
                     continue;
                 }
+                if(veteran&&mission==Mission::TwinCrossings&&elapsed>=110u*hz&&
+                    team.stock[3]>0&&u.hp<spec(u.kind).hp&&
+                    (clinicNear(owner,u.x,u.y)||(u.order==Order::Move&&clinicNear(owner,float(u.goal.x),float(u.goal.y)))))continue;
                 Id objective=threat?threat:target;
                 if(mission==Mission::HoldRelay||veteran){
                     float best=5.5f;

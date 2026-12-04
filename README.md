@@ -154,7 +154,7 @@ The context HUD shows selected-unit orders and health, building construction
 or active queue progress, and research progress. Research buttons show
 the projected next level and exact prepaid cost, accounting for pending
 research. The **Nghiên cứu > Kế hoạch** planner pauses the match and has
-three tabs:
+four tabs:
 - Research: four jobs maximum (one active, three waiting). Pending
   levels and prices are calculated in sequence; future unlocks are not
   applied to gameplay until completion. Cancel from a selected job to
@@ -168,6 +168,23 @@ three tabs:
 - Budget: show stock currently available and costs already paid for
   unfinished research and unit training, without double-counting or
   including construction. These are local player data only.
+- Trade: choose different resource types and exchange 10 for 6 or 30 for
+  18, paid from actual stock (40% fee). Requires a completed tier-2 exchange
+  station; the ready station with the lowest ID is picked automatically.
+  Each station has a five-game-second cooldown, even across saves. The
+  planner pauses gameplay, so resume the match to advance the cooldown.
+  Open directly via **Kinh tế > Trao đổi**; construct via **Xây dựng > Trạm đổi**.
+
+**Xây dựng > Trạm y tế** is a tier-2 clinic. Once completed, it heals a
+friendly wounded unit within three tiles by up to six HP per game second,
+consuming one provision per treatment. It prioritizes the lowest health
+fraction, then stable unit ID; no payment for full health, no resurrection,
+and no free treatment when stock is exhausted. In **Đội quân > Quân đội**,
+select wounded troops and choose **Đến trạm y tế** to send them to distinct
+reachable cells near a completed clinic. Orders must walk the actual route;
+healthy troops, workers and enemies are not evacuated. The larger battlefield's
+Veteran AI may construct and use these facilities in the late game using
+normal costs and prerequisites.
 
 cost strips turn red if the stockpile is insufficient. Sounds are original short
 synthesized feedback effects, independent of all imported media.
@@ -182,7 +199,9 @@ Version 7 adds three waiting research slots per team with strict
 sequence, enum and remaining-duration validation. Versions 1–6 remain
 readable with no queued research; versions 1–5 default to Tự vệ.
 Version 8 supports mission-specific board dimensions and fog size. Versions
-1–7 remain readable on the original boards; older APKs cannot read v8 saves.
+1–7 remain readable on the original boards. Version 9 adds the two building
+IDs and bounded service cooldowns; v1–v8 saves remain readable. Older APKs
+cannot read v9 saves.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field

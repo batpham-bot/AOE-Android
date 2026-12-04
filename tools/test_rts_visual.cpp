@@ -81,11 +81,11 @@ int main(int argc,char** argv){
                  float(20+(x+y)*10),true,(x+y)%3!=0);
         check(terrain,std::size_t(board.cells())*100);terrain.vertices.clear();
     }
-    for(unsigned i=0;i<8;++i){
+    for(unsigned i=0;i<buildingSpecs.size();++i){
         Building b;b.kind=static_cast<BuildingKind>(i);b.hp=spec(b.kind).hp;b.work=spec(b.kind).work;
-        Mesh one;building(one,b,60+i*105,180,team,i==0);check(one);
+        Mesh one;building(one,b,48+i*91,180,team,i==0);check(one);
         art.vertices.insert(art.vertices.end(),one.vertices.begin(),one.vertices.end());
-        if(b.kind!=BuildingKind::Core){b.work=0;Mesh incomplete;building(incomplete,b,60+i*105,245,team,false);check(incomplete);art.vertices.insert(art.vertices.end(),incomplete.vertices.begin(),incomplete.vertices.end());}
+        if(b.kind!=BuildingKind::Core){b.work=0;Mesh incomplete;building(incomplete,b,48+i*91,245,team,false);check(incomplete);art.vertices.insert(art.vertices.end(),incomplete.vertices.begin(),incomplete.vertices.end());}
     }
     for(unsigned i=0;i<5;++i){
         Unit u;u.kind=static_cast<UnitKind>(i);u.id=i+1;
@@ -107,5 +107,5 @@ int main(int argc,char** argv){
 #else
     (void)argc;(void)argv;
 #endif
-    std::cout<<"All terrain themes, fog states, 8 building types, construction states, 5 units and 4 nodes produced bounded meshes; deterministic terrain, fog bounds, pose changes and construction passed\n";
+    std::cout<<"All terrain themes, fog states, 10 building types, construction states, 5 units and 4 nodes produced bounded meshes; deterministic terrain, fog bounds, pose changes and construction passed\n";
 }

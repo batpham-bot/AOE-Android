@@ -135,7 +135,7 @@ static void layout(){
     using prototype_ui::Rect;
     auto contains=[](Rect a,Rect b){return a.contains(b.x,b.y)&&a.contains(b.x+b.w-1,b.y+b.h-1);};
     auto overlaps=[](Rect a,Rect b){return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;};
-    for(unsigned i=0;i<3;++i){
+    for(unsigned i=0;i<p::tabNames.size();++i){
         assert(contains(p::panel,p::tab(i))&&!overlaps(p::tab(i),p::trainScope));
         assert(vi::width(p::tabNames[i],2)<p::tab(i).w-8);
     }

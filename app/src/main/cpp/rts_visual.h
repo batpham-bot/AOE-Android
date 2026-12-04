@@ -332,6 +332,28 @@ inline void building(Mesh& m,const Building& b,float x,float y,SDL_Color accent,
             m.rect(x-3,y-23,5,11,dark);m.rect(x-2,y-22,1,9,trim);
             arch(m,x-5,y+1,5,9,trim);
             flag(m,x,y-48,accent,tick);break;
+        case BuildingKind::Exchange:
+            m.block(x,y,17,8,5,wood,trim);
+            for(float dx:{-15.f,15.f})m.line(x+dx,y-1,x+dx,y-26,2.5f,wood);
+            roof(m,x,y-27,18,9,9,{181,138,75,255});
+            crate(m,x-8,y-1,6,3,8,{182,124,70,255});
+            crate(m,x+6,y,7,3,10,{136,151,106,255});
+            m.rect(x-3,y-18,6,4,trim);m.line(x-3,y-14,x+3,y-14,1.5f,cloth);
+            flag(m,x+11,y-30,accent,tick);
+            if(b.cooldown>0)m.line(x-12,y-36,x-12+24.f*b.cooldown/Match::tradeCooldown,y-36,2,{235,193,103,255});
+            break;
+        case BuildingKind::Clinic:
+            masonry(m,x,y,16,8,20,shade(stone,22));
+            roof(m,x,y-20,18,9,13,{83,147,135,255});
+            arch(m,x-6,y+1,8,12,trim);
+            m.rect(x+5,y-13,8,8,{220,230,198,255});
+            m.rect(x+8,y-12,2,6,{47,110,96,255});m.rect(x+6,y-10,6,2,{47,110,96,255});
+            flag(m,x+12,y-25,accent,tick);
+            if(b.cooldown>Match::clinicCooldown-6){
+                float yy=y-38-float(Match::clinicCooldown-b.cooldown);
+                m.rect(x-1,yy-4,2,8,{128,226,172,255});m.rect(x-4,yy-1,8,2,{128,226,172,255});
+            }
+            break;
         case BuildingKind::Barrier:
             masonry(m,x,y,18,5,12,shade(stone,-6));
             masonry(m,x-12,y-1,5,3,19,stone);

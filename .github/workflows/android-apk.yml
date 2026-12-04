@@ -43,6 +43,8 @@ jobs:
           "$RUNNER_TEMP/test-rts-command-ui"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_planner.cpp -o "$RUNNER_TEMP/test-rts-planner"
           "$RUNNER_TEMP/test-rts-planner"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_support.cpp -o "$RUNNER_TEMP/test-rts-support"
+          "$RUNNER_TEMP/test-rts-support"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_production.cpp -o "$RUNNER_TEMP/test-rts-production"
           "$RUNNER_TEMP/test-rts-production"
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_economy_ui.cpp -o "$RUNNER_TEMP/test-rts-economy-ui"

@@ -161,6 +161,8 @@ std::optional<rts::BuildingKind> buildAction(ui::Action a){
         case ui::Action::MachineShop:return rts::BuildingKind::MachineShop;
         case ui::Action::Tower:return rts::BuildingKind::Tower;
         case ui::Action::Barrier:return rts::BuildingKind::Barrier;
+        case ui::Action::Exchange:return rts::BuildingKind::Exchange;
+        case ui::Action::Clinic:return rts::BuildingKind::Clinic;
         default:return {};
     }
 }
@@ -319,6 +321,7 @@ void commandAction(ui::Action action){
     }
     if(field.result)return;
     if(action==ui::Action::ResearchManager){openPlanner(planner::Tab::Research);return;}
+    if(action==ui::Action::TradeManager){openPlanner(planner::Tab::Trade);return;}
     if(action==ui::Action::ArmyManager){armyOpen=true;armyStatus.clear();stopFieldAudio();return;}
     if(action==ui::Action::EconomyManager){
         economyOpen=true;economyScope=eco::Scope::Idle;economyAll=false;economyStatus.clear();stopFieldAudio();return;
@@ -1727,6 +1730,8 @@ void drawContextHud(SDL_Renderer* r){
             total=job.train;done=total-b->trainRemaining;
         }else{
             status+=b->hasRally?" Đã tập kết":"";
+            if(b->kind==rts::BuildingKind::Clinic)status+=field.teams[0].stock[3]?" / Hồi máu gần trạm":" / Thiếu tiếp tế";
+            if(b->kind==rts::BuildingKind::Exchange)status+=b->cooldown?" / Chờ đổi "+std::to_string((b->cooldown+rts::hz-1)/rts::hz)+"s":" / Có thể trao đổi";
             done=b->hp;total=info.hp;
         }
     }else if(inspectable(inspectedNode)){
@@ -1833,6 +1838,8 @@ void drawArmyPanel(SDL_Renderer* r){
     drawUiButton(r,ui::armyWounded,"Quân bị thương",!army::combat(field,0,true).empty());
     drawUiButton(r,ui::armyAll,"Toàn quân",!army::combat(field,0).empty());
     drawUiButton(r,ui::armyRetreat,"Về căn cứ",!chosen.empty());
+    const bool hurt=std::any_of(chosen.begin(),chosen.end(),[](rts::Id id){const auto* u=field.unit(id);return u&&u->hp<rts::spec(u->kind).hp;});
+    drawUiButton(r,ui::armyHeal,"Đến trạm y tế",hurt&&field.hasClinic(0));
     hudText(r,108,375,armyStatus.empty()?"Chọn quân; chế độ bên dưới chỉ điều khiển tự đánh khi rảnh.":armyStatus,2,744);
     drawUiButton(r,ui::armyDefensive,"Tự vệ",army::allStance(field,0,selection,rts::Stance::Defensive));
     drawUiButton(r,ui::armyAssault,"Công kích",army::allStance(field,0,selection,rts::Stance::Assault));
@@ -1933,7 +1940,7 @@ void drawPlannerPanel(SDL_Renderer* r){
         }
         hudText(r,84,362,"Lô tối đa 3, chỉ trừ tiền số lệnh nhận được.",2,792);
         hudText(r,84,382,"Tự chọn nhà ít tắc và ít việc; không vượt chỗ dân.",2,792);
-    }else{
+    }else if(plannerView.tab==planner::Tab::Budget){
         const auto b=planner::budget(field,0);
         hudText(r,84,150,"Tài nguyên trong kho và chi phí đã trả cho các lệnh còn chờ",2,792);
         const std::array<const char*,5> headers{"Loại","Trong kho","Huấn luyện","Nghiên cứu","Tổng đã trả"};
@@ -1945,6 +1952,22 @@ void drawPlannerPanel(SDL_Renderer* r){
             for(unsigned j=0;j<vals.size();++j)hudText(r,92+156*int(j),row.y+8,vals[j],2,150);
         }
         hudText(r,84,370,"Không cộng tiền đã trả vào kho; không gồm chi phí xây dựng.",2,792);
+    }else{
+        hudText(r,84,151,"Tài nguyên muốn dùng (trừ trực tiếp trong kho)",2,792);
+        hudText(r,84,224,"Tài nguyên muốn nhận",2,792);
+        for(unsigned i=0;i<4;++i){
+            const auto label=std::string(eco::resourceNames[i])+" "+std::to_string(t.stock[i]);
+            drawUiButton(r,planner::tradeResource(i,false),label,plannerView.sell==i);
+            drawUiButton(r,planner::tradeResource(i,true),label,plannerView.buy==i);
+        }
+        if(plannerView.sell==plannerView.buy)hudText(r,84,297,"Chọn hai loại tài nguyên khác nhau.",2,792);
+        else hudText(r,84,297,std::string(eco::resourceNames[plannerView.sell])+" > "+eco::resourceNames[plannerView.buy]+" / Phí 40%",2,792);
+        for(int amount:{10,30}){
+            const auto offer=field.tradeOffer(0,plannerView.sell,plannerView.buy,amount);
+            auto button=amount==10?planner::tradeSmall:planner::tradeLarge;
+            drawUiButton(r,button,"Đổi "+std::to_string(amount)+" lấy "+std::to_string(amount*3/5)+" / "+planner::tradeStatus(offer),offer.result==rts::Result::Ok);
+        }
+        hudText(r,84,381,"Cần trạm đổi cấp 2 đã xây xong; mỗi trạm chờ 5 giây trong trận.",2,792);
     }
     hudText(r,84,412,plannerStatus.empty()?(plannerView.tab==planner::Tab::Research?"Chạm tên nâng cấp để xem tác dụng.":"Đóng để trở về trận đấu."):plannerStatus,2,646);
     drawUiButton(r,planner::close,"Đóng");
@@ -2396,6 +2419,18 @@ extern "C" int SDL_main(int, char**) {
                     }
                     fieldStatus=plannerStatus;cue(placed.accepted?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);return;
                 }
+            }else if(plannerView.tab==planner::Tab::Trade){
+                for(bool receiving:{false,true})if(int kind=planner::tradeHit(x,y,receiving);kind>=0&&hit(planner::tradeResource(unsigned(kind),receiving))){
+                    plannerView.chooseResource(unsigned(kind),receiving);plannerStatus.clear();return;
+                }
+                const int amount=hit(planner::tradeSmall)?10:hit(planner::tradeLarge)?30:0;
+                if(amount){
+                    const auto offer=field.tradeOffer(0,plannerView.sell,plannerView.buy,amount);
+                    const auto result=field.trade(0,plannerView.sell,plannerView.buy,amount);
+                    plannerStatus=result==rts::Result::Ok?"Đã đổi "+std::to_string(offer.paid)+" lấy "+std::to_string(offer.received):planner::tradeStatus(offer);
+                    fieldStatus=plannerStatus;cue(result==rts::Result::Ok?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);
+                    return;
+                }
             }
             return;
         }
@@ -2406,6 +2441,12 @@ extern "C" int SDL_main(int, char**) {
             else if(hit(ui::armyRetreat)){
                 const auto result=army::retreat(field,0,selection);
                 tell(result);armyStatus=result==rts::Result::Ok?"Đã nhận lệnh về căn cứ":rts::resultText(result);
+            }
+            else if(hit(ui::armyHeal)){
+                const auto sent=field.evacuate(0,selection);
+                armyStatus=sent?"Đưa "+std::to_string(sent)+" quân bị thương đến trạm y tế":
+                    field.hasClinic(0)?"Chọn quân bị thương; cần đường đến trạm":"Xây trạm y tế cấp 2 trước";
+                fieldStatus=armyStatus;cue(sent?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);
             }
             else if(hit(ui::armyDefensive))changeStance(rts::Stance::Defensive);
             else if(hit(ui::armyAssault))changeStance(rts::Stance::Assault);

@@ -101,6 +101,8 @@ void cameraAndSave(){
     assert(s::decode(encoded,restored)&&restored.explored==original.explored);
     assert(restored.selection==original.selection&&restored.cameraX==cam.x&&restored.cameraY==cam.y);
     assert(s::encode(restored)==encoded);
+    auto v8=encoded;v8[4]=8;s::test::repairChecksum(v8);
+    assert(s::decode(v8,restored)&&s::encode(restored)==encoded);
     s::Snapshot mismatched=original;mismatched.explored.resize(540);
     assert(s::encode(mismatched).empty());
     auto invalid=encoded;invalid[invalid.size()-5]=2;s::test::repairChecksum(invalid);
