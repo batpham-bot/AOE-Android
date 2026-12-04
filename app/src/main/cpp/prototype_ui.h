@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstddef>
+#include "rts_match.h"
 
 namespace aoe::prototype_ui {
 // Logical-pixel layout shared by drawing and touch dispatch.
@@ -20,10 +21,10 @@ inline constexpr Rect placementPanel{28,105,408,72};
 inline constexpr Rect placementConfirm{36,139,190,30},placementCancel{236,139,192,30};
 inline constexpr Rect restartOffer{302,278,174,42},nextMission{486,278,174,42};
 inline constexpr Rect missionPanel{184,66,592,374},missionCancel{604,402,152,30};
-inline constexpr Rect missionRow(unsigned i){return {204,160+int(i)*53,552,49};}
+inline constexpr Rect missionRow(unsigned i){return {204,160+int(i)*45,552,42};}
 inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,33};}
 constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
-constexpr int missionHit(int x,int y){for(unsigned i=0;i<4;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
+constexpr int missionHit(int x,int y){for(unsigned i=0;i<rts::missionCount;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
 inline constexpr Rect producerPanel{88,88,784,366},producerPrev{108,407,150,34},
     producerNext{268,407,150,34},producerClose{702,407,150,34},
@@ -55,7 +56,7 @@ constexpr int producerHit(int x,int y){for(unsigned i=0;i<producersPerPage;++i)i
 inline constexpr Rect guidePanel{130,100,700,314},guidePrev{154,365,146,36},
     guideNext{310,365,146,36},guideClose{664,365,142,36};
 struct GuidePage {const char* title;std::array<const char*,6> lines;};
-inline constexpr std::array<GuidePage,5> guidePages{{
+inline constexpr std::array<GuidePage,6> guidePages{{
     {"Cảm ứng và camera",{{"Chạm vào đơn vị hoặc công trình của bạn để chọn.",
         "Chạm đất để đi, kéo để xem, chụm hai ngón để thu phóng.",
         "Chạm bản đồ nhỏ để di chuyển camera; Bỏ chọn để xem tài nguyên.",
@@ -85,7 +86,13 @@ inline constexpr std::array<GuidePage,5> guidePages{{
         "Thường: mức chuẩn; Khó: địch tấn công sớm.",
         "Trận đấu > Lưu trận; Tải trận để mở lại.",
         "Mở lại ứng dụng sẽ tải bản tự lưu ở trạng thái tạm dừng.",
-        "Dữ liệu mở thư viện kiểm tra chỉ đọc."}}}
+        "Dữ liệu mở thư viện kiểm tra chỉ đọc."}}},
+    {"Ba đài tín hiệu",{{"Dùng bản đồ nhỏ để tìm ba đài tín hiệu.",
+        "Đưa quân chiến đấu đến gần đài; công nhân không chiếm đài.",
+        "Giữ ít nhất hai đài trong 30 giây liên tục để thắng.",
+        "Có quân địch gần đài sẽ tranh chấp; không đủ hai đài sẽ về 0.",
+        "Mỗi độ khó có thành tích riêng; mọi nhiệm vụ đều mở.",
+        "Thắng trận tự lưu thời gian tốt nhất vào hồ sơ."}}}
 }};
 constexpr unsigned guideNavigate(unsigned page,int x,int y){
     if(guidePrev.contains(x,y)&&page>0)return page-1;

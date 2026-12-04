@@ -16,7 +16,7 @@ separate **read-only** inspector for compatible local classic game data formats.
   with Pillow installed; normal Android builds use the checked-in atlas.
 
 - SDL2 Android app using native C++17; ARM64 APK build.
-- Independent RTS field match: four fixed boards (three 30 × 18, one 52 × 34), original isometric vector art
+- Independent RTS field match: five fixed boards (three 30 × 18, one 52 × 34, one 42 × 28), original isometric vector art
   and original rules, with no external data requirement.
 - Native DRS/JASC-PAL/SLP 2.0N resource decoder and private local data importer.
 - No startup import prompt or blocking data overlay. If the user supplies data,
@@ -24,18 +24,28 @@ separate **read-only** inspector for compatible local classic game data formats.
 
 ### Independent field match
 
-**MATCH > MISSIONS** offers four original scenarios. Outpost is the original
+**MATCH > MISSIONS** offers five original scenarios. Outpost is the original
 test skirmish (destroy the opposing core). Supply Crossing has fixed river
 crossings; build two complete depots and accumulate 140 supplies. Hold Relay
 starts with basic defenses and requires surviving for 150 game seconds against
 raiders. Twin Crossings features a 52 × 34 battlefield (1,768 cells) with two
-fixed causeways across a river; destroy the opposing core. The camera, minimap,
-fog and pathfinding support both board sizes. Multi-goal routing on the larger
-board uses one deterministic shortest-path search for alternative destinations;
+fixed causeways across a river; destroy the opposing core. Signal Network is
+a 42 × 28 board with three objective beacons. Keep living friendly combat
+units within 2.5 tiles of two beacons without hostile combat units in either
+zone for 30 consecutive game seconds. Workers do not claim beacons and
+construction cannot occupy their centers. Standard and Veteran AI send a
+combat unit to contest occupied beacons; the minimap marks beacon locations
+but never reports enemy control outside current vision. The camera, minimap,
+fog and pathfinding support all board sizes. Multi-goal routing on larger
+boards uses one deterministic shortest-path search for alternative destinations;
 the minimap terrain mesh is cached until visibility or mission changes. In every mission the loss condition is destruction of the player's
 core; destroying the opposing core also wins. Win and choose NEXT MISSION to
 advance to the following scenario. All scenarios are also freely selectable
 with confirmation; switching mission never alters the manual save slot.
+A separate app-private campaign record keeps the quickest successful clear
+per mission and difficulty, including across relaunches. Every mission remains
+selectable regardless of previous results. An unreadable campaign file is
+preserved rather than overwritten.
 Choose the difficulty before choosing a mission. RELAXED delays enemy raids
 by 70 game seconds and commits at most two attackers at a time; STANDARD
 retains the previous AI. VETERAN starts raids earlier, prioritizes nearby
@@ -210,7 +220,8 @@ readable with no queued research; versions 1–5 default to Tự vệ.
 Version 8 supports mission-specific board dimensions and fog size. Versions
 1–7 remain readable on the original boards. Version 9 adds the two building
 IDs and bounded service cooldowns; v1–v8 saves remain readable. Older APKs
-cannot read v9 saves.
+cannot read v9 saves. Version 10 adds the Signal Network mission and its
+uninterrupted hold timer; v1–v9 saves remain readable.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field

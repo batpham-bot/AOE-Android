@@ -158,5 +158,5 @@ void layout(){
 
 int main(){
     trade();heal();evacuation();supportAI();layout();
-    std::cout<<"Support economy: paid trading, per-station cooldown, validation, healing priority, large-map evacuation, deterministic v9 save and touch layout passed\n";
+    std::cout<<"Support economy: paid trading, per-station cooldown, validation, healing priority, large-map evacuation, deterministic versioned save and touch layout passed\n";
 }

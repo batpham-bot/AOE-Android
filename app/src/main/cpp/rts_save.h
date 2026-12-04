@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=9;
+inline constexpr std::uint32_t magic=0x5354524f,version=10;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -118,6 +118,7 @@ inline Bytes encode(const Snapshot& s){
     for(const auto& u:m.units)w.enumeration(u.stance);
     for(const auto& t:m.teams)for(std::size_t i=0;i<researchJobLimit-1;++i)
         w.enumeration(i<t.researchQueue.size()?t.researchQueue[i]:Research::None);
+    if(m.mission==Mission::SignalNetwork)w.number(m.signalTicks);
     // Do not silently discard explored cells if a caller supplies fog from
     // another board. write() validates before replacing an existing save.
     if(s.explored.size()!=std::size_t(m.board().cells()))return {};
@@ -133,7 +134,7 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     const auto fileVersion=r.number();if(fileVersion<1||fileVersion>version)return false;
     Snapshot s;auto& m=s.match;
     // Build 230 saves had no mission field and always used Outpost.
-    if(fileVersion>=2)m.mission=r.enumeration<Mission>(fileVersion>=8?missionCount-1:2);
+    if(fileVersion>=2)m.mission=r.enumeration<Mission>(fileVersion>=10?missionCount-1:fileVersion>=8?3:2);
     if(fileVersion>=3)m.difficulty=r.enumeration<Difficulty>(difficultyCount-1);
     r.board=m.board();
     const int width=r.board.columns,height=r.board.rows;
@@ -191,7 +192,6 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         if(b.hasRally&&(!b.complete()||!Match::producer(b.kind)||m.water(b.rally)))return false;
         m.buildings.push_back(std::move(b));
     }
-    if(m.result!=m.outcome())return false;
     const auto nodes=r.count(512);
     if(nodes+std::count_if(m.buildings.begin(),m.buildings.end(),[](const auto& b){return b.kind==BuildingKind::Garden&&!b.complete();})>512)return false;
     std::set<int> liveResources;
@@ -241,6 +241,13 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         }
     }
     for(const auto& t:m.teams)if(!Match::validResearchQueue(t))return false;
+    if(m.mission==Mission::SignalNetwork){
+        m.signalTicks=r.count(signalHoldTicks);
+        if(m.signalTicks>m.elapsed||(m.signalTicks&&m.controlledSignals()<2))return false;
+        for(const auto& b:m.buildings)if(m.signalSite(b.cell))return false;
+        for(const auto& n:m.nodes)if(m.signalSite(n.cell))return false;
+    }
+    if(m.result!=m.outcome())return false;
     if(!r.ok||r.pos>r.end||r.end-r.pos!=s.explored.size())return false;
     for(auto& v:s.explored){v=bytes[r.pos++];if(v>1)return false;}
     out=std::move(s);return true;

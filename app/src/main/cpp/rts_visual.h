@@ -75,6 +75,24 @@ inline void oval(Mesh& m,float x,float y,float w,float h,SDL_Color c){
         m.tri(p(x,y),p(x+a.x*w,y+a.y*h),p(x+b.x*w,y+b.y*h),c);
     }
 }
+inline SDL_Color signalColor(SignalState state){
+    switch(state){
+        case SignalState::Friendly:return {99,231,199,255};
+        case SignalState::Hostile:return {245,145,79,255};
+        case SignalState::Contested:return {250,213,99,255};
+        default:return {218,222,208,255};
+    }
+}
+inline void signal(Mesh& m,float x,float y,SignalState state,bool visible,std::uint64_t tick){
+    auto c=visible?signalColor(state):dim(signalColor(SignalState::Neutral));
+    const float pulse=visible&&state==SignalState::Contested?float(tick%20)/20.f:0.f;
+    m.diamond(x,y,19,9,shade(c,-75));
+    m.diamond(x,y,15,7,shade(c,-35));
+    m.diamond(x,y,11,5,shade(c,-64));
+    m.block(x,y,5,3,3,shade(c,-40),shade(c,-10));
+    m.line(x,y-3,x,y-28,2,shade(c,-24));
+    m.poly({p(x,y-28),p(x+13,y-25+pulse*3),p(x+9,y-18),p(x,y-20)},c);
+}
 inline void shadow(Mesh& m,float x,float y,float w,float h){
     // The shadow uses muted local-looking tones rather than black tile boxes.
     oval(m,x+3,y+2,w,h,{63,76,49,255});

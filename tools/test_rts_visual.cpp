@@ -76,6 +76,16 @@ int main(int argc,char** argv){
     constexpr SDL_Color resource[]{SDL_Color{107,188,132,255},SDL_Color{230,183,81,255},
                                    SDL_Color{155,183,204,255},SDL_Color{225,125,111,255}};
     checkTerrain();checkMotion(team);
+    Mesh neutral,own,enemy,contested,fogOwn,fogEnemy;
+    signal(neutral,0,0,SignalState::Neutral,true,0);
+    signal(own,0,0,SignalState::Friendly,true,0);
+    signal(enemy,0,0,SignalState::Hostile,true,0);
+    signal(contested,0,0,SignalState::Contested,true,0);
+    signal(fogOwn,0,0,SignalState::Friendly,false,7);
+    signal(fogEnemy,0,0,SignalState::Hostile,false,0);
+    for(auto* mesh:{&neutral,&own,&enemy,&contested,&fogOwn,&fogEnemy})check(*mesh,150);
+    assert(!identical(neutral,own)&&!identical(own,enemy)&&!identical(enemy,contested));
+    assert(identical(fogOwn,fogEnemy));
     // Draw all terrain states and entity types using the actual renderer input.
     for(unsigned mission=0;mission<missionCount;++mission){
         const auto board=boardSize(static_cast<Mission>(mission));

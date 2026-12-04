@@ -18,12 +18,12 @@ using Id=std::uint32_t;
 using Stock=std::array<int,4>; // timber, metal, stone, provisions
 enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
 enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier, Exchange, Clinic };
-enum class Mission { Outpost, SupplyCrossing, HoldRelay, TwinCrossings };
+enum class Mission { Outpost, SupplyCrossing, HoldRelay, TwinCrossings, SignalNetwork };
 struct BoardSize {int columns=width,rows=height;constexpr int cells()const{return columns*rows;}};
-inline constexpr BoardSize boardSize(Mission mission){return mission==Mission::TwinCrossings?BoardSize{52,34}:BoardSize{};}
+inline constexpr BoardSize boardSize(Mission mission){return mission==Mission::TwinCrossings?BoardSize{52,34}:mission==Mission::SignalNetwork?BoardSize{42,28}:BoardSize{};}
 inline constexpr bool inside(BoardSize board,Cell p){return p.x>=0&&p.y>=0&&p.x<board.columns&&p.y<board.rows;}
 inline constexpr Cell homeCell(Mission mission,int owner){
-    return mission==Mission::TwinCrossings?(owner?Cell{45,25}:Cell{6,8}):(owner?Cell{25,10}:Cell{4,7});
+    return mission==Mission::SignalNetwork?(owner?Cell{36,13}:Cell{5,13}):mission==Mission::TwinCrossings?(owner?Cell{45,25}:Cell{6,8}):(owner?Cell{25,10}:Cell{4,7});
 }
 enum class Difficulty { Relaxed, Standard, Veteran };
 inline constexpr unsigned difficultyCount=3;
@@ -37,13 +37,17 @@ inline constexpr unsigned raidSeconds(Mission m,Difficulty d){
 inline constexpr unsigned crewLimit(Difficulty d){
     return d==Difficulty::Relaxed?4u:d==Difficulty::Veteran?8u:6u;
 }
-inline constexpr unsigned missionCount=4;
+inline constexpr unsigned missionCount=5;
 inline constexpr int supplyGoal=140,relaySeconds=150;
+inline constexpr std::array<Cell,3> signalCells{{{20,5},{20,13},{20,22}}};
+inline constexpr unsigned signalHoldTicks=30*hz;
+inline constexpr float signalRadius=2.5f;
+enum class SignalState { Neutral, Friendly, Hostile, Contested };
 inline constexpr const char* missionName(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";case Mission::TwinCrossings:return "Hai lối vượt";default:return "Tiền đồn";}
+    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";case Mission::TwinCrossings:return "Hai lối vượt";case Mission::SignalNetwork:return "Ba đài tín hiệu";default:return "Tiền đồn";}
 }
 inline constexpr const char* missionGoal(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";case Mission::TwinCrossings:return "Vượt sông, phá căn cứ đối phương";default:return "Phá căn cứ đối phương";}
+    switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";case Mission::TwinCrossings:return "Vượt sông, phá căn cứ đối phương";case Mission::SignalNetwork:return "Giữ 2/3 đài trong 30 giây";default:return "Phá căn cứ đối phương";}
 }
 enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol };
 enum class Stance { Defensive, Assault, Passive };
@@ -136,6 +140,10 @@ inline bool water(Cell p){
            (p.x>=27&&p.y<=2)||(p.x<=2&&p.y>=15);
 }
 inline bool water(Mission mission,Cell p){
+    if(mission==Mission::SignalNetwork){
+        return (p.x>=18&&p.x<=22&&((p.y>=8&&p.y<=10)||(p.y>=16&&p.y<=18)))||
+            (p.x>=12&&p.x<=15&&p.y>=1&&p.y<=4)||(p.x>=28&&p.x<=31&&p.y>=23&&p.y<=26);
+    }
     if(mission==Mission::TwinCrossings){
         // Authored 52×34 board: two broad causeways in a winding river,
         // plus wetlands at the north-west and south-east corners.
@@ -216,6 +224,7 @@ struct Match {
     std::vector<Node> nodes;
     std::uint64_t elapsed=0;
     int result=0; // 1 win, -1 loss
+    unsigned signalTicks=0; // uninterrupted occupation of at least two signals
     bool autoOpponent=true;
     Id nextId=1;
     unsigned events=0; // transient feedback, not part of simulation state
@@ -225,7 +234,26 @@ struct Match {
     bool inside(Cell p)const{return rts::inside(board(),p);}
     Match(){reset();}
     void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard){
-        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
+        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;signalTicks=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
+        if(mission==Mission::SignalNetwork){
+            for(int owner=0;owner<2;++owner){
+                const auto home=homeCell(mission,owner);
+                const int dx=owner?-1:1;
+                addBuilding(owner,BuildingKind::Core,home,true);
+                addUnit(owner,UnitKind::Crew,{home.x+dx,home.y});
+                addUnit(owner,UnitKind::Crew,{home.x,home.y-1});
+                addUnit(owner,UnitKind::Crew,{home.x,home.y+1});
+                addUnit(owner,UnitKind::Guard,{home.x+2*dx,home.y-1});
+                addUnit(owner,UnitKind::Guard,{home.x+2*dx,home.y+1});
+            }
+            nodes={{{6,9},0,260},{{9,11},0,260},{{6,17},3,260},{{9,15},3,260},
+                {{10,13},2,260},{{11,16},1,240},{{35,9},0,260},{{32,11},0,260},
+                {{35,17},3,260},{{32,15},3,260},{{31,13},2,260},{{30,16},1,240},
+                {{16,5},0,220},{{24,5},1,220},{{17,13},2,220},{{24,13},3,220},
+                {{16,22},1,220},{{24,22},0,220}};
+            teams[0].stock=teams[1].stock={110,32,35,95};
+            return;
+        }
         if(mission==Mission::TwinCrossings){
             addBuilding(0,BuildingKind::Core,homeCell(mission,0),true);
             addBuilding(1,BuildingKind::Core,homeCell(mission,1),true);
@@ -352,7 +380,7 @@ struct Match {
         if(adjacent&&!same(start,to))mark(to);
         grid[start.y*width+start.x]=0;
         std::vector<Cell> best,goals;
-        const bool multi=alternatives||mission==Mission::TwinCrossings;
+        const bool multi=alternatives||board().cells()>rts::width*rts::height;
         auto tryGoal=[&](Cell p){
             if(!inside(p)||grid[p.y*width+p.x])return;
             // Other units already travelling here have first claim to the
@@ -546,7 +574,7 @@ struct Match {
     }
     Result constructionCheck(Id id,BuildingKind kind,Cell to)const{
         const auto* u=unit(id);if(!u||u->kind!=UnitKind::Crew)return Result::NoSelection;
-        if(blocked(to)||occupied(to))return Result::Blocked;
+        if(blocked(to)||occupied(to)||signalSite(to))return Result::Blocked;
         return constructionPrerequisites(u->owner,kind);
     }
     Result construct(Id id,BuildingKind kind,Cell to){
@@ -888,11 +916,11 @@ struct Match {
             for(int px=std::max(0,int(std::floor(x-range)));px<=std::min(width-1,int(std::ceil(x+range)));++px){
                 Cell p{px,py};
                 if(same(p,target)||blocked(p)||distance(x,y,float(px),float(py))>range)continue;
-                if(mission==Mission::TwinCrossings){goals.push_back(p);continue;}
+                if(board().cells()>rts::width*rts::height){goals.push_back(p);continue;}
                 auto route=routeFor(u,p);
                 if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
             }
-        if(mission==Mission::TwinCrossings&&!goals.empty()){
+        if(board().cells()>rts::width*rts::height&&!goals.empty()){
             best=path(u,target,false,true,&goals);
             if(best.empty())best=path(u,target,false,false,&goals);
         }
@@ -1136,7 +1164,30 @@ struct Match {
             return b.owner==0&&b.kind==BuildingKind::Depot&&b.complete();
         }));
     }
+    bool signalSite(Cell p)const{
+        return mission==Mission::SignalNetwork&&std::any_of(signalCells.begin(),signalCells.end(),[&](Cell c){return same(c,p);});
+    }
+    template<class Known>
+    SignalState knownSignalState(unsigned i,Known known)const{
+        if(mission!=Mission::SignalNetwork||i>=signalCells.size())return SignalState::Neutral;
+        const auto c=signalCells[i];bool friendly=false,hostile=false;
+        for(const auto& u:units)if(u.hp>0&&u.kind!=UnitKind::Crew&&distance(u.x,u.y,c.x,c.y)<=signalRadius){
+            if(u.owner==0)friendly=true;else if(u.owner==1&&known(u.x,u.y))hostile=true;
+        }
+        return friendly?(hostile?SignalState::Contested:SignalState::Friendly):(hostile?SignalState::Hostile:SignalState::Neutral);
+    }
+    SignalState signalState(unsigned i)const{
+        return knownSignalState(i,[](float,float){return true;});
+    }
+    unsigned controlledSignals()const{
+        unsigned n=0;for(unsigned i=0;i<signalCells.size();++i)if(signalState(i)==SignalState::Friendly)++n;
+        return n;
+    }
+    void updateSignals(){
+        if(mission==Mission::SignalNetwork)signalTicks=controlledSignals()>=2?std::min(signalTicks+1,signalHoldTicks):0;
+    }
     bool objectiveMet()const{
+        if(mission==Mission::SignalNetwork)return signalTicks>=signalHoldTicks;
         if(mission==Mission::SupplyCrossing)return completeDepots()>=2&&teams[0].stock[3]>=supplyGoal;
         if(mission==Mission::HoldRelay)return elapsed>=std::uint64_t(relaySeconds)*hz;
         return false;
@@ -1287,9 +1338,29 @@ struct Match {
         }
         unsigned attackers=0;
         for(const auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew&&u.order==Order::Attack)++attackers;
+        // Send one actual combat unit to contest an occupied objective.
+        // The remaining force continues its ordinary economy/raid strategy.
+        Id challenger=0;Cell contest{};
+        if(mission==Mission::SignalNetwork&&!relaxed&&!threat&&elapsed>=15u*hz){
+            float best=std::numeric_limits<float>::max();
+            for(unsigned i=0;i<signalCells.size();++i){
+                const auto state=signalState(i);
+                if(state!=SignalState::Friendly&&state!=SignalState::Contested)continue;
+                const auto c=signalCells[i];
+                for(const auto& u:units)if(u.hp>0&&u.owner==owner&&u.kind!=UnitKind::Crew){
+                    const auto d=distance(u.x,u.y,c.x,c.y);
+                    if(d<best){best=d;challenger=u.id;contest=c;}
+                }
+            }
+            if(auto* u=unit(challenger)){
+                const auto d=distance(u->x,u->y,contest.x,contest.y);
+                if(d<=signalRadius){if(u->order!=Order::Idle)idle(*u);}
+                else if(u->order!=Order::AttackMove||!same(u->goal,contest))move(u->id,contest,true);
+            }
+        }
         if(elapsed>=std::uint64_t(raidStart)*hz||threat){
             const Id target=core(0);
-            if(target)for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew){
+            if(target)for(auto& u:units)if(u.owner==owner&&u.hp>0&&u.kind!=UnitKind::Crew&&u.id!=challenger){
                 if(relaxed){
                     // A gentle opening and at most two committed raiders.
                     if(attackers<2&&u.order==Order::Idle&&attack(u.id,target)==Result::Ok)++attackers;
@@ -1322,6 +1393,7 @@ struct Match {
         // Production may append units, but this loop does not hold unit refs.
         for(auto& b:buildings)buildingTick(b);
         for(auto& u:units)unitTick(u);
+        updateSignals();
         result=outcome();
         if(!result)aiTick();
         // IDs never change; dead entities can be reclaimed safely.

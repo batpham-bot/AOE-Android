@@ -7,6 +7,7 @@
 #include "rts_construction_ui.h"
 #include "rts_formation.h"
 #include "rts_save.h"
+#include "rts_campaign.h"
 #include "rts_session_clock.h"
 #include "rts_command_ui.h"
 #include "rts_planner_ui.h"
@@ -103,7 +104,10 @@ std::string producerStatus;
 rts::Mission pendingMission=rts::Mission::Outpost;
 rts::Difficulty pendingDifficulty=rts::Difficulty::Standard;
 bool fieldSounds=true,autoSaveEnabled=true;
-std::filesystem::path manualSlot,autoSlot;
+std::filesystem::path manualSlot,autoSlot,campaignSlot;
+rts::campaign::Progress campaignProgress;
+bool campaignDirty=false,campaignWritable=false;
+std::string campaignStatus;
 SDL_AudioDeviceID fieldAudio=0;
 Uint32 nextStrikeSound=0;
 void stopFieldAudio(){
@@ -1652,8 +1656,26 @@ void initSaveSlots(){
     if(root){manualSlot=std::filesystem::path(root)/"outpost_manual.sav";autoSlot=std::filesystem::path(root)/"outpost_auto.sav";SDL_free(root);}
 #endif
     autoSaveEnabled=!autoSlot.empty();
+    campaignProgress={};campaignDirty=false;campaignWritable=false;
+    campaignStatus="Chưa có bộ nhớ hồ sơ";
+    if(!autoSlot.empty()){
+        campaignSlot=autoSlot.parent_path()/"outpost_campaign.dat";
+        std::error_code ec;
+        const bool exists=std::filesystem::exists(campaignSlot,ec);
+        if(!ec&&(!exists||rts::campaign::read(campaignSlot,campaignProgress))){
+            campaignWritable=true;campaignStatus.clear();
+        }else campaignStatus="Hồ sơ không đọc được - giữ nguyên tệp";
+    }
+}
+void recordCampaign(){
+    if(campaignProgress.record(field))campaignDirty=true;
+    if(campaignDirty&&campaignWritable){
+        if(rts::campaign::write(campaignSlot,campaignProgress)){campaignDirty=false;campaignStatus.clear();}
+        else campaignStatus="Chưa ghi được hồ sơ";
+    }
 }
 bool saveField(bool automatic){
+    recordCampaign();
     if(automatic&&!autoSaveEnabled)return false;
     rts::save::Snapshot s;s.match=field;s.cameraX=cameraX;s.cameraY=cameraY;s.zoom=zoom;s.sounds=fieldSounds;
     s.squads=squads;s.formation=formation;s.selection=selection;s.selectedBuilding=selectedBuilding;
@@ -1668,6 +1690,7 @@ bool loadField(bool automatic){
     field=std::move(s.match);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=false;pendingCancelSite=0;inspectedNode=-1;squads=std::move(s.squads);formation=s.formation;cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
     selection=std::move(s.selection);selectedBuilding=s.selectedBuilding;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
+    recordCampaign();
     fieldStatus="Đã tải trận - chạm Tiếp tục";commandPage=ui::Page::Match;
     return true;
 }
@@ -2026,6 +2049,8 @@ void drawPrototypeHud(SDL_Renderer* r){
         objective="Kho "+std::to_string(field.completeDepots())+"/2  Tiếp tế "+std::to_string(t.stock[3])+"/"+std::to_string(rts::supplyGoal);
     else if(field.mission==rts::Mission::HoldRelay)
         objective="Giữ "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" giây";
+    else if(field.mission==rts::Mission::SignalNetwork)
+        objective="Đài "+std::to_string(field.controlledSignals())+"/3  Giữ "+std::to_string(field.signalTicks/rts::hz)+"/30s";
     hudText(r,620,43,objective,2,310);
     if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen)
         drawUiButton(r,ui::resumeButton,"Tiếp tục trận",true);
@@ -2041,16 +2066,17 @@ void drawPrototypeHud(SDL_Renderer* r){
         drawUiButton(r,ui::placementCancel,"Hủy");
     }
     if(field.result||restartPrompt){
-        fill(r,285,194,390,143,{18,33,44,255});
-        fill(r,285,194,390,4,{91,181,164,255});
+        fill(r,285,180,390,157,{18,33,44,255});
+        fill(r,285,180,390,4,{91,181,164,255});
         if(restartPrompt){
             hudText(r,310,218,confirmLoad?"Tải trận đã lưu":rts::missionName(pendingMission),3);
             hudText(r,310,249,confirmLoad?"Thay trận hiện tại?":std::string("Thay trận - ")+rts::difficultyName(pendingDifficulty),2);
             drawUiButton(r,ui::restartYes,"Xác nhận");
             drawUiButton(r,ui::restartNo,"Hủy");
         }else{
-            hudText(r,370,222,field.result>0?"Chiến thắng":"Thất bại",3);
-            hudText(r,328,255,std::string(rts::missionName(field.mission))+" kết thúc",1);
+            hudText(r,310,194,field.result>0?"Chiến thắng":"Thất bại",3,340);
+            hudText(r,310,226,std::string(rts::missionName(field.mission))+" / "+rts::campaign::timeLabel(field.elapsed),2,340);
+            hudText(r,310,250,rts::campaign::status(campaignProgress,field.mission,field.difficulty),2,340);
             drawUiButton(r,ui::restartOffer,"Chơi lại");
             if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::missionCount)
                 drawUiButton(r,ui::nextMission,"Nhiệm vụ sau");
@@ -2061,7 +2087,7 @@ void drawPrototypeHud(SDL_Renderer* r){
         const auto panel=ui::missionPanel;
         fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
         fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
-        hudText(r,204,95,"Chọn độ khó và nhiệm vụ",3,552);
+        hudText(r,204,95,"Chiến dịch - "+std::to_string(campaignProgress.cleared(pendingDifficulty))+"/"+std::to_string(rts::missionCount)+" màn",3,552);
         for(unsigned i=0;i<rts::difficultyCount;++i){
             auto level=static_cast<rts::Difficulty>(i);
             drawUiButton(r,ui::difficultyRect(i),rts::difficultyName(level),level==pendingDifficulty);
@@ -2070,11 +2096,12 @@ void drawPrototypeHud(SDL_Renderer* r){
             auto mission=static_cast<rts::Mission>(i);const auto row=ui::missionRow(i);
             fill(r,row.x,row.y,row.w,row.h,mission==field.mission?Color{39,91,88,255}:Color{32,51,64,255});
             const auto board=rts::boardSize(mission);
-            hudText(r,row.x+12,row.y+3,std::to_string(i+1)+"  "+rts::missionName(mission)+" / "+std::to_string(board.columns)+"×"+std::to_string(board.rows),3,row.w-24);
-            hudText(r,row.x+12,row.y+28,rts::missionGoal(mission),2,row.w-24);
+            hudText(r,row.x+12,row.y+3,std::to_string(i+1)+"  "+rts::missionName(mission)+" / "+std::to_string(board.columns)+"×"+std::to_string(board.rows),2,365);
+            hudText(r,row.x+12,row.y+23,rts::missionGoal(mission),2,row.w-24);
+            hudText(r,row.x+388,row.y+3,rts::campaign::status(campaignProgress,mission,pendingDifficulty),2,152);
         }
-        hudText(r,204,378,pendingDifficulty==rts::Difficulty::Relaxed?"Địch đến muộn / Tối đa 2 quân đột kích":
-            pendingDifficulty==rts::Difficulty::Veteran?"Địch đến sớm / AI nâng cao":"Khởi đầu và đột kích ở mức chuẩn",2);
+        hudText(r,204,386,!campaignStatus.empty()?campaignStatus:pendingDifficulty==rts::Difficulty::Relaxed?"Địch đến muộn / Tối đa 2 quân đột kích":
+            pendingDifficulty==rts::Difficulty::Veteran?"Địch đến sớm / AI nâng cao":"Khởi đầu và đột kích ở mức chuẩn",2,390);
         drawUiButton(r,ui::missionCancel,"Hủy");
     }
     if(guideOpen){
@@ -2155,6 +2182,17 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         if(intersects(p,20,10))rts::visual::waterGlints(waterMotion,x,y,p.x,p.y,field.elapsed);
     }
     waterMotion.draw(renderer);
+    if(field.mission==rts::Mission::SignalNetwork){
+        rts::visual::Mesh signals;
+        for(unsigned i=0;i<rts::signalCells.size();++i){
+            const auto c=rts::signalCells[i];const auto p=screen(c.x,c.y);
+            if(!seenAt(c.x,c.y,false)||!intersects(p,20,35))continue;
+            const bool shown=seenAt(c.x,c.y,true);
+            const auto state=shown?field.knownSignalState(i,[](float x,float y){return seenAt(x,y,true);}):rts::SignalState::Neutral;
+            rts::visual::signal(signals,p.x,p.y,state,shown,field.elapsed);
+        }
+        signals.draw(renderer);
+    }
     if(!placing&&field.inside({selectedX,selectedY})){
         auto p=screen(float(selectedX),float(selectedY));
         SDL_SetRenderDrawColor(renderer,230,211,145,255);
@@ -2304,6 +2342,10 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     };
     for(auto& b:field.buildings)if(b.hp>0&&(b.owner==0||seenAt(b.cell.x,b.cell.y,true)))dot(b.cell.x,b.cell.y,teams[b.owner]);
     for(auto& u:field.units)if(u.hp>0&&(u.owner==0||seenAt(u.x,u.y,true)))dot(u.x,u.y,teams[u.owner]);
+    if(field.mission==rts::Mission::SignalNetwork)for(unsigned i=0;i<rts::signalCells.size();++i){
+        const auto c=rts::signalCells[i];const auto color=rts::visual::signalColor(seenAt(c.x,c.y,true)?field.knownSignalState(i,[](float x,float y){return seenAt(x,y,true);}):rts::SignalState::Neutral);
+        dot(c.x,c.y,{color.r,color.g,color.b,color.a});
+    }
     // Draw the camera's actual projected viewport onto the map, clipped to
     // the map interior (does not expose any hidden resource or entity).
     SDL_Rect miniClip{mini.x,mini.y,mini.w,mini.h};

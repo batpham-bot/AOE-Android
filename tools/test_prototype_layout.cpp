@@ -77,7 +77,7 @@ int main(){
         assert(difficultyHit(d.x+d.w/2,d.y+d.h/2)==int(i));
         assert(difficultyHit(d.x+d.w,d.y)==-1 && missionHit(d.x,d.y)==-1);
     }
-    for(unsigned i=0;i<4;++i){
+    for(unsigned i=0;i<5;++i){
         const auto row=missionRow(i);
         assert(missionPanel.contains(row.x,row.y)&&missionHit(row.x+5,row.y+5)==int(i));
         assert(missionHit(row.x,row.y+row.h)==-1);

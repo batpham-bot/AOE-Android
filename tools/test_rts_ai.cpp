@@ -16,7 +16,7 @@ int attackers(const Match& m){
 int main(){
     // Same fixed board, starting stocks, rules and units at every difficulty.
     // Confirm AI opening time, limited easy raids and save determinism on
-    // all twelve playable combinations, not just an isolated AI invocation.
+    // all fifteen playable combinations, not just an isolated AI invocation.
     for(unsigned i=0;i<missionCount;++i){
         const auto mission=static_cast<Mission>(i);
         save::Snapshot initial;initial.match.reset(mission);initial.explored.assign(initial.match.board().cells(),0);
