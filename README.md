@@ -208,6 +208,24 @@ Cost strips turn red if the stockpile is insufficient. Sounds are original short
 synthesized feedback effects, including distinct melee, arrow, siege and tower
 cues. They are rate-limited and independent of all imported media.
 
+**Trận đấu > Tốc độ** cycles 1×, 2× and 0.5×. The simulation
+still runs fixed 20-Hz game ticks; speed changes only the wall-clock pacing.
+Pause, modal screens and Android suspension discard accumulated wall time.
+A new match starts at 1×; loading restores the saved speed.
+
+**Trận đấu > Thống kê** opens three local report tabs; a dedicated
+post-match button also opens the final report. Income separates actual
+delivered cargo from exchange receipts; expenses show gross payments and
+refunds separately, including building/production/research payments,
+repairs, exchanges and clinic treatments. Military statistics record
+successful training, completed construction and research, lost and defeated
+units, lost and destroyed structures and actual damage after armor and
+overkill limits. Starting entities and stock are not counted as production
+or income; canceled sites are not counted as combat losses. The opponent's
+report is hidden until the match ends. Viewing reports pauses game time
+without modifying manual pause. All counters are measured by the simulation,
+not inferred from current stock or surviving objects.
+
 The separate, app-private manual and automatic save slots use a versioned
 little-endian format with a checksum, bounded decoding and temporary-file
 replacement. Version 5 also records the three control groups, selected owned
@@ -221,7 +239,10 @@ Version 8 supports mission-specific board dimensions and fog size. Versions
 1–7 remain readable on the original boards. Version 9 adds the two building
 IDs and bounded service cooldowns; v1–v8 saves remain readable. Older APKs
 cannot read v9 saves. Version 10 adds the Signal Network mission and its
-uninterrupted hold timer; v1–v9 saves remain readable.
+uninterrupted hold timer; v1–v9 saves remain readable. Version 11 stores the
+chosen speed and bounded 64-bit measured statistics. V1–v10 saves default to
+1× and explicitly mark the statistics coverage start at the loaded tick,
+rather than inventing earlier totals. Older APKs cannot read v11 saves.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field
@@ -242,7 +263,7 @@ Group moves reserve distinct goal cells, new units rally to available nearby
 cells, and workers prefer reachable free delivery approaches. Temporarily
 blocked routes wait and replan; tightly packed dead ends can still require
 manual routing. Legacy saves containing overlapping units can be opened and
-the units separate when moved. Save format remains unchanged.
+the units separate when moved.
 
 This is a playable **prototype**, not a complete RTS: more advanced crowd
 coordination, richer AI, branching campaigns, balance and real-device usability

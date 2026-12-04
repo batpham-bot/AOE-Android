@@ -79,7 +79,7 @@ int main(){
     save::Snapshot legacy;legacy.match.gather(legacy.match.units[0].id,0);
     for(int i=0;i<43;++i)legacy.match.tick();
     legacy.sounds=false;legacy.explored[12]=1;
-    const auto modern=save::encode(legacy);auto old=save::test::v4Fixture(legacy);
+    const auto modern=save::encode(save::test::migrated(legacy));auto old=save::test::v4Fixture(legacy);
     old.erase(old.begin()+8,old.begin()+16);old[4]=1;
     const auto hash=save::checksum(old,old.size()-4);
     for(unsigned i=0;i<4;++i)old[old.size()-4+i]=std::uint8_t(hash>>(8*i));

@@ -46,7 +46,7 @@ int main(int argc,char** argv){
 
     // Correct-checksum corrupt control section must not replace valid state.
     // v5 extension: mode, 3 lists (count + IDs), selection list, building ID.
-    const auto start=bytes.size()-4-s.explored.size()-researchTailBytes-4*(savedUnitCount+1+3+1+1+2+1+1+2);
+    const auto start=bytes.size()-4-s.explored.size()-statsTailBytes-researchTailBytes-4*(savedUnitCount+1+3+1+1+2+1+1+2);
     const auto unchanged=encode(loaded);
     auto reject=[&](std::size_t pos,std::uint32_t value){
         auto bad=bytes;word(bad,pos,value);test::repairChecksum(bad);
@@ -77,7 +77,7 @@ int main(int argc,char** argv){
     assert(read(automatic,loaded)&&loaded.selection==s.selection&&loaded.formation==Formation::Line);
     assert(loaded.selectedBuilding==0);
     auto buildingSave=manualBytes;
-    word(buildingSave,buildingSave.size()-4-s.explored.size()-researchTailBytes-4*s.match.units.size()-4,m.core(1));
+    word(buildingSave,buildingSave.size()-4-s.explored.size()-statsTailBytes-researchTailBytes-4*s.match.units.size()-4,m.core(1));
     test::repairChecksum(buildingSave);
     assert(!decode(buildingSave,loaded)&&encode(loaded)==encode(s));
 

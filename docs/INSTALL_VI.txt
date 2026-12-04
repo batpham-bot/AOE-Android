@@ -46,6 +46,15 @@ CÀI ĐẶT APK ARM64
    Bản lưu v9 giữ cả hai công trình và thời gian hồi; v1-v8 vẫn
    tải được. Bản lưu v10 giữ thêm thời gian giữ đài tín hiệu;
    v1-v9 vẫn tải được. APK cũ không đọc được bản lưu v10.
+   Trận đấu > Tốc độ đổi 1×, 2×, 0,5×; quy tắc và thời gian
+   nhiệm vụ vẫn tính theo giây game. Trận mới mặc định 1×.
+   Trận đấu > Thống kê (hoặc nút cuối trận) xem từng nhóm số liệu:
+   Thu nhập (giao hàng, nhận từ đổi), Chi tiêu (đã trả, hoàn phí),
+   Quân sự (huấn luyện, hoàn thành xây/nghiên cứu, tổn thất,
+   tiêu diệt và sát thương thực tế). Chỉ xem được đối phương
+   sau khi kết thúc. Mở bảng tạm dừng trận; không đổi tạm dừng tay.
+   Bản lưu v11 giữ tốc độ và thống kê; v1-v10 vẫn tải được ở 1×,
+   số liệu chỉ tính từ lúc tải bản lưu cũ, không đoán lịch sử.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
    Có bốn hướng nhìn, bánh xe quay khi đi, gợn nước động và hiệu
    ứng riêng cho cận chiến, cung, công thành, tháp. Vị trí hiệu ứng

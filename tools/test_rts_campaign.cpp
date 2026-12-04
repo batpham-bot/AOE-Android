@@ -1,4 +1,5 @@
 #include "rts_campaign.h"
+#include "rts_save_test_utils.h"
 #include "prototype_ui.h"
 #include "vietnamese_text.h"
 #include <cassert>
@@ -38,14 +39,14 @@ int main(int argc,char** argv){
     auto mid=save::encode(s);save::Snapshot restored;
     assert(save::decode(mid,restored)&&restored.match.signalTicks==m.signalTicks);
     assert(save::encode(restored)==mid);
-    auto bad=mid;word(bad,4,9);checksum(bad);assert(!save::decode(bad,restored));
+    auto bad=save::test::v10Fixture(s);word(bad,4,9);checksum(bad);assert(!save::decode(bad,restored));
     for(unsigned i=0;i<missionCount-1;++i){
         save::Snapshot old,decoded;old.match.reset(static_cast<Mission>(i));old.explored.assign(old.match.board().cells(),0);
-        old.match.tick();const auto current=save::encode(old);
-        auto v9=current;word(v9,4,9);checksum(v9);
+        old.match.tick();const auto current=save::encode(save::test::migrated(old));
+        auto v9=save::test::v10Fixture(old);word(v9,4,9);checksum(v9);
         assert(save::decode(v9,decoded)&&save::encode(decoded)==current);
     }
-    bad=mid;word(bad,bad.size()-4-s.explored.size()-4,signalHoldTicks+1);checksum(bad);
+    bad=mid;word(bad,bad.size()-4-s.explored.size()-save::statsTailBytes-4,signalHoldTicks+1);checksum(bad);
     assert(!save::decode(bad,restored)&&save::encode(restored)==mid);
     // Holding is uninterrupted: a live hostile unit inside one zone resets
     // all accumulated time, even if neither side attacks.
@@ -111,5 +112,5 @@ int main(int argc,char** argv){
         assert(row.y+row.h<ui::missionCancel.y);
     }
     assert(ui::missionHit(ui::missionCancel.x,ui::missionCancel.y)==-1);
-    std::cout<<"Five missions, signal control, AI contest, save v10, independent campaign records passed\n";
+    std::cout<<"Five missions, signal control, AI contest, save migration, independent campaign records passed\n";
 }

@@ -101,7 +101,7 @@ int main(){
     // Non-patrol v3 layout has identical fields and retains difficulty.
     save::Snapshot old;old.match.reset(Mission::HoldRelay,Difficulty::Veteran);
     for(int t=0;t<150;++t)old.match.tick();
-    const auto modern=save::encode(old);auto v3=save::test::v4Fixture(old);v3[4]=3;checksum(v3);
+    const auto modern=save::encode(save::test::migrated(old));auto v3=save::test::v4Fixture(old);v3[4]=3;checksum(v3);
     assert(save::decode(v3,b)&&save::encode(b)==modern);
     // Prices shown by the HUD match the actual deductions at every level.
     for(int tier=1;tier<=3;++tier)for(unsigned index=1;index<=4;++index){

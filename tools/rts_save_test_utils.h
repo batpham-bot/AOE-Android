@@ -7,10 +7,25 @@ inline void repairChecksum(Bytes& bytes){
     const auto h=checksum(bytes,bytes.size()-4);
     for(unsigned i=0;i<4;++i)bytes[bytes.size()-4+i]=std::uint8_t(h>>(8*i));
 }
+// Published v10 has no statistics/speed tail. Older saves lack prior
+// measured action totals, so compare against an explicit partial-history state.
+inline Bytes v10Fixture(const Snapshot& snapshot){
+    auto bytes=encode(snapshot);
+    const auto end=bytes.end()-4-snapshot.explored.size();
+    bytes.erase(end-statsTailBytes,end);
+    bytes[4]=10;repairChecksum(bytes);
+    return bytes;
+}
+inline Snapshot migrated(Snapshot snapshot){
+    snapshot.speed=Speed::Normal;
+    snapshot.match.statsSince=snapshot.match.elapsed+1;
+    for(auto& t:snapshot.match.teams)t.stats={};
+    return snapshot;
+}
 // Strip the v7 queue tail, generating a v6 fixture with no pending jobs.
 inline Bytes v6Fixture(const Snapshot& snapshot){
     assert(static_cast<unsigned>(snapshot.match.mission)<3);
-    auto bytes=encode(snapshot);
+    auto bytes=v10Fixture(snapshot);
     const auto end=bytes.end()-4-snapshot.explored.size();
     assert(std::all_of(end-researchTailBytes,end,[](auto v){return v==0;}));
     bytes.erase(end-researchTailBytes,end);

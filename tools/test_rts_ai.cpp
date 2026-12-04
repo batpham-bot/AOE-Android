@@ -90,7 +90,7 @@ int main(){
     // Published v2 had a mission but no difficulty; old games stay Standard.
     save::Snapshot old,b;old.match.reset(Mission::SupplyCrossing);
     for(int t=0;t<43;++t)old.match.tick();
-    const auto modern=save::encode(old);
+    const auto modern=save::encode(save::test::migrated(old));
     auto v2=save::test::v4Fixture(old);v2.erase(v2.begin()+12,v2.begin()+16);v2[4]=2;checksum(v2);
     assert(save::decode(v2,b)&&save::encode(b)==modern);
     auto bad=modern;bad[12]=99;checksum(bad);

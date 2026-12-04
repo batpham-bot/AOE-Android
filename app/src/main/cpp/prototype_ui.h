@@ -56,7 +56,7 @@ constexpr int producerHit(int x,int y){for(unsigned i=0;i<producersPerPage;++i)i
 inline constexpr Rect guidePanel{130,100,700,314},guidePrev{154,365,146,36},
     guideNext{310,365,146,36},guideClose{664,365,142,36};
 struct GuidePage {const char* title;std::array<const char*,6> lines;};
-inline constexpr std::array<GuidePage,6> guidePages{{
+inline constexpr std::array<GuidePage,7> guidePages{{
     {"Cảm ứng và camera",{{"Chạm vào đơn vị hoặc công trình của bạn để chọn.",
         "Chạm đất để đi, kéo để xem, chụm hai ngón để thu phóng.",
         "Chạm bản đồ nhỏ để di chuyển camera; Bỏ chọn để xem tài nguyên.",
@@ -92,7 +92,13 @@ inline constexpr std::array<GuidePage,6> guidePages{{
         "Giữ ít nhất hai đài trong 30 giây liên tục để thắng.",
         "Có quân địch gần đài sẽ tranh chấp; không đủ hai đài sẽ về 0.",
         "Mỗi độ khó có thành tích riêng; mọi nhiệm vụ đều mở.",
-        "Thắng trận tự lưu thời gian tốt nhất vào hồ sơ."}}}
+        "Thắng trận tự lưu thời gian tốt nhất vào hồ sơ."}}},
+    {"Tốc độ và thống kê",{{"Trận đấu > Tốc độ: đổi 1×, 2× hoặc 0,5×.",
+        "Mọi quy tắc dùng giây trong game, không dùng giây thực tế.",
+        "Trận đấu > Thống kê: xem thu nhập, chi tiêu và quân sự.",
+        "Đối phương chỉ hiện số liệu khi trận kết thúc.",
+        "Bản lưu cũ chỉ có số liệu tính từ thời điểm được tải.",
+        "Mở bảng sẽ tạm dừng; đóng bảng không bỏ tạm dừng tay."}}}
 }};
 constexpr unsigned guideNavigate(unsigned page,int x,int y){
     if(guidePrev.contains(x,y)&&page>0)return page-1;
@@ -103,13 +109,13 @@ enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squ
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation,ArmyManager,SupportBuild,CancelBuild,ResearchManager,Exchange,Clinic,TradeManager
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation,ArmyManager,SupportBuild,CancelBuild,ResearchManager,Exchange,Clinic,TradeManager,Speed,Statistics
 };
 inline constexpr std::array<const char*,7> pageNames{"Mệnh lệnh","Kinh tế","Xây dựng","Huấn luyện","Nghiên cứu","Trận đấu","Đội quân"};
 struct Command { const char* label; Action action; };
 inline constexpr Command orders[]{{"Toàn quân",Action::AllGuards},{"Mọi công nhân",Action::AllCrew},{"Chọn vùng",Action::Box},
     {"Dừng",Action::Stop},{"Trả hàng",Action::Return},{"Vừa đi vừa đánh",Action::AttackMove},{"Tuần tra",Action::Patrol},{"Bỏ chọn",Action::ClearSelection}};
-inline constexpr Command match[]{{"Tạm dừng",Action::Pause},{"Chơi lại",Action::Restart},{"Lưu trận",Action::Save},{"Tải trận",Action::Load},{"Âm thanh",Action::Sound},{"Nhiệm vụ",Action::Missions},{"Hướng dẫn",Action::Guide}};
+inline constexpr Command match[]{{"Tạm dừng",Action::Pause},{"Chơi lại",Action::Restart},{"Lưu trận",Action::Save},{"Tải trận",Action::Load},{"Âm thanh",Action::Sound},{"Nhiệm vụ",Action::Missions},{"Hướng dẫn",Action::Guide},{"Tốc độ",Action::Speed},{"Thống kê",Action::Statistics}};
 inline constexpr Command economy[]{{"Công nhân",Action::Crew},{"Nhà ở",Action::Habitat},{"Vườn",Action::Garden},{"Kho hàng",Action::Depot},{"Dân rảnh",Action::IdleCrew},{"Quản lý",Action::EconomyManager},{"Trao đổi",Action::TradeManager}};
 inline constexpr Command build[]{{"Doanh trại",Action::Yard},{"Xưởng máy",Action::MachineShop},{"Tháp canh",Action::Tower},{"Hàng rào",Action::Barrier},{"Gọi dân rảnh",Action::SupportBuild},{"Hủy xây",Action::CancelBuild},{"Trạm đổi",Action::Exchange},{"Trạm y tế",Action::Clinic}};
 inline constexpr Command train[]{{"Công nhân",Action::Crew},{"Bộ binh",Action::Guard},{"Xạ thủ",Action::Ranger},{"Xe trinh sát",Action::Rover},{"Xe công thành",Action::Ram},{"Tập kết",Action::Rally},{"Hủy lệnh cuối",Action::CancelQueue},{"Sản xuất",Action::Producers}};
@@ -137,7 +143,7 @@ constexpr Rect slot(unsigned i,unsigned n,int y,int height) {
     if(n==0 || i>=n)return {};
     const int left=22+916*int(i)/int(n);
     const int right=22+916*int(i+1)/int(n);
-    return {left,y,right-left-6,height};
+    return {left,y,right-left-(n>=9?4:6),height};
 }
 constexpr Rect tabRect(unsigned i){return slot(i,pageNames.size(),456,28);}
 constexpr Rect actionRect(unsigned i,unsigned n){return slot(i,n,490,44);}

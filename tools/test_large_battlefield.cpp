@@ -101,20 +101,21 @@ void cameraAndSave(){
     assert(s::decode(encoded,restored)&&restored.explored==original.explored);
     assert(restored.selection==original.selection&&restored.cameraX==cam.x&&restored.cameraY==cam.y);
     assert(s::encode(restored)==encoded);
-    auto v8=encoded;v8[4]=8;s::test::repairChecksum(v8);
-    assert(s::decode(v8,restored)&&s::encode(restored)==encoded);
+    auto v8=s::test::v10Fixture(original);v8[4]=8;s::test::repairChecksum(v8);
+    assert(s::decode(v8,restored)&&s::encode(restored)==s::encode(s::test::migrated(original)));
+    assert(s::decode(encoded,restored));
     s::Snapshot mismatched=original;mismatched.explored.resize(540);
     assert(s::encode(mismatched).empty());
     auto invalid=encoded;invalid[invalid.size()-5]=2;s::test::repairChecksum(invalid);
     assert(!s::decode(invalid,restored)&&s::encode(restored)==encoded);
     invalid=encoded;invalid.erase(invalid.end()-5);s::test::repairChecksum(invalid);
     assert(!s::decode(invalid,restored));
-    invalid=encoded;invalid[4]=7;s::test::repairChecksum(invalid);
+    invalid=s::test::v10Fixture(original);invalid[4]=7;s::test::repairChecksum(invalid);
     assert(!s::decode(invalid,restored));
     s::Snapshot legacy;legacy.match.reset(Mission::HoldRelay);legacy.explored.back()=1;
-    auto old=s::encode(legacy);old[4]=7;s::test::repairChecksum(old);
+    auto old=s::test::v10Fixture(legacy);old[4]=7;s::test::repairChecksum(old);
     assert(s::decode(old,restored)&&restored.explored==legacy.explored);
-    assert(s::encode(restored)==s::encode(legacy));
+    assert(s::encode(restored)==s::encode(s::test::migrated(legacy)));
 }
 int main(){
     routes();cameraAndSave();

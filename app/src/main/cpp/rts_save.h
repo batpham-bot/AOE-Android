@@ -11,17 +11,20 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=10;
+inline constexpr std::uint32_t magic=0x5354524f,version=11;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
 inline constexpr std::size_t researchTailBytes=2*(researchJobLimit-1)*4;
+// v11 keeps speed, coverage start tick and two fixed sets of 64-bit counters.
+inline constexpr std::size_t statsTailBytes=4+8+2*statCount*8;
 struct Snapshot {
     Match match;
     std::vector<std::uint8_t> explored=std::vector<std::uint8_t>(width*height);
     int cameraX=0,cameraY=0;
     float zoom=1;
     bool sounds=true;
+    Speed speed=Speed::Normal;
     ControlGroups squads;
     Formation formation=Formation::Compact;
     std::vector<Id> selection;
@@ -35,6 +38,7 @@ inline std::uint32_t checksum(const Bytes& bytes,std::size_t n){
 struct Writer{
     Bytes bytes;
     void number(std::uint32_t n){for(unsigned i=0;i<4;++i)bytes.push_back(std::uint8_t(n>>(8*i)));}
+    void wide(std::uint64_t n){number(std::uint32_t(n));number(std::uint32_t(n>>32));}
     void integer(int n){number(static_cast<std::uint32_t>(n));}
     void real(float f){static_assert(sizeof(float)==4);std::uint32_t n;std::memcpy(&n,&f,4);number(n);}
     void cell(Cell c){integer(c.x);integer(c.y);}
@@ -46,6 +50,7 @@ struct Reader{
         if(!ok||pos>end||end-pos<4){ok=false;return 0;}
         std::uint32_t n=0;for(unsigned i=0;i<4;++i)n|=std::uint32_t(bytes[pos++])<<(8*i);return n;
     }
+    std::uint64_t wide(){const auto lo=number(),hi=number();return std::uint64_t(lo)|(std::uint64_t(hi)<<32);}
     int integer(){
         auto n=number();
         // Avoid implementation-defined unsigned to signed conversions.
@@ -119,6 +124,8 @@ inline Bytes encode(const Snapshot& s){
     for(const auto& t:m.teams)for(std::size_t i=0;i<researchJobLimit-1;++i)
         w.enumeration(i<t.researchQueue.size()?t.researchQueue[i]:Research::None);
     if(m.mission==Mission::SignalNetwork)w.number(m.signalTicks);
+    w.enumeration(s.speed);w.wide(m.statsSince);
+    for(const auto& t:m.teams)for(auto value:t.stats.values)w.wide(value);
     // Do not silently discard explored cells if a caller supplies fog from
     // another board. write() validates before replacing an existing save.
     if(s.explored.size()!=std::size_t(m.board().cells()))return {};
@@ -247,6 +254,13 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         for(const auto& b:m.buildings)if(m.signalSite(b.cell))return false;
         for(const auto& n:m.nodes)if(m.signalSite(n.cell))return false;
     }
+    if(fileVersion>=11){
+        s.speed=r.enumeration<Speed>(speedCount-1);
+        m.statsSince=r.wide();if(m.statsSince>m.elapsed+1)return false;
+        for(auto& t:m.teams)for(auto& value:t.stats.values){
+            value=r.wide();if(value>statMax)return false;
+        }
+    }else m.statsSince=m.elapsed+1; // legacy records are unknown, not zero lifetime totals
     if(m.result!=m.outcome())return false;
     if(!r.ok||r.pos>r.end||r.end-r.pos!=s.explored.size())return false;
     for(auto& v:s.explored){v=bytes[r.pos++];if(v>1)return false;}

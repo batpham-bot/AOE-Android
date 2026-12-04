@@ -42,7 +42,7 @@ void trade(){
     s::Snapshot snap,restored;snap.match=m;
     auto encoded=s::encode(snap);
     assert(s::decode(encoded,restored)&&s::encode(restored)==encoded);
-    auto old=encoded;old[4]=8;s::test::repairChecksum(old);
+    auto old=s::test::v10Fixture(snap);old[4]=8;s::test::repairChecksum(old);
     assert(!s::decode(old,restored));
     for(int i=0;i<Match::tradeCooldown;++i){m.tick();restored.match.tick();}
     snap.match=m;

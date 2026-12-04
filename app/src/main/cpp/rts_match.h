@@ -1,5 +1,6 @@
 #pragma once
 #include "pathfinding.h"
+#include "rts_stats.h"
 #include <array>
 #include <vector>
 #include <deque>
@@ -188,6 +189,7 @@ struct Building {
     bool complete() const {return hp>0&&work>=spec(kind).work;}
 };
 struct Team {
+    Statistics stats;
     Stock stock{{72,20,20,70}};
     int tier=1,power=0,armor=0,logistics=0;
     Research research=Research::None;
@@ -222,7 +224,7 @@ struct Match {
     std::vector<Unit> units;
     std::vector<Building> buildings;
     std::vector<Node> nodes;
-    std::uint64_t elapsed=0;
+    std::uint64_t elapsed=0,statsSince=0; // 0: complete; otherwise first measured tick + 1
     int result=0; // 1 win, -1 loss
     unsigned signalTicks=0; // uninterrupted occupation of at least two signals
     bool autoOpponent=true;
@@ -234,7 +236,7 @@ struct Match {
     bool inside(Cell p)const{return rts::inside(board(),p);}
     Match(){reset();}
     void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard){
-        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=0;result=0;signalTicks=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
+        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=statsSince=0;result=0;signalTicks=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
         if(mission==Mission::SignalNetwork){
             for(int owner=0;owner<2;++owner){
                 const auto home=homeCell(mission,owner);
@@ -341,7 +343,13 @@ struct Match {
         for(unsigned i=0;i<4;++i)if(teams[owner].stock[i]<cost[i])return false;
         return true;
     }
-    void pay(int owner,const Stock& cost){for(unsigned i=0;i<4;++i)teams[owner].stock[i]-=cost[i];}
+    void spend(int owner,unsigned kind,int amount){
+        teams[owner].stock[kind]-=amount;teams[owner].stats.add(Stat::Paid,amount,kind);
+    }
+    void credit(int owner,unsigned kind,int amount,Stat reason){
+        teams[owner].stock[kind]+=amount;teams[owner].stats.add(reason,amount,kind);
+    }
+    void pay(int owner,const Stock& cost){for(unsigned i=0;i<4;++i)spend(owner,i,cost[i]);}
     bool water(Cell p)const{return rts::water(mission,p);}
     bool blocked(Cell p)const{return !inside(p)||water(p)||buildingAt(p)||nodeAt(p)>=0;}
     bool occupied(Cell p)const{
@@ -555,7 +563,7 @@ struct Match {
         const auto check=cancelConstructionCheck(owner,id);
         if(check!=Result::Ok)return check;
         const auto refund=constructionRefund(owner,id);
-        for(unsigned i=0;i<4;++i)teams[owner].stock[i]+=refund[i];
+        for(unsigned i=0;i<4;++i)credit(owner,i,refund[i],Stat::Refunded);
         for(auto& u:units)if(u.hp>0&&u.owner==owner&&u.target==id&&
             (u.order==Order::Build||u.order==Order::Repair))idle(u);
         // Remove immediately so saves made while paused contain no dead site.
@@ -620,7 +628,7 @@ struct Match {
         if(check!=Result::Ok)return check;
         auto* b=building(id);
         const auto& cost=spec(b->queue[slot]).cost;
-        for(unsigned i=0;i<4;++i)teams[owner].stock[i]+=cost[i];
+        for(unsigned i=0;i<4;++i)credit(owner,i,cost[i],Stat::Refunded);
         b->queue.erase(b->queue.begin()+static_cast<std::ptrdiff_t>(slot));
         // Canceling the running job discards its progress. The next job
         // starts from its own full duration; other cancellations preserve it.
@@ -784,7 +792,7 @@ struct Match {
         if(owner<0||owner>=2||result)return Result::Invalid;
         auto& t=teams[owner];if(from>=researchJobs(t))return Result::Invalid;
         const auto refund=researchReserved(t,from);
-        for(unsigned i=0;i<4;++i)t.stock[i]+=refund[i];
+        for(unsigned i=0;i<4;++i)credit(owner,i,refund[i],Stat::Refunded);
         if(!from){t.research=Research::None;t.researchRemaining=0;t.researchQueue.clear();}
         else t.researchQueue.resize(from-1);
         return Result::Ok;
@@ -807,8 +815,13 @@ struct Match {
         return paid;
     }
     void hit(Id id,int amount){
-        if(auto* u=unit(id))u->hp=std::max(0,u->hp-std::max(1,amount-teams[u->owner].armor));
-        else if(auto* b=building(id))b->hp=std::max(0,b->hp-amount);
+        if(auto* u=unit(id)){
+            u->hp=std::max(0,u->hp-std::max(1,amount-teams[u->owner].armor));
+            if(!u->hp)teams[u->owner].stats.add(Stat::Lost);
+        }else if(auto* b=building(id)){
+            b->hp=std::max(0,b->hp-amount);
+            if(!b->hp)teams[b->owner].stats.add(Stat::StructuresLost);
+        }
     }
     bool targetPosition(Id id,float& x,float& y)const{
         if(auto* u=unit(id)){x=u->x;y=u->y;return true;}
@@ -824,6 +837,11 @@ struct Match {
         const auto* liveUnit=unit(target);const auto* liveBuilding=building(target);
         const int after=liveUnit?liveUnit->hp:liveBuilding?liveBuilding->hp:0;
         if(after>=before)return false;
+        if(owner>=0&&owner<2&&owner!=(u?u->owner:b->owner)){
+            auto& stats=teams[owner].stats;
+            stats.add(Stat::Damage,before-after);
+            if(!after)stats.add(u?Stat::Defeated:Stat::StructuresDestroyed);
+        }
         if(strikes.size()>=strikeLimit)strikes.pop_front();
         strikes.push_back({source,target,owner,before-after,kind,x,y,tx,ty,after==0,b!=nullptr,elapsed});
         if(owner==0)events|=Strike;
@@ -936,6 +954,7 @@ struct Match {
         }
     }
     void completeBuilding(Building& b){
+        teams[b.owner].stats.add(Stat::Built);
         if(b.owner==0)events|=Completed;
         if(b.kind==BuildingKind::Garden)nodes.push_back({b.cell,3,180,b.id});
     }
@@ -1005,7 +1024,7 @@ struct Match {
             }
             if(near(u,b->cell)){
                 int n=u.resumeNode;
-                if(u.cargo>0&&u.cargoKind>=0){teams[u.owner].stock[u.cargoKind]+=u.cargo;}
+                if(u.cargo>0&&u.cargoKind>=0){credit(u.owner,unsigned(u.cargoKind),u.cargo,Stat::Delivered);}
                 u.cargo=0;u.cargoKind=-1;idle(u);
                 if(n>=0)resumeHarvest(u,n);
             }else if(!moving(u)&&!u.retry){
@@ -1032,7 +1051,7 @@ struct Match {
                 b->hp=std::min(s.hp,b->hp+after-before);
                 if(b->complete()){completeBuilding(*b);idle(u);}
             }else if(b->hp>=s.hp||teams[u.owner].stock[0]<=0){idle(u);}
-            else if(++u.work>=hz){u.work=0;--teams[u.owner].stock[0];b->hp=std::min(s.hp,b->hp+8);}
+            else if(++u.work>=hz){u.work=0;spend(u.owner,0,1);b->hp=std::min(s.hp,b->hp+8);}
         }
     }
     // Original logistics rules: one exchange consumes a fixed lot with a
@@ -1059,7 +1078,7 @@ struct Match {
     Result trade(int owner,unsigned from,unsigned to,int amount,Id preferred=0){
         auto check=tradeOffer(owner,from,to,amount,preferred);
         if(check.result!=Result::Ok)return check.result;
-        teams[owner].stock[from]-=check.paid;teams[owner].stock[to]+=check.received;
+        spend(owner,from,check.paid);credit(owner,to,check.received,Stat::TradeIn);
         building(check.station)->cooldown=tradeCooldown;
         if(owner==0)events|=Completed;
         return Result::Ok;
@@ -1115,7 +1134,7 @@ struct Match {
             if(!chosen||a<c||(a==c&&u.id<chosen->id))chosen=&u;
         }
         if(chosen){
-            --teams[b.owner].stock[3];chosen->hp=std::min(spec(chosen->kind).hp,chosen->hp+clinicHeal);
+            spend(b.owner,3,1);chosen->hp=std::min(spec(chosen->kind).hp,chosen->hp+clinicHeal);
             b.cooldown=clinicCooldown;
         }
     }
@@ -1136,7 +1155,7 @@ struct Match {
         if(b.trainRemaining>0)--b.trainRemaining;
         if(b.trainRemaining>0||population(b.owner)>=capacity(b.owner))return;
         if(auto p=freeSpawn(b)){
-            const Id spawned=addUnit(b.owner,b.queue.front(),*p);b.queue.pop_front();if(b.owner==0)events|=Completed;
+            const Id spawned=addUnit(b.owner,b.queue.front(),*p);teams[b.owner].stats.add(Stat::Trained);b.queue.pop_front();if(b.owner==0)events|=Completed;
             if(b.hasRally)moveGroup({spawned},b.rally);
             b.trainRemaining=b.queue.empty()?0:spec(b.queue.front()).train;return;
         }
@@ -1144,7 +1163,7 @@ struct Match {
     }
     void researchTick(Team& t){
         if(t.research==Research::None||--t.researchRemaining>0)return;
-        auto levels=t.levels();applyResearch(levels,t.research);t.levels(levels);
+        auto levels=t.levels();applyResearch(levels,t.research);t.levels(levels);t.stats.add(Stat::ResearchDone);
         t.research=Research::None;t.researchRemaining=0;
         if(!t.researchQueue.empty()){
             t.research=t.researchQueue.front();t.researchQueue.pop_front();
