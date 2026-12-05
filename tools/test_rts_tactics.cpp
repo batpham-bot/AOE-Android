@@ -212,6 +212,58 @@ void escortCombat(){
     assert(lost.unit(protector)->order==Order::Idle&&save::encode(lastTick)==save::encode(restored));
     assert(save::encode(restored).at(4)==14);
 }
+void fogAttack(){
+    save::Snapshot snapshot,restored;
+    auto& m=snapshot.match;m=fixture();
+    const auto ranger=m.addUnit(0,UnitKind::Ranger,{3,8});
+    const auto enemy=m.addUnit(1,UnitKind::Crew,{15,8});
+    assert(m.move(ranger,{5,8})==Result::Ok);
+    assert(m.attack(ranger,enemy,true)==Result::Invalid);
+    assert(m.unit(ranger)->order==Order::Move&&!m.unit(ranger)->lastSeenTarget);
+    const auto scout=m.addUnit(0,UnitKind::Crew,{11,8});
+    assert(m.visibleTo(0,{15,8})&&m.attack(ranger,enemy,true)==Result::Ok);
+    for(int i=0;i<20;++i)m.tick();
+
+    // Both enemy positions are outside vision. Changing between them cannot
+    // affect where the ranger walks while searching the last known position.
+    m.unit(enemy)->x=22;m.unit(enemy)->y=8;
+    m.hit(scout,1000);m.tick();
+    assert(!m.visibleTo(0,{22,8})&&m.unit(ranger)->lastSeenTarget);
+    assert(same(*m.unit(ranger)->lastSeenTarget,{15,8}));
+    const auto mid=save::encode(snapshot);
+    assert(mid.at(4)==16&&save::decode(mid,restored)&&save::encode(restored)==mid);
+    auto corrupt=snapshot;
+    corrupt.match.unit(ranger)->order=Order::Move;
+    assert(!save::decode(save::encode(corrupt),restored)&&save::encode(restored)==mid);
+    corrupt=snapshot;
+    corrupt.match.unit(ranger)->lastSeenTarget=aoe::Cell{100,8};
+    assert(!save::decode(save::encode(corrupt),restored));
+    auto hiddenElsewhere=m;
+    hiddenElsewhere.unit(enemy)->x=23;hiddenElsewhere.unit(enemy)->y=11;
+    bool searched=false;
+    for(int i=0;i<140;++i){
+        m.tick();restored.match.tick();hiddenElsewhere.tick();
+        const auto& u=*m.unit(ranger);
+        const auto& other=*hiddenElsewhere.unit(ranger);
+        assert(u.x==other.x&&u.y==other.y&&u.order==other.order);
+        assert(save::encode(snapshot)==save::encode(restored));
+        searched|=u.order==Order::Attack&&m.moving(u)&&same(u.route.back(),{15,8});
+    }
+    assert(searched&&m.unit(ranger)->order==Order::Idle);
+    assert(!m.unit(ranger)->lastSeenTarget&&m.unit(enemy)->hp==spec(UnitKind::Crew).hp);
+    assert(Match::inSight(m.unit(ranger)->x,m.unit(ranger)->y,Match::unitSight(UnitKind::Ranger),{15,8}));
+    assert(save::encode(snapshot).at(4)==12);
+
+    // A second observer can reveal the target again before the search ends.
+    assert(save::decode(mid,restored));
+    auto& reacquired=restored.match;
+    reacquired.addUnit(0,UnitKind::Crew,{18,8});
+    reacquired.tick();
+    assert(reacquired.unit(ranger)->lastSeenTarget);
+    assert(same(*reacquired.unit(ranger)->lastSeenTarget,{22,8}));
+    assert(reacquired.unit(ranger)->order==Order::Attack);
+    assert(reacquired.stop(ranger)==Result::Ok&&!reacquired.unit(ranger)->lastSeenTarget);
+}
 void management(){
     save::Snapshot s,restored;s.match=fixture();auto& m=s.match;
     const auto crew=m.addUnit(0,UnitKind::Crew,{8,4});
@@ -254,4 +306,4 @@ void management(){
     assert(restored.selection==s.selection&&restored.formation==s.formation&&restored.match.unit(b)->order==Order::Patrol);
     assert(save::test::v5Fixture(restored)==legacy);
 }
-int main(){stances();rangedApproach();meleeApproach();waypoints();escortMovement();escortCombat();management();std::cout<<"Tactics: idle stances, explicit orders, reachable firing positions, waypoint orders and v12 migration, escort orders, army filtering, retreat, v6 saves and v5 migration passed\n";}
+int main(){stances();rangedApproach();meleeApproach();waypoints();escortMovement();escortCombat();fogAttack();management();std::cout<<"Tactics: idle stances, explicit orders, reachable firing positions, waypoint orders and v12 migration, escort orders, fog-limited attacks, army filtering, retreat, v6 saves and v5 migration passed\n";}

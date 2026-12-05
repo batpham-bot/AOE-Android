@@ -75,7 +75,7 @@ inline constexpr std::array<GuidePage,7> guidePages{{
         "Nhà ở tăng chỗ dân; lên cấp 2 để xây trạm đổi và trạm y tế.",
         "Chọn công nhân, loại nhà, chạm đất và xác nhận.",
         "Xây dựng: Gọi dân rảnh sửa hoặc xây; Hủy xây cần xác nhận."}}},
-    {"Chiến đấu",{{"Chọn quân chiến đấu, sau đó chạm kẻ địch để tấn công.",
+    {"Chiến đấu",{{"Chạm địch đang thấy để đánh. Mất dấu: tới ô thấy lần cuối.",
         "Vừa đi vừa đánh: tấn công kẻ địch dọc đường đi.",
         "Đội quân > Hộ tống: bám theo một đơn vị đồng minh.",
         "Mệnh lệnh > Xếp điểm: chạm các điểm theo thứ tự.",

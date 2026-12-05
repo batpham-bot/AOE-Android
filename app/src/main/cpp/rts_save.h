@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=15;
+inline constexpr std::uint32_t magic=0x5354524f,version=16;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -92,7 +92,10 @@ inline Bytes encode(const Snapshot& s){
     const bool escortOrders=std::any_of(m.units.begin(),m.units.end(),[](const Unit& u){
         return u.order==Order::Escort;
     });
-    const auto fileVersion=escortOrders?version:resourceRallies?14u:skirmish?13u:12u;
+    const bool trackedAttacks=std::any_of(m.units.begin(),m.units.end(),[](const Unit& u){
+        return u.lastSeenTarget.has_value();
+    });
+    const auto fileVersion=trackedAttacks?version:escortOrders?15u:resourceRallies?14u:skirmish?13u:12u;
     w.number(magic);w.number(fileVersion);
     w.enumeration(m.mission);w.enumeration(m.difficulty);
     if(skirmish)w.number(m.mapCode);
@@ -107,6 +110,10 @@ inline Bytes encode(const Snapshot& s){
     for(auto& u:m.units){
         w.number(u.id);w.integer(u.owner);w.enumeration(u.kind);w.integer(u.hp);
         w.real(u.x);w.real(u.y);w.enumeration(u.order);w.number(u.target);
+        if(fileVersion>=16){
+            w.number(u.lastSeenTarget.has_value());
+            if(u.lastSeenTarget)w.cell(*u.lastSeenTarget);
+        }
         w.integer(u.node);w.integer(u.resumeNode);w.integer(u.cargo);w.integer(u.cargoKind);
         w.integer(u.cooldown);w.integer(u.work);w.integer(u.retry);w.integer(u.flash);
         w.cell(u.goal);if(u.order==Order::Patrol)w.cell(u.patrolOther);w.number(u.next);w.number(u.route.size());
@@ -183,6 +190,10 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         Unit u;u.id=r.number();u.owner=r.range(0,1);u.kind=r.enumeration<UnitKind>(4);
         u.hp=r.range(1,spec(u.kind).hp);u.x=r.real(0,width-1);u.y=r.real(0,height-1);
         u.order=r.enumeration<Order>(fileVersion>=15?static_cast<unsigned>(Order::Escort):fileVersion>=4?8:7);u.target=r.number();
+        if(fileVersion>=16&&r.count(1)){
+            u.lastSeenTarget=r.cell();
+            if(u.order!=Order::Attack||m.water(*u.lastSeenTarget))return false;
+        }
         u.node=r.range(-1,511);u.resumeNode=r.range(-1,511);u.cargo=r.range(0,8);u.cargoKind=r.range(-1,3);
         u.cooldown=r.range(0,40);u.work=r.range(0,hz);u.retry=r.range(0,10);u.flash=r.range(0,6);
         u.goal=r.cell();if(u.order==Order::Patrol){u.patrolOther=r.cell();if(m.water(u.goal)||m.water(u.patrolOther)||same(u.goal,u.patrolOther))return false;}u.next=r.count(width*height);const auto routes=r.count(width*height);
@@ -245,6 +256,10 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         if(u.node>=int(m.nodes.size())||u.resumeNode>=int(m.nodes.size())||m.blocked(m.cell(u)))return false;
         if(u.order==Order::Gather&&(u.node<0||u.cargo>=8))return false;
         if(u.order==Order::Escort&&!m.validEscortTarget(u,u.target))return false;
+        if(u.lastSeenTarget){
+            if(const auto* target=m.unit(u.target);target&&target->owner==u.owner)return false;
+            if(const auto* target=m.building(u.target);target&&target->owner==u.owner)return false;
+        }
         if(u.order==Order::Deliver&&(u.cargo==0||!u.target))return false;
         if((u.order==Order::Build||u.order==Order::Repair||u.order==Order::Attack)&&!u.target)return false;
         if(auto* b=m.building(u.target);b&&(u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver)&&b->owner!=u.owner)return false;

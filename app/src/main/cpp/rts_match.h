@@ -187,6 +187,7 @@ struct Unit {
     int node=-1,resumeNode=-1,cargo=0,cargoKind=-1;
     int cooldown=0,work=0,retry=0,flash=0;
     Cell goal{},patrolOther{}; // Patrol swaps these two endpoints on arrival.
+    std::optional<Cell> lastSeenTarget; // Direct attack ordered under shared vision.
     std::vector<Cell> route;
     std::vector<Waypoint> waypoints;
     std::size_t next=0;
@@ -352,6 +353,24 @@ struct Match {
     const Unit* unit(Id id)const{for(auto& u:units)if(u.id==id&&u.hp>0)return &u;return nullptr;}
     Building* building(Id id){for(auto& b:buildings)if(b.id==id&&b.hp>0)return &b;return nullptr;}
     const Building* building(Id id)const{for(auto& b:buildings)if(b.id==id&&b.hp>0)return &b;return nullptr;}
+    static constexpr int unitSight(UnitKind kind){return kind==UnitKind::Crew?crewSight:6;}
+    static constexpr bool inSight(float x,float y,int radius,Cell tile){
+        const float dx=tile.x-x,dy=tile.y-y;
+        return dx*dx+dy*dy<=radius*radius;
+    }
+    template<class Visit>
+    bool visitSight(int owner,Visit visit)const{
+        for(const auto& u:units)
+            if(u.owner==owner&&u.hp>0&&visit(u.x,u.y,unitSight(u.kind)))return true;
+        for(const auto& b:buildings)
+            if(b.owner==owner&&b.complete()&&visit(float(b.cell.x),float(b.cell.y),4))return true;
+        return false;
+    }
+    bool visibleTo(int owner,Cell tile)const{
+        return inside(tile)&&visitSight(owner,[&](float x,float y,int radius){
+            return inSight(x,y,radius,tile);
+        });
+    }
     const Building* buildingAt(Cell p)const{for(auto& b:buildings)if(b.hp>0&&same(b.cell,p))return &b;return nullptr;}
     int nodeAt(Cell p)const{for(std::size_t i=0;i<nodes.size();++i)if(same(nodes[i].cell,p)&&available(int(i)))return int(i);return -1;}
     bool available(int n)const{
@@ -461,7 +480,7 @@ struct Match {
     }
     void clearPath(Unit& u){u.route.clear();u.next=0;}
     void idle(Unit& u){
-        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;u.patrolOther={};u.waypoints.clear();
+        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;u.patrolOther={};u.waypoints.clear();u.lastSeenTarget.reset();
     }
     bool near(const Unit& u,Cell p)const{return distance(u.x,u.y,float(p.x),float(p.y))<=1.05f;}
     bool moving(const Unit& u)const{return u.next<u.route.size();}
@@ -708,11 +727,15 @@ struct Match {
         pay(owner,spec(kind).cost);
         idle(*u);u->order=Order::Build;u->target=newId;setPath(*u,std::move(p));return Result::Ok;
     }
-    Result attack(Id id,Id target){
+    Result attack(Id id,Id target,bool requireSight=false){
         auto* u=unit(id);if(!u||u->kind==UnitKind::Crew)return Result::NoSelection;
         auto* enemy=unit(target);auto* b=building(target);
         if((!enemy&&!b)||(enemy&&enemy->owner==u->owner)||(b&&b->owner==u->owner))return Result::Invalid;
-        idle(*u);u->order=Order::Attack;u->target=target;return Result::Ok;
+        const auto tile=enemy?cell(*enemy):b->cell;
+        if(requireSight&&!visibleTo(u->owner,tile))return Result::Invalid;
+        idle(*u);u->order=Order::Attack;u->target=target;
+        if(requireSight)u->lastSeenTarget=tile;
+        return Result::Ok;
     }
     static bool producer(BuildingKind kind){return kind==BuildingKind::Core||kind==BuildingKind::Yard||kind==BuildingKind::MachineShop;}
     bool rallyReachable(const Building& b,Cell to,bool adjacent)const{
@@ -977,6 +1000,13 @@ struct Match {
         if(auto* b=building(id)){x=float(b->cell.x);y=float(b->cell.y);return true;}
         return false;
     }
+    bool attackPosition(const Unit& u,float& x,float& y)const{
+        float targetX=0,targetY=0;
+        if(!targetPosition(u.target,targetX,targetY))return false;
+        const Cell tile{int(std::lround(targetX)),int(std::lround(targetY))};
+        if(u.lastSeenTarget&&!visibleTo(u.owner,tile))return false;
+        x=targetX;y=targetY;return true;
+    }
     bool strike(Id source,int owner,StrikeKind kind,float x,float y,Id target,int amount){
         float tx=0,ty=0;
         if(amount<=0||!targetPosition(target,tx,ty))return false;
@@ -1056,10 +1086,14 @@ struct Match {
             if(!harvestable(u.owner,u.node))return;
             goal=nodes[u.node].cell;adjacent=true;
         }else if(u.order==Order::Attack){
-            float x=0,y=0;if(!targetPosition(u.target,x,y))return;
-            auto route=attackRoute(u,x,y,false);
-            if(!route.empty())setPath(u,std::move(route));
-            return;
+            float x=0,y=0;
+            if(attackPosition(u,x,y)){
+                auto route=attackRoute(u,x,y,false);
+                if(!route.empty())setPath(u,std::move(route));
+                return;
+            }
+            if(!u.lastSeenTarget)return;
+            goal=*u.lastSeenTarget;adjacent=blocked(goal);
         }else if(u.order==Order::Escort){
             if(const auto* leader=unit(u.target)){
                 auto route=escortRoute(u,*leader,false);
@@ -1126,13 +1160,25 @@ struct Match {
         if(route.empty()&&fallback)route=path(u,target,true,false,&goals);
         return route;
     }
-    void attackTick(Unit& u,Id target){
-        float x=0,y=0;if(!targetPosition(target,x,y)){idle(u);return;}
+    void investigateAttack(Unit& u){
+        if(!u.lastSeenTarget||inSight(u.x,u.y,unitSight(u.kind),*u.lastSeenTarget)){
+            idle(u);return;
+        }
+        if(u.retry)return;
+        const auto tile=*u.lastSeenTarget;
+        auto route=routeFor(u,tile,blocked(tile));
+        if(route.empty()){idle(u);return;}
+        setPath(u,std::move(route));u.retry=10;
+    }
+    void attackTick(Unit& u){
+        float x=0,y=0;
+        if(!attackPosition(u,x,y)){investigateAttack(u);return;}
+        if(u.lastSeenTarget)u.lastSeenTarget=Cell{int(std::lround(x)),int(std::lround(y))};
         const auto& info=spec(u.kind);
         if(distance(u.x,u.y,x,y)<=info.range){
-            clearPath(u);fire(u,target);
+            clearPath(u);fire(u,u.target);
         }else if(!u.retry){
-            auto p=attackRoute(u,x,y);setPath(u,std::move(p));u.retry=10;
+            auto route=attackRoute(u,x,y);setPath(u,std::move(route));u.retry=10;
         }
     }
     void escortTick(Unit& u){
@@ -1171,7 +1217,7 @@ struct Match {
         if(u.cooldown>0)--u.cooldown;
         if(u.retry>0)--u.retry;
         if(u.flash>0)--u.flash;
-        if(u.order==Order::Attack){attackTick(u,u.target);walk(u);return;}
+        if(u.order==Order::Attack){attackTick(u);walk(u);return;}
         if(u.order==Order::Escort){escortTick(u);return;}
         if(u.order==Order::Idle&&u.kind!=UnitKind::Crew){
             // Stances govern automatic idle fire only. Manual attack,

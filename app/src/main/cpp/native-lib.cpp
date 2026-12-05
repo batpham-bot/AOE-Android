@@ -584,7 +584,7 @@ void commandTile(int x,int y,rts::Id hitId=0,bool append=false){
         if(!enemy)if(auto* b=field.buildingAt(to);b&&b->owner==1&&(!hitId||b->id==hitId))enemy=b->id;
     }
     if(enemy){
-        bool ok=false;for(auto id:selection)ok|=field.attack(id,enemy)==rts::Result::Ok;
+        bool ok=false;for(auto id:selection)ok|=field.attack(id,enemy,true)==rts::Result::Ok;
         tell(ok?rts::Result::Ok:rts::Result::Invalid);return;
     }
     if(auto* b=field.buildingAt(to);b&&b->owner==0){
@@ -1693,10 +1693,10 @@ void updateVision(){
     auto reveal=[](float x,float y,int radius){
         for(int ty=std::max(0,int(std::floor(y))-radius);ty<std::min(boardRows(),int(std::ceil(y))+radius+1);++ty)
             for(int tx=std::max(0,int(std::floor(x))-radius);tx<std::min(boardColumns(),int(std::ceil(x))+radius+1);++tx)
-                if((tx-x)*(tx-x)+(ty-y)*(ty-y)<=radius*radius)visible[ty*boardColumns()+tx]=explored[ty*boardColumns()+tx]=1;
+                if(rts::Match::inSight(x,y,radius,{tx,ty}))visible[ty*boardColumns()+tx]=explored[ty*boardColumns()+tx]=1;
+        return false;
     };
-    for(auto& u:field.units)if(u.owner==0&&u.hp>0)reveal(u.x,u.y,u.kind==rts::UnitKind::Crew?rts::crewSight:6);
-    for(auto& b:field.buildings)if(b.owner==0&&b.complete())reveal(float(b.cell.x),float(b.cell.y),4);
+    field.visitSight(0,reveal);
 }
 void centerField(){
     const auto base=rts::homeCell(field.mission,0);
@@ -1833,7 +1833,10 @@ void drawContextHud(SDL_Renderer* r){
         status=std::string(eco::resourceNames[node.kind])+" còn "+std::to_string(node.remaining)+" / "+std::to_string(workers)+" công nhân";
     }else if(selection.size()==1){
         if(const auto* u=field.unit(selection.front())){
-            status=std::string(rts::spec(u->kind).name)+" "+rts::orderName(u->order)+" Máu "+std::to_string(u->hp);
+            float targetX=0,targetY=0;
+            const char* order=u->lastSeenTarget&&!field.attackPosition(*u,targetX,targetY)?
+                "Tìm mục tiêu":rts::orderName(u->order);
+            status=std::string(rts::spec(u->kind).name)+" "+order+" Máu "+std::to_string(u->hp);
             if(u->order==rts::Order::Escort){
                 if(const auto* leader=field.unit(u->target))status+=" "+std::string(rts::spec(leader->kind).name);
             }else if(u->kind!=rts::UnitKind::Crew)status+=" / "+std::string(rts::stanceName(u->stance));
@@ -2324,6 +2327,12 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
         for(auto c:{u->goal,u->patrolOther})if(seenAt(c.x,c.y,false)){
             auto p=screen(float(c.x),float(c.y));diamond(renderer,p.x,p.y,7,3,{226,185,105,255});
         }
+    }
+    for(auto id:selection)if(const auto* u=field.unit(id);u&&u->lastSeenTarget){
+        const auto tile=*u->lastSeenTarget;
+        if(!seenAt(tile.x,tile.y,false))continue;
+        const auto p=screen(tile.x,tile.y);
+        diamond(renderer,p.x,p.y,8,4,{220,133,104,255});
     }
     for(auto id:selection)if(const auto* u=field.unit(id);u&&u->order==rts::Order::Escort){
         if(const auto* leader=field.unit(u->target)){

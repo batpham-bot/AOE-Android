@@ -122,6 +122,10 @@ CÀI ĐẶT APK ARM64
    Quân theo sau, né bước kế tiếp của mục tiêu và đánh quân địch trong tầm
    khi bám kịp. Dừng hoặc lệnh mới hủy hộ tống. Lệnh cũng kết thúc khi mục
    tiêu bị tiêu diệt. Bản lưu v15 giữ lệnh hộ tống đang chạy.
+   Chạm địch đang thấy để tấn công trực tiếp. Khi mất dấu, quân tiến về
+   ô thấy lần cuối. Nếu đã quan sát được ô đó mà vẫn mất dấu, quân dừng
+   tìm. Thấy địch trở lại trước lúc đó thì tiếp tục đánh. Bản lưu v16 giữ
+   ô cuối đã thấy của mục tiêu.
    Mệnh lệnh > Xếp điểm: chạm từng điểm đến, hoặc giữ Shift khi bấm
    chuột trên bản đồ. Đơn vị rảnh đi ngay, đơn vị đang đi có thể chờ
    thêm tám điểm. Bấm Vừa đi vừa đánh trước khi thêm chặng chiến đấu.

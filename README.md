@@ -118,7 +118,11 @@ exit with the shortest route to the source. If the source is exhausted or
 unreachable, they try the same material within sight and otherwise stay idle.
 **Bỏ tập kết** clears the flag for future trainees. **Hủy lệnh cuối** refunds
 the last queued job. Tap a hostile target with
-combat units selected to attack. Destroy the opposing core to win. The
+combat units selected to attack. Direct attacks share the same team sight as
+the battlefield. When the target disappears into fog, the unit approaches its
+last seen tile until it can scout that tile or see the target again. Selected
+units mark the last seen tile on explored terrain. Save v16 keeps this state.
+Destroy the opposing core to win. The
 opponent collects resources and builds and trains using the same rules.
 Drag to pan and pinch to zoom around the point between your fingers. Tap or
 drag the minimap to move the camera; its outlined area shows the current view.

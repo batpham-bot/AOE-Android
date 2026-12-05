@@ -8,6 +8,7 @@
 - Đường đi giữ lưới bốn hướng để tương thích dữ liệu lưu trận. A* tìm ô đích gần nhất trong các vị trí hợp lệ, dùng thứ tự ứng viên khi hai đường dài bằng nhau. Đội hình gọn và tuần tra xét từng vòng quanh đích. Quân tầm xa có thể chọn lại vị trí bắn khi đường tiếp cận bị chặn.
 - Hàng đợi điểm đến dùng chung cho di chuyển và vừa đi vừa đánh. Chặng nối được kiểm tra từ đích dự kiến, rồi tìm đường lại từ vị trí thực khi bắt đầu. Bản lưu v12 giữ các điểm chờ và tải được các bản v1–v11.
 - Hộ tống cho quân chiến đấu bám mục tiêu đồng minh qua các ô tiếp cận thông nhau, nhường bước kế tiếp của mục tiêu và đánh đơn vị địch trong tầm. Bản lưu v15 giữ tham chiếu mục tiêu.
+- Lệnh tấn công trực tiếp dùng chung tầm nhìn với bản đồ. Khi mất dấu, quân tiến về vị trí đã thấy cho tới khi quan sát được ô đó hoặc thấy lại mục tiêu. Bản lưu v16 giữ ô cuối đã thấy; các trận không có lệnh này vẫn dùng phiên bản lưu phù hợp trước đó.
 - Quân cận chiến chọn ô tiếp cận theo khoảng cách thực tới mục tiêu khi mục tiêu đứng giữa hai ô.
 - Căn cứ có thể tập kết công nhân mới vào nguồn tài nguyên đang thấy. Engine chọn lối ra có đường ngắn nhất tới nguồn và dùng lệnh thu thập thông thường. Bản lưu v14 giữ tham chiếu nguồn. Trận không có cờ tài nguyên tiếp tục lưu theo v12 hoặc v13.
 - Engine kiểm tra khoảng cách với quân khác trên toàn bộ đoạn di chuyển mỗi nhịp. Các đơn vị chồng nhau trong bản lưu cũ vẫn có thể tách ra.
