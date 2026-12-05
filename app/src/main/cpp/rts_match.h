@@ -56,7 +56,7 @@ inline constexpr const char* missionName(Mission m){
 inline constexpr const char* missionGoal(Mission m){
     switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";case Mission::TwinCrossings:return "Vượt sông, phá căn cứ đối phương";case Mission::SignalNetwork:return "Giữ 2/3 đài trong 30 giây";default:return "Phá căn cứ đối phương";}
 }
-enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol };
+enum class Order { Idle, Move, Gather, Deliver, Build, Repair, Attack, AttackMove, Patrol, Escort };
 enum class Stance { Defensive, Assault, Passive };
 inline constexpr const char* stanceName(Stance s){
     return s==Stance::Assault?"Công kích":s==Stance::Passive?"Thụ động":"Tự vệ";
@@ -71,6 +71,7 @@ inline constexpr const char* orderName(Order o){
         case Order::Attack:return "Tấn công";
         case Order::AttackMove:return "Vừa đi vừa đánh";
         case Order::Patrol:return "Tuần tra";
+        case Order::Escort:return "Hộ tống";
         default:return "Rảnh";
     }
 }
@@ -561,6 +562,24 @@ struct Match {
     }
     Result patrolGroup(const std::vector<Id>& ids,Cell to){return moveGroup(ids,to,true,true);}
     Result stop(Id id){auto* u=unit(id);if(!u)return Result::NoSelection;idle(*u);return Result::Ok;}
+    bool validEscortTarget(const Unit& u,Id target)const{
+        if(!target||target==u.id||building(target))return false;
+        // A vanished unit can still be referenced until the next tick.
+        const auto* leader=unit(target);
+        for(std::size_t depth=0;leader;++depth){
+            if(depth>=units.size()||leader->id==u.id||leader->owner!=u.owner)return false;
+            if(leader->order!=Order::Escort)return true;
+            leader=unit(leader->target);
+        }
+        return true;
+    }
+    Result escort(int owner,Id id,Id target){
+        auto* u=unit(id);
+        if(!u||u->owner!=owner||u->kind==UnitKind::Crew)return Result::NoSelection;
+        if(!unit(target)||!validEscortTarget(*u,target))return Result::Invalid;
+        idle(*u);u->order=Order::Escort;u->target=target;
+        return Result::Ok;
+    }
     Result setStance(int owner,Id id,Stance stance){
         auto* u=unit(id);
         if(!u||u->owner!=owner||u->kind==UnitKind::Crew)return Result::NoSelection;
@@ -1006,6 +1025,30 @@ struct Match {
         }
         return true;
     }
+    static constexpr float escortRadius=2.5f;
+    bool escortSlot(Cell p,const Unit& leader)const{
+        const auto center=cell(leader);
+        const auto steps=std::abs(p.x-center.x)+std::abs(p.y-center.y);
+        if(steps<1||steps>2||blocked(p)||(moving(leader)&&same(p,leader.route[leader.next])))return false;
+        if(steps==1)return true;
+        // A nearby tile across a wall or shoreline cannot protect the leader.
+        for(const auto edge:neighbors(center))
+            if(std::abs(p.x-edge.x)+std::abs(p.y-edge.y)==1&&!blocked(edge))return true;
+        return false;
+    }
+    std::vector<Cell> escortRoute(const Unit& u,const Unit& leader,bool fallback)const{
+        const auto center=cell(leader);
+        std::vector<Cell> goals;
+        for(int y=center.y-2;y<=center.y+2;++y)
+            for(int x=center.x-2;x<=center.x+2;++x){
+                const Cell p{x,y};
+                if(distance(leader.x,leader.y,x,y)<=escortRadius&&escortSlot(p,leader))goals.push_back(p);
+            }
+        if(goals.empty())return {};
+        auto route=path(u,center,true,true,&goals);
+        if(route.empty()&&fallback)route=path(u,center,true,false,&goals);
+        return route;
+    }
     void replanCrowd(Unit& u){
         if((elapsed+u.id)%8)return;
         Cell goal=u.goal;bool adjacent=false;
@@ -1016,6 +1059,12 @@ struct Match {
             float x=0,y=0;if(!targetPosition(u.target,x,y))return;
             auto route=attackRoute(u,x,y,false);
             if(!route.empty())setPath(u,std::move(route));
+            return;
+        }else if(u.order==Order::Escort){
+            if(const auto* leader=unit(u.target)){
+                auto route=escortRoute(u,*leader,false);
+                if(!route.empty())setPath(u,std::move(route));
+            }
             return;
         }else if(u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
             float x=0,y=0;if(!targetPosition(u.target,x,y))return;
@@ -1086,6 +1135,20 @@ struct Match {
             auto p=attackRoute(u,x,y);setPath(u,std::move(p));u.retry=10;
         }
     }
+    void escortTick(Unit& u){
+        const auto* leader=unit(u.target);
+        if(!leader){idle(u);return;}
+        if(distance(u.x,u.y,leader->x,leader->y)<=escortRadius&&escortSlot(cell(u),*leader)){
+            clearPath(u);u.retry=0;
+            fire(u,inRangeTarget(u,false));
+            return;
+        }
+        if(!u.retry){
+            setPath(u,escortRoute(u,*leader,true));
+            u.retry=10;
+        }
+        walk(u);
+    }
     void completeBuilding(Building& b){
         teams[b.owner].stats.add(Stat::Built);
         if(b.owner==0)events|=Completed;
@@ -1109,6 +1172,7 @@ struct Match {
         if(u.retry>0)--u.retry;
         if(u.flash>0)--u.flash;
         if(u.order==Order::Attack){attackTick(u,u.target);walk(u);return;}
+        if(u.order==Order::Escort){escortTick(u);return;}
         if(u.order==Order::Idle&&u.kind!=UnitKind::Crew){
             // Stances govern automatic idle fire only. Manual attack,
             // attack-move and patrol are explicit commands and take precedence.

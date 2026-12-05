@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=14;
+inline constexpr std::uint32_t magic=0x5354524f,version=15;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -89,7 +89,11 @@ inline Bytes encode(const Snapshot& s){
     const bool resourceRallies=std::any_of(m.buildings.begin(),m.buildings.end(),[](const Building& b){
         return b.rallyNode!=-1;
     });
-    w.number(magic);w.number(resourceRallies?version:skirmish?13:12);
+    const bool escortOrders=std::any_of(m.units.begin(),m.units.end(),[](const Unit& u){
+        return u.order==Order::Escort;
+    });
+    const auto fileVersion=escortOrders?version:resourceRallies?14u:skirmish?13u:12u;
+    w.number(magic);w.number(fileVersion);
     w.enumeration(m.mission);w.enumeration(m.difficulty);
     if(skirmish)w.number(m.mapCode);
     w.number(std::uint32_t(m.elapsed));w.number(std::uint32_t(m.elapsed>>32));
@@ -114,7 +118,7 @@ inline Bytes encode(const Snapshot& s){
         w.integer(b.hp);w.integer(b.work);w.integer(b.cooldown);w.integer(b.trainRemaining);
         w.number(b.queue.size());for(auto k:b.queue)w.enumeration(k);
         w.number(b.hasRally);w.cell(b.rally);
-        if(resourceRallies)w.integer(b.rallyNode);
+        if(fileVersion>=14)w.integer(b.rallyNode);
     }
     w.number(m.nodes.size());
     for(auto& n:m.nodes){w.cell(n.cell);w.number(n.kind);w.integer(n.remaining);w.number(n.garden);}
@@ -178,14 +182,14 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     for(unsigned i=0;i<units&&r.ok;++i){
         Unit u;u.id=r.number();u.owner=r.range(0,1);u.kind=r.enumeration<UnitKind>(4);
         u.hp=r.range(1,spec(u.kind).hp);u.x=r.real(0,width-1);u.y=r.real(0,height-1);
-        u.order=r.enumeration<Order>(fileVersion>=4?8:7);u.target=r.number();
+        u.order=r.enumeration<Order>(fileVersion>=15?static_cast<unsigned>(Order::Escort):fileVersion>=4?8:7);u.target=r.number();
         u.node=r.range(-1,511);u.resumeNode=r.range(-1,511);u.cargo=r.range(0,8);u.cargoKind=r.range(-1,3);
         u.cooldown=r.range(0,40);u.work=r.range(0,hz);u.retry=r.range(0,10);u.flash=r.range(0,6);
         u.goal=r.cell();if(u.order==Order::Patrol){u.patrolOther=r.cell();if(m.water(u.goal)||m.water(u.patrolOther)||same(u.goal,u.patrolOther))return false;}u.next=r.count(width*height);const auto routes=r.count(width*height);
         if(!validId(u.id)||u.target>=m.nextId||u.next>routes||m.water(m.cell(u)))return false;
         if((u.cargo==0)!=(u.cargoKind==-1)||(u.kind!=UnitKind::Crew&&u.cargo))return false;
         if(u.kind!=UnitKind::Crew&&(u.order==Order::Gather||u.order==Order::Deliver||u.order==Order::Build||u.order==Order::Repair))return false;
-        if(u.kind==UnitKind::Crew&&(u.order==Order::Attack||u.order==Order::AttackMove||u.order==Order::Patrol))return false;
+        if(u.kind==UnitKind::Crew&&(u.order==Order::Attack||u.order==Order::AttackMove||u.order==Order::Patrol||u.order==Order::Escort))return false;
         for(unsigned j=0;j<routes&&r.ok;++j){
             Cell c=r.cell();if(m.water(c))return false;
             if(j&&std::abs(c.x-u.route.back().x)+std::abs(c.y-u.route.back().y)!=1)return false;
@@ -240,6 +244,7 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     for(auto& u:m.units){
         if(u.node>=int(m.nodes.size())||u.resumeNode>=int(m.nodes.size())||m.blocked(m.cell(u)))return false;
         if(u.order==Order::Gather&&(u.node<0||u.cargo>=8))return false;
+        if(u.order==Order::Escort&&!m.validEscortTarget(u,u.target))return false;
         if(u.order==Order::Deliver&&(u.cargo==0||!u.target))return false;
         if((u.order==Order::Build||u.order==Order::Repair||u.order==Order::Attack)&&!u.target)return false;
         if(auto* b=m.building(u.target);b&&(u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver)&&b->owner!=u.owner)return false;

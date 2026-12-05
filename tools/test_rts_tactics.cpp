@@ -122,6 +122,96 @@ void waypoints(){
     assert(m.move(guard,{12,7},false,true)==Result::Ok);
     assert(m.stop(guard)==Result::Ok&&m.unit(guard)->waypoints.empty());
 }
+void escortMovement(){
+    save::Snapshot snapshot,restored;
+    auto& m=snapshot.match;m=fixture();
+    const auto leader=m.addUnit(0,UnitKind::Crew,{9,8});
+    const auto guard=m.addUnit(0,UnitKind::Guard,{6,8});
+    const auto ranger=m.addUnit(0,UnitKind::Ranger,{6,9});
+    for(int x=11;x<=16;++x){
+        m.addBuilding(0,BuildingKind::Barrier,{x,7},true);
+        m.addBuilding(0,BuildingKind::Barrier,{x,9},true);
+    }
+    assert(m.move(leader,{20,8})==Result::Ok&&m.move(leader,{20,11},false,true)==Result::Ok);
+    assert(m.escort(0,guard,ranger)==Result::Ok);
+    assert(m.escort(0,ranger,guard)==Result::Invalid&&m.unit(ranger)->order==Order::Idle);
+    assert(m.escort(0,guard,leader)==Result::Ok&&m.escort(0,ranger,leader)==Result::Ok);
+    assert(m.escort(1,guard,leader)==Result::NoSelection);
+    assert(m.escort(0,leader,guard)==Result::NoSelection);
+    assert(m.escort(0,guard,guard)==Result::Invalid);
+    assert(m.escort(0,guard,m.core(1))==Result::Invalid);
+    assert(m.unit(guard)->target==leader&&m.unit(guard)->order==Order::Escort);
+    for(int i=0;i<75;++i)m.tick();
+    const auto checkpoint=save::encode(snapshot);
+    assert(checkpoint.at(4)==15&&save::decode(checkpoint,restored)&&save::encode(restored)==checkpoint);
+    auto invalid=snapshot;
+    invalid.match.unit(guard)->target=ranger;invalid.match.unit(ranger)->target=guard;
+    assert(!save::decode(save::encode(invalid),restored)&&save::encode(restored)==checkpoint);
+    invalid=snapshot;invalid.match.unit(guard)->target=m.core(0);
+    assert(!save::decode(save::encode(invalid),restored));
+    for(int i=0;i<320;++i){
+        m.tick();restored.match.tick();
+        assert(save::encode(snapshot)==save::encode(restored));
+        for(const auto& u:m.units)for(const auto& e:m.units)
+            if(u.id!=e.id)assert(distance(u.x,u.y,e.x,e.y)>=Match::separation-.0001f);
+    }
+    const auto& arrived=*m.unit(leader);
+    assert(same(m.cell(arrived),{20,11})&&arrived.order==Order::Idle);
+    for(auto id:{guard,ranger}){
+        const auto& u=*m.unit(id);
+        assert(u.order==Order::Escort&&u.target==leader);
+        assert(distance(u.x,u.y,arrived.x,arrived.y)<=Match::escortRadius&&!m.moving(u));
+    }
+    assert(m.stop(guard)==Result::Ok&&m.unit(guard)->order==Order::Idle);
+    m.hit(leader,1000);m.tick();
+    assert(m.unit(ranger)->order==Order::Idle&&save::encode(snapshot).at(4)==12);
+}
+void escortCombat(){
+    auto m=fixture();
+    const auto leader=m.addUnit(0,UnitKind::Crew,{8,7});
+    const auto ranger=m.addUnit(0,UnitKind::Ranger,{8,9});
+    const auto hostile=m.addUnit(1,UnitKind::Crew,{10,9});
+    const auto structure=m.addBuilding(1,BuildingKind::Depot,{8,11},true);
+    assert(m.setStance(0,ranger,Stance::Passive)==Result::Ok);
+    assert(m.escort(0,ranger,hostile)==Result::Invalid&&m.escort(0,ranger,leader)==Result::Ok);
+    m.tick();
+    assert(m.unit(hostile)->hp<spec(UnitKind::Crew).hp&&m.unit(ranger)->order==Order::Escort);
+    m.hit(hostile,1000);
+    for(int i=0;i<75;++i)m.tick();
+    assert(m.building(structure)->hp==spec(BuildingKind::Depot).hp);
+    assert(m.move(ranger,{7,9})==Result::Ok&&m.unit(ranger)->target==0);
+
+    auto wall=fixture();
+    const auto worker=wall.addUnit(0,UnitKind::Crew,{8,10});
+    const auto escort=wall.addUnit(0,UnitKind::Guard,{6,10});
+    wall.addBuilding(0,BuildingKind::Barrier,{7,10},true);
+    assert(wall.escort(0,escort,worker)==Result::Ok);
+    wall.tick();
+    assert(wall.moving(*wall.unit(escort)));
+    for(int i=0;i<85;++i)wall.tick();
+    assert(wall.escortSlot(wall.cell(*wall.unit(escort)),*wall.unit(worker)));
+
+    // A unit can die after its escort already took its turn in the same tick.
+    save::Snapshot lastTick,restored;lastTick.match=fixture();
+    auto& lost=lastTick.match;
+    const auto courier=lost.addUnit(0,UnitKind::Crew,{8,7});
+    const auto protector=lost.addUnit(0,UnitKind::Guard,{8,8});
+    const auto attacker=lost.addUnit(1,UnitKind::Ranger,{12,7});
+    lost.unit(courier)->hp=1;
+    lost.nodes.push_back({{3,5},0,100});
+    const auto core=lost.core(0);
+    assert(lost.setResourceRally(0,core,0)==Result::Ok);
+    assert(lost.escort(0,protector,courier)==Result::Ok);
+    assert(lost.attack(attacker,courier)==Result::Ok);
+    lost.tick();
+    assert(!lost.unit(courier)&&lost.unit(protector)->order==Order::Escort);
+    const auto encoded=save::encode(lastTick);
+    assert(encoded.at(4)==15&&save::decode(encoded,restored));
+    assert(restored.match.building(core)->rallyNode==0);
+    lost.tick();restored.match.tick();
+    assert(lost.unit(protector)->order==Order::Idle&&save::encode(lastTick)==save::encode(restored));
+    assert(save::encode(restored).at(4)==14);
+}
 void management(){
     save::Snapshot s,restored;s.match=fixture();auto& m=s.match;
     const auto crew=m.addUnit(0,UnitKind::Crew,{8,4});
@@ -164,4 +254,4 @@ void management(){
     assert(restored.selection==s.selection&&restored.formation==s.formation&&restored.match.unit(b)->order==Order::Patrol);
     assert(save::test::v5Fixture(restored)==legacy);
 }
-int main(){stances();rangedApproach();meleeApproach();waypoints();management();std::cout<<"Tactics: idle stances, explicit orders, reachable firing positions, waypoint orders and v12 migration, army filtering, retreat, v6 saves and v5 migration passed\n";}
+int main(){stances();rangedApproach();meleeApproach();waypoints();escortMovement();escortCombat();management();std::cout<<"Tactics: idle stances, explicit orders, reachable firing positions, waypoint orders and v12 migration, escort orders, army filtering, retreat, v6 saves and v5 migration passed\n";}

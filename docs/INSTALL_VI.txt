@@ -118,6 +118,10 @@ CÀI ĐẶT APK ARM64
    qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
    v4 trở lên giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
    xây dựng, đào tạo và nghiên cứu. Chi phí thiếu có nền đỏ.
+   Đội quân > Hộ tống: chọn quân chiến đấu rồi chạm một đơn vị đồng minh.
+   Quân theo sau, né bước kế tiếp của mục tiêu và đánh quân địch trong tầm
+   khi bám kịp. Dừng hoặc lệnh mới hủy hộ tống. Lệnh cũng kết thúc khi mục
+   tiêu bị tiêu diệt. Bản lưu v15 giữ lệnh hộ tống đang chạy.
    Mệnh lệnh > Xếp điểm: chạm từng điểm đến, hoặc giữ Shift khi bấm
    chuột trên bản đồ. Đơn vị rảnh đi ngay, đơn vị đang đi có thể chờ
    thêm tám điểm. Bấm Vừa đi vừa đánh trước khi thêm chặng chiến đấu.

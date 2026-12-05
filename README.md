@@ -165,7 +165,12 @@ Set idle behavior to Tự vệ (fire at enemy units in range), Công kích
 the idle setting. Ranged units pick the nearest reachable cell within weapon
 range and can switch firing cells when another unit blocks their approach.
 Melee units choose approach cells within reach of the target's actual position,
-including when the target is between tile centers.
+including when the target is between tile centers. Select combat units and
+choose **Đội quân > Hộ tống**, then tap a friendly unit. Escorts follow
+through nearby walkable cells and give way to the target's next step.
+While close, they fire at hostile units in range. **Dừng**, a replacement
+order or loss of the escort target ends the order. Active escorts use
+save v15; matches without them retain their previous save layout.
 Select an unfinished or damaged friendly building and choose
 **Xây dựng > Gọi dân rảnh** to assign nearby reachable idle crew, limited by
 the free approach slots and existing assigned crew. Repairs use normal wood
