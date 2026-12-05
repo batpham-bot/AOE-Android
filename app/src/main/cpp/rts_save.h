@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=13;
+inline constexpr std::uint32_t magic=0x5354524f,version=14;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -86,7 +86,11 @@ inline bool readOwnedIds(Reader& r,const Match& m,std::vector<Id>& ids){
 inline Bytes encode(const Snapshot& s){
     Writer w;const auto& m=s.match;
     const bool skirmish=m.mission==Mission::Skirmish;
-    w.number(magic);w.number(skirmish?version:12);w.enumeration(m.mission);w.enumeration(m.difficulty);
+    const bool resourceRallies=std::any_of(m.buildings.begin(),m.buildings.end(),[](const Building& b){
+        return b.rallyNode!=-1;
+    });
+    w.number(magic);w.number(resourceRallies?version:skirmish?13:12);
+    w.enumeration(m.mission);w.enumeration(m.difficulty);
     if(skirmish)w.number(m.mapCode);
     w.number(std::uint32_t(m.elapsed));w.number(std::uint32_t(m.elapsed>>32));
     w.integer(m.result);w.number(m.autoOpponent);w.number(m.nextId);
@@ -110,6 +114,7 @@ inline Bytes encode(const Snapshot& s){
         w.integer(b.hp);w.integer(b.work);w.integer(b.cooldown);w.integer(b.trainRemaining);
         w.number(b.queue.size());for(auto k:b.queue)w.enumeration(k);
         w.number(b.hasRally);w.cell(b.rally);
+        if(resourceRallies)w.integer(b.rallyNode);
     }
     w.number(m.nodes.size());
     for(auto& n:m.nodes){w.cell(n.cell);w.number(n.kind);w.integer(n.remaining);w.number(n.garden);}
@@ -204,6 +209,8 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
         }
         if(b.queue.empty()?b.trainRemaining!=0:b.trainRemaining>spec(b.queue.front()).train)return false;
         b.hasRally=r.count(1);b.rally=r.cell();
+        if(fileVersion>=14)b.rallyNode=r.range(-1,511);
+        if(b.rallyNode>=0&&(!b.hasRally||b.kind!=BuildingKind::Core))return false;
         if(b.hasRally&&(!b.complete()||!Match::producer(b.kind)||m.water(b.rally)))return false;
         m.buildings.push_back(std::move(b));
     }
@@ -222,6 +229,12 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
            !liveResources.insert(n.cell.y*width+n.cell.x).second)return false;
         if(n.remaining&&!n.garden&&m.buildingAt(n.cell))return false;
         m.nodes.push_back(n);
+    }
+    for(const auto& b:m.buildings)if(b.rallyNode>=0){
+        if(std::size_t(b.rallyNode)>=m.nodes.size())return false;
+        const auto& node=m.nodes[b.rallyNode];
+        if(!same(node.cell,b.rally))return false;
+        if(const auto* garden=m.building(node.garden);garden&&garden->owner!=b.owner)return false;
     }
     if(m.population(0)>60||m.population(1)>60)return false;
     for(auto& u:m.units){

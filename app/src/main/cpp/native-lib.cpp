@@ -205,7 +205,8 @@ std::optional<offers::Offer> commandOffer(ui::Action action){
     if(auto kind=buildAction(action))return offers::construction(field,0,selection,*kind);
     if(auto kind=trainAction(action))return offers::training(field,0,*kind,selectedBuilding);
     if(auto kind=researchAction(action))return planner::researchButton(field,0,*kind);
-    if(action==ui::Action::Rally)return offers::rally(field,0,selectedBuilding);
+    if(action==ui::Action::Rally||action==ui::Action::ClearRally)
+        return offers::rally(field,0,selectedBuilding,action==ui::Action::ClearRally);
     if(action==ui::Action::CancelQueue)return offers::cancel(field,0,selectedBuilding);
     if(action==ui::Action::SupportBuild){
         const auto r=construction::inspect(field,0,selectedBuilding);
@@ -401,10 +402,13 @@ void commandAction(ui::Action action){
     if(action!=ui::Action::Rally)rallyMode=false;
     if(action!=ui::Action::Waypoint&&action!=ui::Action::AttackMove)waypointMode=false;
     if(action==ui::Action::Rally){
-        auto* b=field.building(selectedBuilding);
-        if(!b||!b->complete()||!rts::Match::producer(b->kind)){tell(rts::Result::NoProducer);return;}
         rallyMode=!rallyMode;placing.reset();boxSelect=false;
-        fieldStatus=rallyMode?"Chạm điểm tập kết":"Đã tắt chọn điểm tập kết";return;
+        fieldStatus=rallyMode?offered->explanation:"Đã tắt chọn điểm tập kết";return;
+    }
+    if(action==ui::Action::ClearRally){
+        const auto result=field.clearRally(0,selectedBuilding);tell(result);
+        if(result==rts::Result::Ok)fieldStatus="Đã bỏ điểm tập kết";
+        return;
     }
     if(action==ui::Action::CancelQueue){tell(field.cancelLast(0,selectedBuilding));return;}
     if(auto kind=buildAction(action)){
@@ -505,8 +509,15 @@ void commandTile(int x,int y,rts::Id hitId=0,bool append=false){
     const aoe::Cell to{x,y};
     if(rallyMode){
         if(!seenAt(x,y,false)){fieldStatus="Khám phá điểm tập kết trước";return;}
-        auto result=field.setRally(0,selectedBuilding,to);tell(result);
-        if(result==rts::Result::Ok)rallyMode=false;
+        const int node=seenAt(x,y,true)?field.nodeAt(to):-1;
+        const auto result=node>=0?field.setResourceRally(0,selectedBuilding,node):field.setRally(0,selectedBuilding,to);
+        tell(result);
+        if(result==rts::Result::Ok){
+            rallyMode=false;
+            if(node>=0)fieldStatus=std::string("Công nhân mới sẽ thu thập ")+eco::resourceNames[field.nodes[node].kind];
+        }else if(node>=0&&result==rts::Result::Invalid){
+            fieldStatus="Chọn căn cứ và nguồn tài nguyên có thể thu thập";
+        }
         return;
     }
     if(patrolMode){
@@ -1784,7 +1795,8 @@ void drawContextHud(SDL_Renderer* r){
             status+=" Chờ "+std::to_string(b->queue.size());
             total=job.train;done=total-b->trainRemaining;
         }else{
-            status+=b->hasRally?" Đã tập kết":"";
+            if(b->rallyNode>=0)status+=std::string(" / Thu thập ")+eco::resourceNames[field.nodes[b->rallyNode].kind];
+            else if(b->hasRally)status+=" Đã tập kết";
             if(b->kind==rts::BuildingKind::Clinic)status+=field.teams[0].stock[3]?" / Hồi máu gần trạm":" / Thiếu tiếp tế";
             if(b->kind==rts::BuildingKind::Exchange)status+=b->cooldown?" / Chờ đổi "+std::to_string((b->cooldown+rts::hz-1)/rts::hz)+"s":" / Có thể trao đổi";
             done=b->hp;total=info.hp;
@@ -2297,8 +2309,10 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     }
     if(const auto* b=field.building(selectedBuilding);b&&b->hasRally&&seenAt(b->rally.x,b->rally.y,false)){
         auto from=screen(float(b->cell.x),float(b->cell.y)),to=screen(float(b->rally.x),float(b->rally.y));
-        SDL_SetRenderDrawColor(renderer,234,203,109,255);SDL_RenderDrawLine(renderer,from.x,from.y,to.x,to.y);
-        diamond(renderer,to.x,to.y,8,4,{234,203,109,255});
+        const Color color=b->rallyNode>=0?Color{121,213,159,255}:Color{234,203,109,255};
+        SDL_SetRenderDrawColor(renderer,color.r,color.g,color.b,color.a);
+        SDL_RenderDrawLine(renderer,from.x,from.y,to.x,to.y);
+        diamond(renderer,to.x,to.y,8,4,color);
     }
     struct Item{float depth;int kind;std::size_t n;};
     std::vector<Item> items;
@@ -2702,10 +2716,12 @@ extern "C" int SDL_main(int argc, char** argv) {
         const auto cv=camera(world!=nullptr);
         const auto point=fui::Point{float(x),float(y)};
         const bool append=(waypointMode||shift)&&!selection.empty()&&!placing&&!rallyMode&&!patrolMode&&!boxSelect;
-        if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode&&!boxSelect&&!append){
+        if(!placing&&!attackMoveMode&&!patrolMode&&!boxSelect&&!append){
             auto p=fui::unscale(cv,point);
             const auto object=fieldObjectHit(p.x,p.y);
-            if(object){selectedX=object->cell.x;selectedY=object->cell.y;++taps;commandTile(selectedX,selectedY,object->id);return;}
+            if(object&&(!rallyMode||(seenAt(object->cell.x,object->cell.y,true)&&field.nodeAt(object->cell)>=0))){
+                selectedX=object->cell.x;selectedY=object->cell.y;++taps;commandTile(selectedX,selectedY,object->id);return;
+            }
         }
         auto cell=fui::cellAt(cv,point);
         if(field.inside(cell)){selectedX=cell.x;selectedY=cell.y;++taps;commandTile(selectedX,selectedY,0,append);}

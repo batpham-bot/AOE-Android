@@ -62,7 +62,9 @@ resources and supplies farther from each base. Difficulty changes the AI's
 behavior. Restart reuses the same map code. The win condition is destroying
 the opposing core. Campaign best times track the five authored missions.
 Skirmish saves use v13 and store the map code, units, buildings, fog and orders.
-Campaign matches continue to write v12 and load existing saves.
+Campaign matches without a resource rally continue to write v12.
+A resource rally is saved in v14. Matches without one retain the earlier save
+layout (campaign v12 or skirmish v13).
 
 
 Select a crew member and tap a resource to collect material. Workers deliver
@@ -109,8 +111,13 @@ Units already moving can store eight additional destinations each. Select
 formation for each new destination. A replacement order or **Dừng** clears
 the queue. An impassable destination is skipped when its turn comes.
 Selected units show their queued destinations on explored ground.
-Tap a friendly producer to select it; TRAIN > RALLY sets the destination for
-new units, and CANCEL LAST refunds the last queued job. Tap a hostile target with
+Tap a friendly producer and choose **Huấn luyện > Tập kết**. A ground
+destination sends new units to nearby free cells. From a core, tap a visible
+resource instead to give new workers a gather order. They prefer the free
+exit with the shortest route to the source. If the source is exhausted or
+unreachable, they try the same material within sight and otherwise stay idle.
+**Bỏ tập kết** clears the flag for future trainees. **Hủy lệnh cuối** refunds
+the last queued job. Tap a hostile target with
 combat units selected to attack. Destroy the opposing core to win. The
 opponent collects resources and builds and trains using the same rules.
 Drag to pan and pinch to zoom around the point between your fingers. Tap or

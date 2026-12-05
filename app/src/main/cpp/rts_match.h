@@ -195,6 +195,7 @@ struct Building {
     int hp=0,work=0,cooldown=0,trainRemaining=0;
     std::deque<UnitKind> queue;
     bool hasRally=false;Cell rally{};
+    int rallyNode=-1;
     Id visualTarget=0;
     bool complete() const {return hp>0&&work>=spec(kind).work;}
 };
@@ -695,16 +696,43 @@ struct Match {
         idle(*u);u->order=Order::Attack;u->target=target;return Result::Ok;
     }
     static bool producer(BuildingKind kind){return kind==BuildingKind::Core||kind==BuildingKind::Yard||kind==BuildingKind::MachineShop;}
-    Result setRally(int owner,Id id,Cell to){
-        auto* b=building(id);
-        if(!b||b->owner!=owner||!b->complete()||!producer(b->kind))return Result::NoProducer;
-        if(blocked(to))return Result::Blocked;
-        // A rally must be reachable from at least one possible spawn tile.
-        Unit probe;for(auto p:neighbors(b->cell))if(!blocked(p)){
+    bool rallyReachable(const Building& b,Cell to,bool adjacent)const{
+        // Ignore temporary occupants: a rally applies to future trainees.
+        Unit probe;
+        for(auto p:neighbors(b.cell))if(!blocked(p)){
             probe.x=float(p.x);probe.y=float(p.y);
-            if(!path(probe,to).empty()){b->hasRally=true;b->rally=to;return Result::Ok;}
+            if(!path(probe,to,adjacent).empty())return true;
         }
-        return Result::Blocked;
+        return false;
+    }
+    Result rallyCheck(int owner,Id id)const{
+        const auto* b=building(id);
+        return b&&b->owner==owner&&b->complete()&&producer(b->kind)?Result::Ok:Result::NoProducer;
+    }
+    Result setRally(int owner,Id id,Cell to){
+        const auto check=rallyCheck(owner,id);
+        if(check!=Result::Ok)return check;
+        auto& b=*building(id);
+        if(blocked(to)||!rallyReachable(b,to,false))return Result::Blocked;
+        b.hasRally=true;b.rally=to;b.rallyNode=-1;
+        return Result::Ok;
+    }
+    Result setResourceRally(int owner,Id id,int node){
+        const auto check=rallyCheck(owner,id);
+        if(check!=Result::Ok)return check;
+        auto& b=*building(id);
+        if(b.kind!=BuildingKind::Core||!harvestable(owner,node))return Result::Invalid;
+        const auto to=nodes[node].cell;
+        if(!rallyReachable(b,to,true))return Result::Blocked;
+        b.hasRally=true;b.rally=to;b.rallyNode=node;
+        return Result::Ok;
+    }
+    Result clearRally(int owner,Id id){
+        const auto check=rallyCheck(owner,id);
+        if(check!=Result::Ok)return check;
+        auto& b=*building(id);
+        b.hasRally=false;b.rally={};b.rallyNode=-1;
+        return Result::Ok;
     }
     Result queueJobCheck(int owner,Id id,std::size_t slot)const{
         const auto* b=building(id);
@@ -738,9 +766,24 @@ struct Match {
         b->queue.insert(b->queue.begin()+1,job);
         return Result::Ok;
     }
+    bool spawnTileFree(Cell p)const{return !blocked(p)&&!occupied(p);}
     std::optional<Cell> freeSpawn(const Building& b)const{
-        for(auto p:neighbors(b.cell))if(!blocked(p)&&!occupied(p))return p;
+        for(auto p:neighbors(b.cell))if(spawnTileFree(p))return p;
         return {};
+    }
+    Cell resourceSpawn(const Building& b,Cell fallback)const{
+        if(!harvestable(b.owner,b.rallyNode))return fallback;
+        auto best=fallback;
+        std::size_t shortest=std::numeric_limits<std::size_t>::max();
+        Unit probe;
+        for(auto p:neighbors(b.cell))if(spawnTileFree(p)){
+            probe.x=float(p.x);probe.y=float(p.y);
+            const auto route=path(probe,b.rally,true);
+            if(!route.empty()&&route.size()<shortest){
+                shortest=route.size();best=p;
+            }
+        }
+        return best;
     }
     ProductionState productionState(const Building& b)const{
         if(!b.complete()||!producer(b.kind))return ProductionState::Unfinished;
@@ -1257,8 +1300,11 @@ struct Match {
         if(b.trainRemaining>0)--b.trainRemaining;
         if(b.trainRemaining>0||population(b.owner)>=capacity(b.owner))return;
         if(auto p=freeSpawn(b)){
-            const Id spawned=addUnit(b.owner,b.queue.front(),*p);teams[b.owner].stats.add(Stat::Trained);b.queue.pop_front();if(b.owner==0)events|=Completed;
-            if(b.hasRally)moveGroup({spawned},b.rally);
+            const auto kind=b.queue.front();
+            const auto exit=b.rallyNode>=0?resourceSpawn(b,*p):*p;
+            const Id spawned=addUnit(b.owner,kind,exit);teams[b.owner].stats.add(Stat::Trained);b.queue.pop_front();if(b.owner==0)events|=Completed;
+            if(b.rallyNode>=0)resumeHarvest(*unit(spawned),b.rallyNode);
+            else if(b.hasRally)moveGroup({spawned},b.rally);
             b.trainRemaining=b.queue.empty()?0:spec(b.queue.front()).train;return;
         }
         // Keep the finished job reserved until a spawn tile becomes free.

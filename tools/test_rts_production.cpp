@@ -99,7 +99,100 @@ void waitStates(){
     m.hit(unit,1000);m.tick();
     assert(m.building(producer)->queue.empty()&&m.teams[0].stock==stock&&m.population(0)==5);
 }
+void resourceRally(){
+    save::Snapshot snapshot,restored;
+    auto& m=snapshot.match;
+    m=field();
+    const auto core=m.core(0),enemy=m.core(1);
+    m.nodes={{{1,7},0,160},{{6,10},0,160},{{6,6},2,160},{{11,7},0,160},{{9,13},1,160}};
+    for(auto p:Match::neighbors(m.nodes.back().cell))m.addBuilding(0,BuildingKind::Barrier,p,true);
+    const auto yard=m.addBuilding(0,BuildingKind::Yard,{8,5},true);
+    const auto enemyGarden=m.addBuilding(1,BuildingKind::Garden,{9,9},true);
+    m.nodes.push_back({{9,9},3,180,enemyGarden});
+
+    assert(m.setRally(0,core,{8,8})==Result::Ok);
+    const auto ground=save::encode(snapshot);
+    assert(ground.at(4)==12&&save::decode(ground,restored));
+    assert(restored.match.building(core)->hasRally&&restored.match.building(core)->rallyNode==-1);
+    assert(m.setResourceRally(0,enemy,0)==Result::NoProducer);
+    assert(m.setResourceRally(0,yard,0)==Result::Invalid);
+    assert(m.setResourceRally(0,core,int(m.nodes.size()-1))==Result::Invalid);
+    assert(m.setResourceRally(0,core,4)==Result::Blocked);
+    assert(save::encode(snapshot)==ground);
+
+    assert(m.setResourceRally(0,core,0)==Result::Ok);
+    assert(ui::rally(m,0,core).detail=="Thu thập"&&ui::rally(m,0,core,true).result==Result::Ok);
+    assert(m.queueUnit(0,UnitKind::Crew,core)==Result::Ok);
+    tick(m,50);
+    const auto saved=save::encode(snapshot);
+    assert(saved.at(4)==14&&save::decode(saved,restored)&&save::encode(restored)==saved);
+    auto bad=snapshot;
+    bad.match.building(core)->rallyNode=511;
+    assert(!save::decode(save::encode(bad),restored)&&save::encode(restored)==saved);
+    bad=snapshot;bad.match.building(core)->rallyNode=1;
+    assert(!save::decode(save::encode(bad),restored));
+    bad=snapshot;
+    bad.match.building(core)->rallyNode=int(m.nodes.size()-1);
+    bad.match.building(core)->rally=m.nodes.back().cell;
+    assert(!save::decode(save::encode(bad),restored));
+
+    auto alternateExit=m;
+    const Id first=m.nextId;
+    tick(m,50);tick(restored.match,50);
+    const auto* worker=m.unit(first);
+    assert(worker&&worker->order==Order::Gather&&worker->node==0&&same(m.cell(*worker),{3,7}));
+    assert(save::encode(snapshot)==save::encode(restored));
+    alternateExit.addUnit(0,UnitKind::Guard,{3,7});
+    const Id next=alternateExit.nextId;
+    tick(alternateExit,50);
+    const auto* fromOtherExit=alternateExit.unit(next);
+    assert(fromOtherExit&&fromOtherExit->order==Order::Gather&&fromOtherExit->node==0);
+    assert(!same(alternateExit.cell(*fromOtherExit),{3,7}));
+
+    const int timber=m.teams[0].stock[0];
+    tick(m,220);
+    assert(m.teams[0].stock[0]>timber&&m.nodes[0].remaining<160);
+
+    // An empty source remains a valid saved reference. New trainees can use a
+    // nearby source of the same kind while distant or other materials stay out.
+    m.nodes[0].remaining=0;
+    assert(m.queueUnit(0,UnitKind::Crew,core)==Result::Ok);
+    assert(save::decode(save::encode(snapshot),restored));
+    const Id second=m.nextId;
+    tick(m,spec(UnitKind::Crew).train);
+    assert(m.unit(second)&&m.unit(second)->order==Order::Gather&&m.unit(second)->node==1);
+    assert(m.clearRally(1,core)==Result::NoProducer);
+    assert(m.clearRally(0,core)==Result::Ok&&ui::rally(m,0,core,true).result==Result::Invalid);
+    assert(!m.building(core)->hasRally&&m.building(core)->rallyNode==-1);
+    assert(m.unit(second)->order==Order::Gather);
+    assert(m.queueUnit(0,UnitKind::Crew,core)==Result::Ok);
+    const Id third=m.nextId;
+    tick(m,spec(UnitKind::Crew).train);
+    assert(m.unit(third)&&m.unit(third)->order==Order::Idle);
+    assert(save::encode(snapshot).at(4)==12);
+
+    // Workers remain idle if only a distant fallback or a different material exists.
+    m.nodes[0].remaining=1;
+    assert(m.setResourceRally(0,core,0)==Result::Ok);
+    m.nodes[0].remaining=m.nodes[1].remaining=0;
+    assert(m.queueUnit(0,UnitKind::Crew,core)==Result::Ok);
+    const Id fourth=m.nextId;
+    tick(m,spec(UnitKind::Crew).train);
+    assert(m.unit(fourth)&&m.unit(fourth)->order==Order::Idle);
+}
+void skirmishResourceRally(){
+    save::Snapshot snapshot,restored;
+    auto& m=snapshot.match;
+    m.reset(Mission::Skirmish,Difficulty::Standard,941);
+    snapshot.explored.assign(m.board().cells(),0);
+    assert(m.setResourceRally(0,m.core(0),0)==Result::Ok);
+    const auto encoded=save::encode(snapshot);
+    assert(encoded.at(4)==14&&save::decode(encoded,restored));
+    assert(restored.match.mapCode==941&&restored.match.building(m.core(0))->rallyNode==0);
+    assert(m.setRally(0,m.core(0),{12,15})==Result::Ok);
+    assert(m.building(m.core(0))->rallyNode==-1&&save::encode(snapshot).at(4)==13);
+}
 int main(){
-    queueEdits();scheduling();waitStates();
-    std::cout<<"Production: per-job refunds, priority, active progress, deterministic scheduling, blocked exit, capacity and save continuation passed\n";
+    queueEdits();scheduling();waitStates();resourceRally();skirmishResourceRally();
+    std::cout<<"Production: per-job refunds, priority, active progress, deterministic scheduling, blocked exit, capacity, resource rallies and v14 save continuation passed\n";
 }

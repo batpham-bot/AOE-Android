@@ -13,7 +13,11 @@ CÀI ĐẶT APK ARM64
    đang chạy tự tiếp tục; không tính thời gian ở nền. Nếu bạn đã chủ
    động Tạm dừng, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
    Tiếp tục trận ngay trên bản đồ (hoặc Trận đấu > Tiếp tục).
-5. Chọn công trình huấn luyện, Huấn luyện > Tập kết rồi chạm điểm tập kết.
+5. Chọn công trình huấn luyện, Huấn luyện > Tập kết rồi chạm đất.
+   Với căn cứ, có thể chạm nguồn tài nguyên đang thấy để công nhân mới
+   tự thu thập. Nếu nguồn cạn hoặc đường bị chặn, công nhân tìm nguồn
+   cùng loại trong tầm nhìn của mình. Bỏ tập kết chỉ bỏ cờ cho quân
+   xuất hiện sau đó. Bản lưu v14 giữ cờ tập kết vào tài nguyên.
    Huấn luyện > Sản xuất xem công trình sản xuất và đủ 3 ô hàng đợi;
    chạm tên công trình để chọn và đưa camera tới đó. Trận dừng trong lúc xem.
    Chạm ô lệnh để Hủy lệnh (hoàn tài nguyên và chỗ dân); hủy ô đầu

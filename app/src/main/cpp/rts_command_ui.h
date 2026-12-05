@@ -59,11 +59,16 @@ inline Offer research(const Match& m,int owner,Research kind){
         return {result.result,"Mức tối đa","Đã đạt mức cao nhất"};
     return result;
 }
-inline Offer rally(const Match& m,int owner,Id producer){
-    const auto* b=m.building(producer);
-    if(!b||b->owner!=owner||!b->complete()||!Match::producer(b->kind))
-        return {Result::NoProducer,"Chọn công trình","Chọn công trình sản xuất đã hoàn thành"};
-    return {Result::Ok,b->hasRally?"Đã đặt tập kết":"Sẵn sàng","Chạm điểm tập kết"};
+inline Offer rally(const Match& m,int owner,Id producer,bool clearing=false){
+    const auto check=m.rallyCheck(owner,producer);
+    if(check!=Result::Ok)return {check,"Chọn công trình","Chọn công trình sản xuất đã hoàn thành"};
+    const auto& b=*m.building(producer);
+    if(clearing){
+        if(!b.hasRally)return {Result::Invalid,"Chưa đặt cờ","Chưa có điểm tập kết"};
+        return {Result::Ok,"Gỡ cờ","Bỏ điểm tập kết"};
+    }
+    return {Result::Ok,b.rallyNode>=0?"Thu thập":b.hasRally?"Đã đặt tập kết":"Sẵn sàng",
+        b.kind==BuildingKind::Core?"Chạm đất hoặc nguồn tài nguyên":"Chạm điểm tập kết"};
 }
 inline Offer cancel(const Match& m,int owner,Id producer){
     const auto* b=m.building(producer);
