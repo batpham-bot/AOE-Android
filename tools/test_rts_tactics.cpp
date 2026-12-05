@@ -59,6 +59,69 @@ void rangedApproach(){
     assert(distance(m.unit(melee)->x,m.unit(melee)->y,10,8)>spec(UnitKind::Guard).range);
     assert(!m.blocked(m.cell(*m.unit(ranger))));
 }
+void meleeApproach(){
+    auto m=fixture();
+    const auto attacker=m.addUnit(0,UnitKind::Guard,{6,8});
+    const auto target=m.addUnit(1,UnitKind::Crew,{10,8});
+    m.unit(target)->x=10.49f;
+    assert(m.attack(attacker,target)==Result::Ok);
+    m.tick();
+    const auto& route=m.unit(attacker)->route;
+    assert(!route.empty()&&!same(route.back(),{9,8}));
+    assert(distance(route.back().x,route.back().y,10.49f,8)<=spec(UnitKind::Guard).range);
+    for(int i=0;i<65;++i)m.tick();
+    assert(m.unit(target)&&m.unit(target)->hp<spec(UnitKind::Crew).hp);
+}
+void waypoints(){
+    save::Snapshot snapshot,restored;snapshot.match=fixture();
+    auto& m=snapshot.match;
+    const auto guard=m.addUnit(0,UnitKind::Guard,{2,3});
+    const auto worker=m.addUnit(0,UnitKind::Crew,{2,5});
+    const auto enemy=m.addUnit(1,UnitKind::Crew,{8,4});
+    m.nodes.push_back({{5,6},0,100});
+    assert(m.gather(worker,0)==Result::Ok);
+    assert(m.move(worker,{6,5},false,true)==Result::Invalid);
+    assert(m.unit(worker)->order==Order::Gather);
+    assert(m.move(worker,{6,5},true,true)==Result::Invalid);
+
+    assert(m.move(guard,{6,3},false,true)==Result::Ok);
+    assert(m.move(guard,{8,3},true,true)==Result::Ok);
+    assert(m.move(guard,{9,4},false,true)==Result::Ok);
+    assert(m.move(guard,{10,7},false,true)==Result::Ok);
+    assert(m.unit(guard)->order==Order::Move&&same(m.unit(guard)->goal,{6,3}));
+    assert(m.unit(guard)->waypoints.size()==3&&m.unit(guard)->waypoints.front().engage);
+    // An accepted destination can become blocked before its turn.
+    m.addBuilding(0,BuildingKind::Barrier,{9,4},true);
+    for(int i=0;i<13;++i)m.tick();
+    const auto saved=save::encode(snapshot);
+    assert(save::decode(saved,restored)&&save::encode(restored)==saved);
+    save::Snapshot migrated;
+    assert(save::decode(save::test::v11Fixture(snapshot),migrated));
+    assert(migrated.match.unit(guard)->waypoints.empty()&&same(migrated.match.unit(guard)->goal,{6,3}));
+    const auto tail=saved.size()-4-snapshot.explored.size()-save::test::waypointTailBytes(snapshot);
+    for(const auto offset:{tail,tail+4,tail+12}){
+        auto bad=saved;bad[offset]=255;save::test::repairChecksum(bad);
+        assert(!save::decode(bad,restored)&&save::encode(restored)==saved);
+    }
+    bool attackedOnRoute=false,skipped=true;
+    for(int i=0;i<260;++i){
+        m.tick();restored.match.tick();
+        assert(save::encode(restored)==save::encode(snapshot));
+        const auto& u=*m.unit(guard);
+        attackedOnRoute|=u.order==Order::AttackMove&&same(u.goal,{8,3});
+        skipped&=!same(u.goal,{9,4});
+    }
+    assert(attackedOnRoute&&!m.unit(enemy)&&skipped&&m.unit(guard)->order==Order::Idle);
+    assert(same(m.cell(*m.unit(guard)),{10,7}));
+
+    assert(m.move(guard,{11,7})==Result::Ok);
+    for(unsigned i=0;i<waypointLimit;++i)assert(m.move(guard,{12,7+int(i%2)},false,true)==Result::Ok);
+    assert(m.move(guard,{12,6},false,true)==Result::QueueFull);
+    assert(m.move(guard,{9,4})==Result::Blocked&&m.unit(guard)->waypoints.size()==waypointLimit);
+    assert(m.move(guard,{12,6})==Result::Ok&&m.unit(guard)->waypoints.empty());
+    assert(m.move(guard,{12,7},false,true)==Result::Ok);
+    assert(m.stop(guard)==Result::Ok&&m.unit(guard)->waypoints.empty());
+}
 void management(){
     save::Snapshot s,restored;s.match=fixture();auto& m=s.match;
     const auto crew=m.addUnit(0,UnitKind::Crew,{8,4});
@@ -89,7 +152,7 @@ void management(){
     assert(save::decode(bytes,restored)&&save::encode(restored)==bytes);
     assert(restored.match.unit(a)->stance==Stance::Assault&&restored.match.unit(b)->stance==Stance::Passive);
     assert(restored.match.unit(b)->order==Order::Patrol&&restored.formation==Formation::Column);
-    auto bad=bytes;const auto start=bytes.size()-4-s.explored.size()-save::statsTailBytes-save::researchTailBytes-4*m.units.size();
+    auto bad=bytes;const auto start=bytes.size()-4-s.explored.size()-save::test::waypointTailBytes(s)-save::statsTailBytes-save::researchTailBytes-4*m.units.size();
     bad[start]=2;save::test::repairChecksum(bad); // civilian passive stance
     assert(!save::decode(bad,restored)&&save::encode(restored)==bytes);
     bad=bytes;bad[start+4]=3;save::test::repairChecksum(bad);
@@ -101,4 +164,4 @@ void management(){
     assert(restored.selection==s.selection&&restored.formation==s.formation&&restored.match.unit(b)->order==Order::Patrol);
     assert(save::test::v5Fixture(restored)==legacy);
 }
-int main(){stances();rangedApproach();management();std::cout<<"Tactics: idle stances, explicit orders, reachable ranged firing positions, army filtering, retreat, v6 saves and v5 migration passed\n";}
+int main(){stances();rangedApproach();meleeApproach();waypoints();management();std::cout<<"Tactics: idle stances, explicit orders, reachable firing positions, waypoint orders and v12 migration, army filtering, retreat, v6 saves and v5 migration passed\n";}

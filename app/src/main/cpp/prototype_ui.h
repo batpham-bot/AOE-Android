@@ -72,8 +72,8 @@ inline constexpr std::array<GuidePage,7> guidePages{{
     {"Chiến đấu",{{"Chọn quân chiến đấu, sau đó chạm kẻ địch để tấn công.",
         "Vừa đi vừa đánh: tấn công kẻ địch dọc đường đi.",
         "Tuần tra: di chuyển qua lại giữa hai điểm.",
-        "Quân tuần tra đánh địch trong tầm rồi tiếp tục đi.",
-        "Dừng hủy di chuyển hoặc tuần tra; quân rảnh tự phòng thủ.",
+        "Mệnh lệnh > Xếp điểm: chạm các điểm theo thứ tự.",
+        "Dừng hủy cả điểm chờ; quân rảnh tự phòng thủ.",
         "Đội quân > Quân đội: đưa quân bị thương tới trạm y tế."}}},
     {"Huấn luyện và nghiên cứu",{{"Xây doanh trại để đào tạo bộ binh và xạ thủ.",
         "Nâng cấp mở khóa xưởng máy và tháp canh.",
@@ -109,12 +109,12 @@ enum class Page : unsigned { Orders, Economy, Build, Train, Research, Match, Squ
 enum class Action : unsigned {
     AllGuards,AllCrew,Box,Stop,Return,Pause,Restart,
     Crew,Habitat,Garden,Depot,Yard,MachineShop,Tower,Barrier,
-    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation,ArmyManager,SupportBuild,CancelBuild,ResearchManager,Exchange,Clinic,TradeManager,Speed,Statistics
+    Guard,Ranger,Rover,Ram,Tier,Power,Armor,Logistics,AttackMove,Save,Load,Sound,Rally,CancelQueue,Missions,IdleCrew,Set1,Recall1,Set2,Recall2,Set3,Recall3,Patrol,Guide,Producers,EconomyManager,ClearSelection,Formation,ArmyManager,SupportBuild,CancelBuild,ResearchManager,Exchange,Clinic,TradeManager,Speed,Statistics,Waypoint
 };
 inline constexpr std::array<const char*,7> pageNames{"Mệnh lệnh","Kinh tế","Xây dựng","Huấn luyện","Nghiên cứu","Trận đấu","Đội quân"};
 struct Command { const char* label; Action action; };
 inline constexpr Command orders[]{{"Toàn quân",Action::AllGuards},{"Mọi công nhân",Action::AllCrew},{"Chọn vùng",Action::Box},
-    {"Dừng",Action::Stop},{"Trả hàng",Action::Return},{"Vừa đi vừa đánh",Action::AttackMove},{"Tuần tra",Action::Patrol},{"Bỏ chọn",Action::ClearSelection}};
+    {"Dừng",Action::Stop},{"Trả hàng",Action::Return},{"Vừa đi vừa đánh",Action::AttackMove},{"Tuần tra",Action::Patrol},{"Xếp điểm",Action::Waypoint},{"Bỏ chọn",Action::ClearSelection}};
 inline constexpr Command match[]{{"Tạm dừng",Action::Pause},{"Chơi lại",Action::Restart},{"Lưu trận",Action::Save},{"Tải trận",Action::Load},{"Âm thanh",Action::Sound},{"Nhiệm vụ",Action::Missions},{"Hướng dẫn",Action::Guide},{"Tốc độ",Action::Speed},{"Thống kê",Action::Statistics}};
 inline constexpr Command economy[]{{"Công nhân",Action::Crew},{"Nhà ở",Action::Habitat},{"Vườn",Action::Garden},{"Kho hàng",Action::Depot},{"Dân rảnh",Action::IdleCrew},{"Quản lý",Action::EconomyManager},{"Trao đổi",Action::TradeManager}};
 inline constexpr Command build[]{{"Doanh trại",Action::Yard},{"Xưởng máy",Action::MachineShop},{"Tháp canh",Action::Tower},{"Hàng rào",Action::Barrier},{"Gọi dân rảnh",Action::SupportBuild},{"Hủy xây",Action::CancelBuild},{"Trạm đổi",Action::Exchange},{"Trạm y tế",Action::Clinic}};

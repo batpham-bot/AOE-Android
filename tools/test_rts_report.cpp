@@ -82,7 +82,7 @@ void economyAndCombat(){
     snapshot.speed=Speed::Double;save::Snapshot loaded;
     const auto bytes=save::encode(snapshot);
     assert(save::decode(bytes,loaded)&&save::encode(loaded)==bytes);
-    const auto offset=bytes.size()-4-snapshot.explored.size()-save::statsTailBytes;
+    const auto offset=bytes.size()-4-snapshot.explored.size()-save::test::waypointTailBytes(snapshot)-save::statsTailBytes;
     auto bad=bytes;setWord(bad,offset,99);save::test::repairChecksum(bad);
     assert(!save::decode(bad,loaded)&&save::encode(loaded)==bytes);
     bad=bytes;setWord(bad,offset+4,0xffffffffu);save::test::repairChecksum(bad);

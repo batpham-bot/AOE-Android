@@ -95,7 +95,7 @@ rts::ControlGroups squads;
 rts::Formation formation=rts::Formation::Compact;
 rts::Id selectedBuilding=0,pendingCancelSite=0;int inspectedNode=-1;bool rallyMode=false;
 // Explicit player/load pause only. System suspension lives in SessionClock.
-bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,missionMenu=false,guideOpen=false,producerOpen=false,economyOpen=false,armyOpen=false,plannerOpen=false,statsOpen=false;
+bool boxSelect=false,fieldPaused=false,restartPrompt=false,confirmLoad=false,attackMoveMode=false,patrolMode=false,waypointMode=false,missionMenu=false,guideOpen=false,producerOpen=false,economyOpen=false,armyOpen=false,plannerOpen=false,statsOpen=false;
 report::Tab statsTab=report::Tab::Income;
 rts::Speed fieldSpeed=rts::Speed::Normal;
 planner::View plannerView;
@@ -158,6 +158,7 @@ void pruneSelection(){
     selection.erase(std::remove_if(selection.begin(),selection.end(),[](auto id){
         const auto* u=field.unit(id);return !u||u->owner!=0;
     }),selection.end());
+    if(selection.empty())waypointMode=false;
     if(!selection.empty()||selectedBuilding||!inspectable(inspectedNode))inspectedNode=-1;
 }
 void tell(rts::Result result){fieldStatus=rts::resultText(result);cue(result==rts::Result::Ok?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);}
@@ -233,7 +234,7 @@ void groupCommand(unsigned slot,bool assign){
     }else{
         auto group=squads.recall(field,0,slot);
         if(group.empty()){fieldStatus="Đội trống";return;}
-        selection=std::move(group);selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;
+        selection=std::move(group);selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=waypointMode=boxSelect=false;
         focusSelection();fieldStatus="Đội "+std::to_string(slot+1)+" đã chọn";
     }
 }
@@ -268,7 +269,7 @@ void editProducerJob(bool prioritize){
 void focusProducer(rts::Id id){
     if(const auto* b=field.building(id);b&&b->owner==0&&rts::Match::producer(b->kind)){
         selection.clear();selectedBuilding=id;placing.reset();placementSite.reset();
-        boxSelect=rallyMode=attackMoveMode=patrolMode=false;
+        boxSelect=rallyMode=attackMoveMode=patrolMode=waypointMode=false;
         applyCamera(fui::center(camera(),{float(b->cell.x),float(b->cell.y)}));
         commandPage=ui::Page::Train;
         fieldStatus=std::string(rts::spec(b->kind).name)+" đã chọn";
@@ -278,7 +279,7 @@ void focusProducer(rts::Id id){
 void clearFieldSelection(){
     selection.clear();selectedBuilding=0;pendingCancelSite=0;inspectedNode=-1;
     placing.reset();placementSite.reset();
-    boxSelect=rallyMode=attackMoveMode=patrolMode=false;
+    boxSelect=rallyMode=attackMoveMode=patrolMode=waypointMode=false;
 }
 void selectIdleWorkers(){
     auto ids=eco::workers(field,0,eco::Scope::Idle,{});
@@ -294,7 +295,7 @@ void assignEconomy(unsigned kind){
     else if(!report.assigned)economyStatus="Không tìm được đường đến nguồn tài nguyên";
     else economyStatus="Đã phân công "+std::to_string(report.assigned)+"/"+std::to_string(report.eligible)+" công nhân: "+eco::resourceNames[kind];
     if(report.assigned){
-        placing.reset();placementSite.reset();boxSelect=rallyMode=attackMoveMode=patrolMode=false;
+        placing.reset();placementSite.reset();boxSelect=rallyMode=attackMoveMode=patrolMode=waypointMode=false;
     }
     fieldStatus=economyStatus;cue(report.assigned?rts::audio::Cue::Accepted:rts::audio::Cue::Rejected);
 }
@@ -384,14 +385,15 @@ void commandAction(ui::Action action){
     }
     if(action==ui::Action::IdleCrew){
         const auto id=rts::nextIdleCrew(field,0,selection.size()==1?selection.front():0);
-        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=boxSelect=false;focusSelection();fieldStatus="Đã chọn công nhân rảnh";}
+        if(id){selection={id};selectedBuilding=0;placing.reset();rallyMode=attackMoveMode=patrolMode=waypointMode=boxSelect=false;focusSelection();fieldStatus="Đã chọn công nhân rảnh";}
         else fieldStatus="Không có công nhân rảnh";
         return;
     }
     if(action==ui::Action::Pause){fieldPaused=!fieldPaused;fieldStatus=fieldPaused?"Đã tạm dừng":"Đã tiếp tục";if(fieldPaused)stopFieldAudio();return;}
-    if(action!=ui::Action::AttackMove)attackMoveMode=false;
+    if(action!=ui::Action::AttackMove&&action!=ui::Action::Waypoint)attackMoveMode=false;
     if(action!=ui::Action::Patrol)patrolMode=false;
     if(action!=ui::Action::Rally)rallyMode=false;
+    if(action!=ui::Action::Waypoint&&action!=ui::Action::AttackMove)waypointMode=false;
     if(action==ui::Action::Rally){
         auto* b=field.building(selectedBuilding);
         if(!b||!b->complete()||!rts::Match::producer(b->kind)){tell(rts::Result::NoProducer);return;}
@@ -416,6 +418,12 @@ void commandAction(ui::Action action){
         return;
     }
     switch(action){
+        case ui::Action::Waypoint:
+            if(selection.empty()){tell(rts::Result::NoSelection);break;}
+            boxSelect=false;
+            waypointMode=!waypointMode;
+            fieldStatus=waypointMode?"Chạm các điểm đến theo thứ tự":"Đã tắt xếp điểm";
+            break;
         case ui::Action::Patrol:
         case ui::Action::AttackMove:
             if(!std::any_of(selection.begin(),selection.end(),[](auto id){auto* u=field.unit(id);return u&&u->kind!=rts::UnitKind::Crew;})){
@@ -468,21 +476,24 @@ void confirmPlacement(){
     tell(result);
 }
 void cancelPlacement(){placing.reset();placementSite.reset();fieldStatus="Đã hủy xây dựng";}
-rts::Result fieldGroupMove(aoe::Cell to,bool engage=false,bool repeating=false){
+rts::Result fieldGroupMove(aoe::Cell to,bool engage=false,bool repeating=false,bool append=false){
+    rts::FormationReport report;
     if(selection.size()==1){
-        const auto result=repeating?field.patrol(selection.front(),to):field.move(selection.front(),to,engage);
-        tell(result);return result;
-    }
-    if(formation==rts::Formation::Compact){
-        const auto result=repeating?field.patrolGroup(selection,to):field.moveGroup(selection,to,engage);
-        tell(result);return result;
-    }
-    const auto report=rts::moveFormation(field,0,selection,to,formation,engage,repeating);
+        report.result=repeating?field.patrol(selection.front(),to):field.move(selection.front(),to,engage,append);
+    }else if(formation==rts::Formation::Compact){
+        report.result=field.moveGroup(selection,to,engage,repeating,append);
+    }else report=rts::moveFormation(field,0,selection,to,formation,engage,repeating,append);
     tell(report.result);
-    if(report.assigned)fieldStatus=std::string(rts::formationName(formation))+" - "+std::to_string(report.assigned)+"/"+std::to_string(report.eligible)+" đã nhận lệnh";
+    if(append){
+        if(report.result==rts::Result::Ok)fieldStatus=report.assigned?
+            "Đã xếp điểm cho "+std::to_string(report.assigned)+"/"+std::to_string(report.eligible)+" đơn vị":"Đã xếp điểm";
+        else if(report.result==rts::Result::Invalid)fieldStatus="Chọn đơn vị rảnh hoặc đang di chuyển";
+    }else if(report.assigned){
+        fieldStatus=std::string(rts::formationName(formation))+" - "+std::to_string(report.assigned)+"/"+std::to_string(report.eligible)+" đã nhận lệnh";
+    }
     return report.result;
 }
-void commandTile(int x,int y,rts::Id hitId=0){
+void commandTile(int x,int y,rts::Id hitId=0,bool append=false){
     if(field.result)return;
     pruneSelection();inspectedNode=-1;pendingCancelSite=0;
     const aoe::Cell to{x,y};
@@ -498,10 +509,11 @@ void commandTile(int x,int y,rts::Id hitId=0){
         if(result==rts::Result::Ok)patrolMode=false;
         return;
     }
-    if(attackMoveMode){
+    if(attackMoveMode||append){
         if(selection.empty()){tell(rts::Result::NoSelection);return;}
-        const auto result=fieldGroupMove(to,true);
-        if(result==rts::Result::Ok)attackMoveMode=false;return;
+        const auto result=fieldGroupMove(to,attackMoveMode,false,append);
+        if(result==rts::Result::Ok)attackMoveMode=false;
+        return;
     }
     if(placing){
         placementSite=to;
@@ -1653,7 +1665,7 @@ void centerField(){
     zoom=1.4f;clampCamera();
 }
 void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
-    field.reset(mission,difficulty);fieldSpeed=rts::Speed::Normal;missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=statsOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;
+    field.reset(mission,difficulty);fieldSpeed=rts::Speed::Normal;missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=statsOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=waypointMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     explored.assign(std::size_t(field.board().cells()),0);visible.assign(explored.size(),0);
     centerField();updateVision();
@@ -1700,7 +1712,7 @@ bool loadField(bool automatic){
     if(!rts::save::read(automatic?autoSlot:manualSlot,s))return false;
     field=std::move(s.match);missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=statsOpen=false;pendingCancelSite=0;inspectedNode=-1;squads=std::move(s.squads);formation=s.formation;cameraX=s.cameraX;cameraY=s.cameraY;zoom=s.zoom;fieldSounds=s.sounds;fieldSpeed=s.speed;stopFieldAudio();clampCamera();
     explored.assign(s.explored.begin(),s.explored.end());updateVision();
-    selection=std::move(s.selection);selectedBuilding=s.selectedBuilding;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=false;fieldPaused=true;
+    selection=std::move(s.selection);selectedBuilding=s.selectedBuilding;rallyMode=false;placing.reset();placementSite.reset();boxSelect=restartPrompt=confirmLoad=attackMoveMode=patrolMode=waypointMode=false;fieldPaused=true;
     recordCampaign();
     fieldStatus="Đã tải trận - chạm Tiếp tục";commandPage=ui::Page::Match;
     return true;
@@ -1715,6 +1727,7 @@ bool commandActive(const ui::Command& c){
     if(c.action==ui::Action::Box)return boxSelect;
     if(c.action==ui::Action::AttackMove)return attackMoveMode;
     if(c.action==ui::Action::Patrol)return patrolMode;
+    if(c.action==ui::Action::Waypoint)return waypointMode;
     if(c.action==ui::Action::Sound)return fieldSounds;
     if(c.action==ui::Action::Rally)return rallyMode;
     if(c.action==ui::Action::Pause)return fieldPaused;
@@ -1780,6 +1793,7 @@ void drawContextHud(SDL_Renderer* r){
             status=std::string(rts::spec(u->kind).name)+" "+rts::orderName(u->order)+" Máu "+std::to_string(u->hp);
             if(u->kind!=rts::UnitKind::Crew)status+=" / "+std::string(rts::stanceName(u->stance));
             if(u->cargo>0)status+=" Hàng "+std::to_string(u->cargo);
+            if(!u->waypoints.empty())status+=" / Chờ "+std::to_string(u->waypoints.size());
             done=u->hp;total=rts::spec(u->kind).hp;
         }
     }else if(!selection.empty()){
@@ -2252,6 +2266,14 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
             auto p=screen(float(c.x),float(c.y));diamond(renderer,p.x,p.y,7,3,{226,185,105,255});
         }
     }
+    for(auto id:selection)if(const auto* u=field.unit(id)){
+        for(const auto& waypoint:u->waypoints){
+            const auto c=waypoint.goal;
+            if(!seenAt(c.x,c.y,false))continue;
+            const auto p=screen(float(c.x),float(c.y));
+            diamond(renderer,p.x,p.y,7,3,waypoint.engage?Color{226,185,105,255}:Color{134,196,176,255});
+        }
+    }
     if(const auto* b=field.building(selectedBuilding);b&&b->hasRally&&seenAt(b->rally.x,b->rally.y,false)){
         auto from=screen(float(b->cell.x),float(b->cell.y)),to=screen(float(b->rally.x),float(b->rally.y));
         SDL_SetRenderDrawColor(renderer,234,203,109,255);SDL_RenderDrawLine(renderer,from.x,from.y,to.x,to.y);
@@ -2471,7 +2493,7 @@ extern "C" int SDL_main(int argc, char** argv) {
     };
     SDL_FingerID finger=0;
     int downX=0,downY=0,lastX=0,lastY=0;
-    auto tap=[&](int x,int y){
+    auto tap=[&](int x,int y,bool shift){
         auto hit=[&](ui::Rect rect){return fui::sameTarget(rect,downX,downY,x,y);};
         if(statsOpen){
             if(hit(report::close)){statsOpen=false;clock.rebase(SDL_GetTicks());}
@@ -2652,13 +2674,14 @@ extern "C" int SDL_main(int argc, char** argv) {
         if(!fui::worldHit(x,y,bool(placing),fieldPaused)||!fui::worldHit(downX,downY,bool(placing),fieldPaused))return;
         const auto cv=camera(world!=nullptr);
         const auto point=fui::Point{float(x),float(y)};
-        if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode&&!boxSelect){
+        const bool append=(waypointMode||shift)&&!selection.empty()&&!placing&&!rallyMode&&!patrolMode&&!boxSelect;
+        if(!placing&&!rallyMode&&!attackMoveMode&&!patrolMode&&!boxSelect&&!append){
             auto p=fui::unscale(cv,point);
             const auto object=fieldObjectHit(p.x,p.y);
             if(object){selectedX=object->cell.x;selectedY=object->cell.y;++taps;commandTile(selectedX,selectedY,object->id);return;}
         }
         auto cell=fui::cellAt(cv,point);
-        if(field.inside(cell)){selectedX=cell.x;selectedY=cell.y;++taps;commandTile(selectedX,selectedY);}
+        if(field.inside(cell)){selectedX=cell.x;selectedY=cell.y;++taps;commandTile(selectedX,selectedY,0,append);}
     };
     auto begin=[&](int x,int y){
         const auto* c=ui::actionHit(commandPage,x,y);
@@ -2678,7 +2701,7 @@ extern "C" int SDL_main(int argc, char** argv) {
         }
         lastX=x;lastY=y;
     };
-    auto release=[&](int x,int y){
+    auto release=[&](int x,int y,bool shift=false){
         if(pointerDown && inventoryOpen){
             auto hit=[&](ui::Rect rect){return rect.contains(downX,downY)&&rect.contains(x,y);};
             if(inventoryPage==InventoryPage::Database){
@@ -2787,7 +2810,7 @@ extern "C" int SDL_main(int argc, char** argv) {
                 selection=fui::boxUnits(field,camera(world!=nullptr),{float(downX),float(downY)},{float(x),float(y)},fieldPaused);
                 selectedBuilding=0;rallyMode=false;
                 boxSelect=false;fieldStatus=selection.empty()?"Chưa chọn đơn vị":"Đã chọn nhóm";
-            }else if(!dragging)tap(x,y);
+            }else if(!dragging)tap(x,y,shift);
         }
         pointerDown=false;dragging=false;
     };
@@ -2845,7 +2868,7 @@ extern "C" int SDL_main(int argc, char** argv) {
             }else if(event.type==SDL_MOUSEMOTION && event.motion.which!=SDL_TOUCH_MOUSEID && !touchActive){
                 motion(event.motion.x,event.motion.y);
             }else if(event.type==SDL_MOUSEBUTTONUP && event.button.which!=SDL_TOUCH_MOUSEID && !touchActive && event.button.button==SDL_BUTTON_LEFT){
-                release(event.button.x,event.button.y);
+                release(event.button.x,event.button.y,(SDL_GetModState()&KMOD_SHIFT)!=0);
             }else if(event.type==SDL_KEYDOWN){
                 if(statsOpen){
                     if(event.key.keysym.sym==SDLK_ESCAPE){statsOpen=false;clock.rebase(SDL_GetTicks());}
@@ -2879,7 +2902,7 @@ extern "C" int SDL_main(int argc, char** argv) {
                     else if(event.key.keysym.sym==SDLK_SPACE&&!event.key.repeat){commandAction(ui::Action::Pause);clock.rebase(SDL_GetTicks());}
                     else if(event.key.keysym.sym==SDLK_ESCAPE){
                         pendingCancelSite=0;if(placing)cancelPlacement();
-                        else {boxSelect=attackMoveMode=patrolMode=rallyMode=false;fieldStatus="Đã hủy chọn mục tiêu";}
+                        else {boxSelect=attackMoveMode=patrolMode=waypointMode=rallyMode=false;fieldStatus="Đã hủy chọn mục tiêu";}
                     }
                 }
                 switch(event.key.keysym.sym){

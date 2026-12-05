@@ -7,10 +7,22 @@ inline void repairChecksum(Bytes& bytes){
     const auto h=checksum(bytes,bytes.size()-4);
     for(unsigned i=0;i<4;++i)bytes[bytes.size()-4+i]=std::uint8_t(h>>(8*i));
 }
+inline std::size_t waypointTailBytes(const Snapshot& snapshot){
+    std::size_t bytes=4*snapshot.match.units.size();
+    for(const auto& u:snapshot.match.units)bytes+=12*u.waypoints.size();
+    return bytes;
+}
+inline Bytes v11Fixture(const Snapshot& snapshot){
+    auto bytes=encode(snapshot);
+    const auto end=bytes.end()-4-snapshot.explored.size();
+    bytes.erase(end-waypointTailBytes(snapshot),end);
+    bytes[4]=11;repairChecksum(bytes);
+    return bytes;
+}
 // Published v10 has no statistics/speed tail. Older saves lack prior
 // measured action totals, so compare against an explicit partial-history state.
 inline Bytes v10Fixture(const Snapshot& snapshot){
-    auto bytes=encode(snapshot);
+    auto bytes=v11Fixture(snapshot);
     const auto end=bytes.end()-4-snapshot.explored.size();
     bytes.erase(end-statsTailBytes,end);
     bytes[4]=10;repairChecksum(bytes);

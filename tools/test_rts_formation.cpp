@@ -114,5 +114,28 @@ int main(){
     for(auto id:ids)assert(m.unit(id)->order==Order::Patrol);
     a.match=m;assert(save::decode(save::encode(a),b));
     for(int i=0;i<300;++i){advance(a.match,1);b.match.tick();assert(save::encode(a)==save::encode(b));}
-    std::cout<<"Formation: ranks/files, four directions, distinct slots, obstacles, bounds, owner/crew filtering and v6 route/patrol continuation passed\n";
+    for(auto mode:{Formation::Compact,Formation::Line,Formation::Column}){
+        m=field();ids.clear();
+        for(int y=2;y<=4;++y)ids.push_back(m.addUnit(0,UnitKind::Guard,{2,y}));
+        const auto issue=[&](Cell target,bool append){
+            if(mode==Formation::Compact)return m.moveGroup(ids,target,false,false,append);
+            return moveFormation(m,0,ids,target,mode,false,false,append).result;
+        };
+        assert(issue({7,3},false)==Result::Ok);
+        const auto first=goals(m,ids);
+        assert(issue({11,4},true)==Result::Ok&&goals(m,ids)==first);
+        std::set<std::pair<int,int>> queued;
+        for(auto id:ids){
+            const auto& u=*m.unit(id);
+            assert(u.waypoints.size()==1);
+            const auto p=u.waypoints.front().goal;
+            assert(!m.blocked(p)&&queued.emplace(p.x,p.y).second);
+        }
+        advance(m,250);
+        for(auto id:ids){
+            const auto& u=*m.unit(id);
+            assert(u.order==Order::Idle&&u.waypoints.empty()&&queued.count({u.goal.x,u.goal.y}));
+        }
+    }
+    std::cout<<"Formation: ranks/files, four directions, distinct slots, obstacles, bounds, owner/crew filtering and route/patrol continuation and queued formation legs passed\n";
 }

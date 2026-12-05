@@ -168,6 +168,8 @@ inline bool water(Mission mission,Cell p){
     return water(p);
 }
 struct Node {Cell cell;unsigned kind;int remaining;Id garden=0;};
+inline constexpr unsigned waypointLimit=8;
+struct Waypoint {Cell goal;bool engage;};
 struct Unit {
     Id id=0;int owner=0;UnitKind kind=UnitKind::Crew;int hp=0;
     float x=0,y=0;
@@ -178,6 +180,7 @@ struct Unit {
     int cooldown=0,work=0,retry=0,flash=0;
     Cell goal{},patrolOther{}; // Patrol swaps these two endpoints on arrival.
     std::vector<Cell> route;
+    std::vector<Waypoint> waypoints;
     std::size_t next=0;
 };
 struct Building {
@@ -424,64 +427,104 @@ struct Match {
     }
     void clearPath(Unit& u){u.route.clear();u.next=0;}
     void idle(Unit& u){
-        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;u.patrolOther={};
+        clearPath(u);u.order=Order::Idle;u.target=0;u.node=u.resumeNode=-1;u.work=u.retry=0;u.patrolOther={};u.waypoints.clear();
     }
     bool near(const Unit& u,Cell p)const{return distance(u.x,u.y,float(p.x),float(p.y))<=1.05f;}
     bool moving(const Unit& u)const{return u.next<u.route.size();}
-    Result move(Id id,Cell to,bool engage=false){
+    static bool travelOrder(Order order){return order==Order::Move||order==Order::AttackMove;}
+    static Result movementCheck(const Unit& u,Order order,bool append){
+        if((order!=Order::Move&&u.kind==UnitKind::Crew)||
+           (append&&(order==Order::Patrol||(u.order!=Order::Idle&&!travelOrder(u.order)))))return Result::Invalid;
+        if(append&&u.waypoints.size()>=waypointLimit)return Result::QueueFull;
+        return Result::Ok;
+    }
+    Cell movementOrigin(const Unit& u,bool append)const{
+        if(append&&travelOrder(u.order))return u.waypoints.empty()?u.goal:u.waypoints.back().goal;
+        return cell(u);
+    }
+    float movementDistance(const Unit& u,Cell to,bool append)const{
+        if(!append||!travelOrder(u.order))return distance(u.x,u.y,to.x,to.y);
+        const auto from=movementOrigin(u,true);
+        return distance(from.x,from.y,to.x,to.y);
+    }
+    void startMovement(Unit& u,Order order,std::vector<Cell> route){
+        u.order=order;u.goal=route.back();u.retry=0;setPath(u,std::move(route));
+    }
+    Result moveAmong(Unit& u,const std::vector<Cell>& goals,Order order,bool append){
+        const auto check=movementCheck(u,order,append);
+        if(check!=Result::Ok)return check;
+        if(goals.empty())return Result::Blocked;
+        std::vector<Cell> route;
+        if(append&&travelOrder(u.order)){
+            const auto origin=movementOrigin(u,true);
+            Unit probe;
+            probe.x=float(origin.x);probe.y=float(origin.y);
+            // Other units may have moved by the time this leg starts.
+            route=path(probe,goals.front(),false,false,&goals);
+            if(route.empty())return Result::Blocked;
+            u.waypoints.push_back({route.back(),order==Order::AttackMove});
+            return Result::Ok;
+        }
+        route=path(u,goals.front(),false,true,&goals);
+        if(route.empty())route=path(u,goals.front(),false,false,&goals);
+        if(route.empty())return Result::Blocked;
+        const auto start=cell(u);
+        idle(u);
+        startMovement(u,order,std::move(route));
+        if(order==Order::Patrol)u.patrolOther=start;
+        return Result::Ok;
+    }
+    Result move(Id id,Cell to,bool engage=false,bool append=false){
         auto* u=unit(id);if(!u)return Result::NoSelection;
         if(engage&&u->kind==UnitKind::Crew)return Result::Invalid;
         if(blocked(to))return Result::Blocked;
-        auto p=routeFor(*u,to);if(p.empty())return Result::Blocked;
-        idle(*u);u->order=engage?Order::AttackMove:Order::Move;u->goal=to;setPath(*u,std::move(p));return Result::Ok;
+        return moveAmong(*u,{to},engage?Order::AttackMove:Order::Move,append);
     }
     Result patrol(Id id,Cell to){
         auto* u=unit(id);if(!u)return Result::NoSelection;
         if(u->kind==UnitKind::Crew)return Result::Invalid;
-        const auto start=cell(*u);
-        if(same(start,to)||blocked(to))return Result::Blocked;
-        auto p=routeFor(*u,to);if(p.empty())return Result::Blocked;
-        idle(*u);u->order=Order::Patrol;u->goal=to;u->patrolOther=start;
-        setPath(*u,std::move(p));return Result::Ok;
+        if(same(cell(*u),to)||blocked(to))return Result::Blocked;
+        return moveAmong(*u,{to},Order::Patrol,false);
     }
-    Result moveGroup(const std::vector<Id>& ids,Cell to,bool engage=false,bool repeating=false){
+    bool movementSlot(const Unit& u,Cell p,Order order,const std::vector<Cell>& used)const{
+        return (order!=Order::Patrol||!same(p,cell(u)))&&goalFree(u,p)&&
+            std::none_of(used.begin(),used.end(),[&](Cell other){return same(p,other);});
+    }
+    Result moveNear(Unit& u,Cell to,Order order,bool append,std::vector<Cell>& used){
+        const auto check=movementCheck(u,order,append);
+        if(check!=Result::Ok)return check;
+        for(int radius=0;radius<=6;++radius){
+            std::vector<Cell> goals;
+            for(int dy=-radius;dy<=radius;++dy)
+                for(int dx=-radius;dx<=radius;++dx){
+                    if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
+                    const Cell p{to.x+dx,to.y+dy};
+                    if(movementSlot(u,p,order,used))goals.push_back(p);
+                }
+            if(moveAmong(u,goals,order,append)==Result::Ok){
+                used.push_back(u.waypoints.empty()?u.goal:u.waypoints.back().goal);
+                return Result::Ok;
+            }
+        }
+        return Result::Blocked;
+    }
+    Result moveGroup(const std::vector<Id>& ids,Cell to,bool engage=false,bool repeating=false,bool append=false){
         if(!inside(to))return Result::Blocked;
         std::vector<Cell> used;
         std::vector<Id> sorted;
+        const auto order=repeating?Order::Patrol:engage?Order::AttackMove:Order::Move;
         for(auto id:ids)if(unit(id)&&std::find(sorted.begin(),sorted.end(),id)==sorted.end())sorted.push_back(id);
         std::sort(sorted.begin(),sorted.end(),[&](Id a,Id b){
-            const auto* u=unit(a);const auto* v=unit(b);
-            const float da=distance(u->x,u->y,float(to.x),float(to.y)),db=distance(v->x,v->y,float(to.x),float(to.y));
+            const auto da=movementDistance(*unit(a),to,append),db=movementDistance(*unit(b),to,append);
             return da==db?a<b:da<db;
         });
+        Result failure=Result::Blocked;
         for(auto id:sorted){
-            auto* u=unit(id);if(!u||((engage||repeating)&&u->kind==UnitKind::Crew))continue;
-            const auto start=cell(*u);
-            for(int radius=0;radius<=6;++radius){
-                std::vector<Cell> goals;
-                for(int dy=-radius;dy<=radius;++dy)
-                    for(int dx=-radius;dx<=radius;++dx){
-                        if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
-                        const Cell p{to.x+dx,to.y+dy};
-                        if((repeating&&same(p,start))||!goalFree(*u,p)||
-                           std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
-                        goals.push_back(p);
-                    }
-                if(goals.empty())continue;
-                auto route=path(*u,to,false,true,&goals);
-                if(route.empty())route=path(*u,to,false,false,&goals);
-                if(route.empty())continue;
-                const auto goal=route.back();
-                idle(*u);
-                u->order=repeating?Order::Patrol:engage?Order::AttackMove:Order::Move;
-                u->goal=goal;
-                if(repeating)u->patrolOther=start;
-                setPath(*u,std::move(route));
-                used.push_back(goal);
-                break;
-            }
+            auto* u=unit(id);
+            const auto result=moveNear(*u,to,order,append,used);
+            if(append&&(result==Result::QueueFull||(result==Result::Invalid&&failure==Result::Blocked)))failure=result;
         }
-        return used.empty()?Result::Blocked:Result::Ok;
+        return used.empty()?failure:Result::Ok;
     }
     Result patrolGroup(const std::vector<Id>& ids,Cell to){return moveGroup(ids,to,true,true);}
     Result stop(Id id){auto* u=unit(id);if(!u)return Result::NoSelection;idle(*u);return Result::Ok;}
@@ -894,14 +937,14 @@ struct Match {
         if(u.order==Order::Gather){
             if(!harvestable(u.owner,u.node))return;
             goal=nodes[u.node].cell;adjacent=true;
-        }else if(u.order==Order::Attack||u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
+        }else if(u.order==Order::Attack){
+            float x=0,y=0;if(!targetPosition(u.target,x,y))return;
+            auto route=attackRoute(u,x,y,false);
+            if(!route.empty())setPath(u,std::move(route));
+            return;
+        }else if(u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
             float x=0,y=0;if(!targetPosition(u.target,x,y))return;
             goal={int(std::lround(x)),int(std::lround(y))};adjacent=true;
-            if(u.order==Order::Attack&&spec(u.kind).range>=1.5f){
-                auto route=attackRoute(u,x,y,false);
-                if(!route.empty())setPath(u,std::move(route));
-                return;
-            }
         }
         auto route=path(u,goal,adjacent,true);
         if(!route.empty())setPath(u,std::move(route));
@@ -943,12 +986,11 @@ struct Match {
         if(!strike(u.id,u.owner,strikeKind(u.kind),u.x,u.y,target,info.damage+teams[u.owner].power*2))return;
         u.cooldown=info.interval;u.flash=6;u.visualTarget=target;
     }
-    // Choose the closest reachable firing cell, including when the target
-    // has a clear approach but the unit can already shoot from farther away.
+    // Use the target's actual position: a neighboring cell on the far side
+    // of a moving target can be outside melee range.
     std::vector<Cell> attackRoute(const Unit& u,float x,float y,bool fallback=true)const{
         const Cell target{int(std::lround(x)),int(std::lround(y))};
         const float range=spec(u.kind).range;
-        if(range<1.5f)return routeFor(u,target,true);
         const auto size=board();
         std::vector<Cell> goals;
         for(int py=std::max(0,int(std::ceil(y-range)));py<=std::min(size.rows-1,int(std::floor(y+range)));++py)
@@ -956,8 +998,8 @@ struct Match {
                 const Cell p{px,py};
                 if(!same(p,target)&&distance(x,y,float(px),float(py))<=range)goals.push_back(p);
             }
-        auto route=path(u,target,false,true,&goals);
-        if(route.empty()&&fallback)route=path(u,target,false,false,&goals);
+        auto route=path(u,target,true,true,&goals);
+        if(route.empty()&&fallback)route=path(u,target,true,false,&goals);
         return route;
     }
     void attackTick(Unit& u,Id target){
@@ -973,6 +1015,18 @@ struct Match {
         teams[b.owner].stats.add(Stat::Built);
         if(b.owner==0)events|=Completed;
         if(b.kind==BuildingKind::Garden)nodes.push_back({b.cell,3,180,b.id});
+    }
+    void finishMovement(Unit& u){
+        while(!u.waypoints.empty()){
+            const auto waypoint=u.waypoints.front();
+            u.waypoints.erase(u.waypoints.begin());
+            if(blocked(waypoint.goal))continue;
+            auto route=routeFor(u,waypoint.goal);
+            if(route.empty())continue;
+            startMovement(u,waypoint.engage?Order::AttackMove:Order::Move,std::move(route));
+            return;
+        }
+        idle(u);
     }
     void unitTick(Unit& u){
         if(u.hp<=0)return;
@@ -1004,11 +1058,11 @@ struct Match {
             }
             return;
         }
-        if(u.order==Order::Move||u.order==Order::AttackMove){
+        if(travelOrder(u.order)){
             if(!moving(u)){
-                if(same(cell(u),u.goal)){idle(u);}
+                if(same(cell(u),u.goal)){finishMovement(u);}
                 else if(!u.retry){
-                    auto p=routeFor(u,u.goal);if(p.empty())idle(u);else setPath(u,std::move(p));
+                    auto p=routeFor(u,u.goal);if(p.empty())finishMovement(u);else setPath(u,std::move(p));
                 }
             }
             return;

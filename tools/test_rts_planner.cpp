@@ -114,7 +114,7 @@ static void saved(){
     auto bytes=save::encode(s);
     assert(save::decode(bytes,restored)&&save::encode(restored)==bytes);
     auto put=[](save::Bytes& v,std::size_t offset,unsigned word){for(unsigned i=0;i<4;++i)v[offset+i]=std::uint8_t(word>>(i*8));};
-    const auto pos=bytes.size()-4-s.explored.size()-save::statsTailBytes-save::researchTailBytes;
+    const auto pos=bytes.size()-4-s.explored.size()-save::test::waypointTailBytes(s)-save::statsTailBytes-save::researchTailBytes;
     auto reject=[&](std::size_t offset,unsigned value){
         auto bad=bytes;put(bad,offset,value);save::test::repairChecksum(bad);
         assert(!save::decode(bad,restored)&&save::encode(restored)==bytes);
@@ -128,7 +128,7 @@ static void saved(){
     assert(restored.match.teams[0].research==Research::Logistics&&restored.match.teams[0].researchQueue.empty());
     assert(save::encode(save::test::migrated(s))==save::encode(restored));
     // An old idle team cannot accept pending records with a valid checksum.
-    auto bad=save::encode(s);put(bad,bad.size()-4-s.explored.size()-save::statsTailBytes-save::researchTailBytes+12,1);
+    auto bad=save::encode(s);put(bad,bad.size()-4-s.explored.size()-save::test::waypointTailBytes(s)-save::statsTailBytes-save::researchTailBytes+12,1);
     save::test::repairChecksum(bad);assert(!save::decode(bad,restored));
 }
 static void layout(){

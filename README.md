@@ -9,7 +9,7 @@ separate **read-only** inspector for compatible local classic game data formats.
   match dialogs, help pages, local-data inspector and status messages.
   Embedded licensed DejaVu Sans glyph atlases support all 146 Vietnamese
   vowel/letter variants and UTF-8 clipping; no system font or network required.
-  The underlying enum IDs and save format are unchanged. The English command
+  The English command
   names below describe mechanics; Vietnamese on-screen equivalents are in
   `docs/INSTALL_VI.txt`. See `app/src/main/assets/licenses/DejaVu.txt`.
   To regenerate the atlases, run `python tools/generate_vietnamese_font.py <path-to-DejaVuSans.ttf>`
@@ -95,6 +95,13 @@ PATROL repeats between each combat unit's starting tile and a destination
 (nearby distinct positions for groups). Units engage targets in range without
 abandoning the patrol. STOP or a new order cancels it; blocked routes wait and
 retry. Selected patrols mark both explored endpoints. Crew cannot patrol.
+Enable **Mệnh lệnh > Xếp điểm** and tap destinations in order, or hold Shift
+while clicking the battlefield with a mouse. An idle unit starts immediately.
+Units already moving can store eight additional destinations each. Select
+**Vừa đi vừa đánh** before adding a combat leg. Groups use their selected
+formation for each new destination. A replacement order or **Dừng** clears
+the queue. An impassable destination is skipped when its turn comes.
+Selected units show their queued destinations on explored ground.
 Tap a friendly producer to select it; TRAIN > RALLY sets the destination for
 new units, and CANCEL LAST refunds the last queued job. Tap a hostile target with
 combat units selected to attack. Destroy the opposing core to win. The
@@ -143,6 +150,8 @@ Set idle behavior to Tự vệ (fire at enemy units in range), Công kích
 (no automatic idle fire). Explicit attack, attack-move and patrol override
 the idle setting. Ranged units pick the nearest reachable cell within weapon
 range and can switch firing cells when another unit blocks their approach.
+Melee units choose approach cells within reach of the target's actual position,
+including when the target is between tile centers.
 Select an unfinished or damaged friendly building and choose
 **Xây dựng > Gọi dân rảnh** to assign nearby reachable idle crew, limited by
 the free approach slots and existing assigned crew. Repairs use normal wood
@@ -245,7 +254,7 @@ cannot read v9 saves. Version 10 adds the Signal Network mission and its
 uninterrupted hold timer; v1–v9 saves remain readable. Version 11 stores the
 chosen speed and bounded 64-bit measured statistics. V1–v10 saves default to
 1× and explicitly mark the statistics coverage start at the loaded tick,
-rather than inventing earlier totals. Older APKs cannot read v11 saves.
+rather than inventing earlier totals. Save v12 stores pending movement destinations. Versions v1–v11 load with empty movement queues. Older APKs cannot read v12 saves.
 Version 4 records active patrol endpoints. Version 3
 preserves difficulty and mission, and versions 1 and 2 restore as Standard
 (version 1 starts in Outpost). Autosave every 30 seconds of gameplay, when leaving the field

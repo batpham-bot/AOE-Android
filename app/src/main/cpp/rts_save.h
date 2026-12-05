@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=11;
+inline constexpr std::uint32_t magic=0x5354524f,version=12;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -126,6 +126,10 @@ inline Bytes encode(const Snapshot& s){
     if(m.mission==Mission::SignalNetwork)w.number(m.signalTicks);
     w.enumeration(s.speed);w.wide(m.statsSince);
     for(const auto& t:m.teams)for(auto value:t.stats.values)w.wide(value);
+    for(const auto& u:m.units){
+        w.number(u.waypoints.size());
+        for(const auto& waypoint:u.waypoints){w.cell(waypoint.goal);w.number(waypoint.engage);}
+    }
     // Do not silently discard explored cells if a caller supplies fog from
     // another board. write() validates before replacing an existing save.
     if(s.explored.size()!=std::size_t(m.board().cells()))return {};
@@ -261,6 +265,16 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
             value=r.wide();if(value>statMax)return false;
         }
     }else m.statsSince=m.elapsed+1; // legacy records are unknown, not zero lifetime totals
+    if(fileVersion>=12)for(auto& u:m.units){
+        const auto count=r.count(waypointLimit);
+        if(count&&!Match::travelOrder(u.order))return false;
+        for(unsigned i=0;i<count&&r.ok;++i){
+            const auto goal=r.cell();
+            const bool engage=r.count(1);
+            if(m.water(goal)||(engage&&u.kind==UnitKind::Crew))return false;
+            u.waypoints.push_back({goal,engage});
+        }
+    }
     if(m.result!=m.outcome())return false;
     if(!r.ok||r.pos>r.end||r.end-r.pos!=s.explored.size())return false;
     for(auto& v:s.explored){v=bytes[r.pos++];if(v>1)return false;}

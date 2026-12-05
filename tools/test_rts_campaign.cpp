@@ -46,7 +46,7 @@ int main(int argc,char** argv){
         auto v9=save::test::v10Fixture(old);word(v9,4,9);checksum(v9);
         assert(save::decode(v9,decoded)&&save::encode(decoded)==current);
     }
-    bad=mid;word(bad,bad.size()-4-s.explored.size()-save::statsTailBytes-4,signalHoldTicks+1);checksum(bad);
+    bad=mid;word(bad,bad.size()-4-s.explored.size()-save::test::waypointTailBytes(s)-save::statsTailBytes-4,signalHoldTicks+1);checksum(bad);
     assert(!save::decode(bad,restored)&&save::encode(restored)==mid);
     // Holding is uninterrupted: a live hostile unit inside one zone resets
     // all accumulated time, even if neither side attacks.

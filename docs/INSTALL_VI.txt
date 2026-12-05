@@ -53,7 +53,7 @@ CÀI ĐẶT APK ARM64
    Quân sự (huấn luyện, hoàn thành xây/nghiên cứu, tổn thất,
    tiêu diệt và sát thương thực tế). Chỉ xem được đối phương
    sau khi kết thúc. Mở bảng tạm dừng trận; không đổi tạm dừng tay.
-   Bản lưu v11 giữ tốc độ và thống kê; v1-v10 vẫn tải được ở 1×,
+   Từ v11, bản lưu giữ tốc độ và thống kê; v1-v10 tải ở 1×,
    số liệu chỉ tính từ lúc tải bản lưu cũ, không đoán lịch sử.
    Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
    Có bốn hướng nhìn, bánh xe quay khi đi, gợn nước động và hiệu
@@ -109,6 +109,11 @@ CÀI ĐẶT APK ARM64
    qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
    v4 trở lên giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
    xây dựng, đào tạo và nghiên cứu. Chi phí thiếu có nền đỏ.
+   Mệnh lệnh > Xếp điểm: chạm từng điểm đến, hoặc giữ Shift khi bấm
+   chuột trên bản đồ. Đơn vị rảnh đi ngay, đơn vị đang đi có thể chờ
+   thêm tám điểm. Bấm Vừa đi vừa đánh trước khi thêm chặng chiến đấu.
+   Dừng hoặc ra lệnh mới sẽ xóa điểm chờ. Điểm không còn đường tới
+   sẽ được bỏ qua. Bản lưu v12 giữ điểm chờ; v1-v11 tải với hàng đợi trống.
 9. Xây dựng: chọn Công nhân, chọn loại công trình, chạm ô đất. Ô xanh
    đã qua kiểm tra ban đầu, ô đỏ bị chặn/thiếu tài nguyên hoặc chưa
    khám phá. Xác nhận đất kiểm tra đường đi và mới trừ tài nguyên
