@@ -12,7 +12,72 @@ void check(const Match& m){
     for(auto& n:m.nodes)if(n.remaining&&!n.garden){assert(m.inside(n.cell)&&!m.water(n.cell)&&n.kind<4);assert(places.emplace(n.cell.x,n.cell.y).second);}
     for(auto& u:m.units)assert(u.hp>0&&m.inside(m.cell(u))&&!m.blocked(m.cell(u)));
 }
+void checkSkirmishCodes(){
+    Match m;
+    const int columns=skirmishColumns;
+    std::set<std::vector<std::uint8_t>> layouts;
+    for(unsigned code=0;code<=maxMapCode;++code){
+        m.reset(Mission::Skirmish,Difficulty::Standard,code);
+        check(m);
+        assert(m.mapCode==code&&m.teams[0].stock==m.teams[1].stock);
+        std::vector<std::uint8_t> tiles(m.board().cells());
+        for(int y=0;y<skirmishRows;++y)for(int x=0;x<columns;++x){
+            const Cell p{x,y};
+            tiles[y*columns+x]=m.blocked(p);
+            assert(m.water(p)==m.water(mirrorSkirmish(p)));
+        }
+        for(std::size_t i=0;i<m.nodes.size();i+=2){
+            const auto& a=m.nodes[i];const auto& b=m.nodes[i+1];
+            assert(same(mirrorSkirmish(a.cell),b.cell)&&a.kind==b.kind&&a.remaining==b.remaining);
+        }
+        assert(layouts.insert(tiles).second);
+        int passages=0;
+        for(int y=1;y<skirmishRows;++y)
+            if(m.water({columns/2,y-1})&&!m.water({columns/2,y}))++passages;
+        assert(passages==2&&m.water({columns/2,0})&&m.water({columns/2,skirmishRows-1}));
+        const auto start=m.cell(m.units.front());
+        std::vector<Cell> frontier{start};
+        tiles[start.y*columns+start.x]=2;
+        for(std::size_t i=0;i<frontier.size();++i)for(auto p:Match::neighbors(frontier[i])){
+            if(!m.inside(p)||tiles[p.y*columns+p.x]!=0)continue;
+            tiles[p.y*columns+p.x]=2;
+            frontier.push_back(p);
+        }
+        const auto reachable=[&](Cell p){return m.inside(p)&&tiles[p.y*columns+p.x]==2;};
+        for(const auto& node:m.nodes){
+            const auto sides=Match::neighbors(node.cell);
+            assert(std::any_of(sides.begin(),sides.end(),reachable));
+        }
+        for(const auto& unit:m.units)assert(reachable(m.cell(unit)));
+    }
+}
+void saveSkirmish(){
+    save::Snapshot current,copy;
+    auto& m=current.match;
+    m.reset(Mission::Skirmish,Difficulty::Veteran,731);
+    m.autoOpponent=false;
+    current.explored.assign(m.board().cells(),0);
+    auto sameCode=current;
+    sameCode.match.reset(m.mission,m.difficulty,m.mapCode);sameCode.match.autoOpponent=false;
+    assert(save::encode(sameCode)==save::encode(current));
+    const auto id=m.units.front().id;
+    assert(m.move(id,{31,16})==Result::Ok&&m.move(id,{32,17},false,true)==Result::Ok);
+    for(int i=0;i<145;++i)m.tick();
+    const auto encoded=save::encode(current);
+    assert(encoded[4]==13&&save::decode(encoded,copy)&&copy.match.mapCode==731);
+    auto bad=encoded;
+    bad[16]=255;bad[17]=255;save::test::repairChecksum(bad);
+    assert(!save::decode(bad,copy)&&save::encode(copy)==encoded);
+    bad=encoded;
+    bad[4]=12;save::test::repairChecksum(bad);
+    assert(!save::decode(bad,copy)&&save::encode(copy)==encoded);
+    for(int i=0;i<300;++i){m.tick();copy.match.tick();}
+    assert(save::encode(current)==save::encode(copy)&&same(m.cell(*m.unit(id)),{32,17}));
+    m.reset(Mission::Outpost);current.explored.assign(m.board().cells(),0);
+    assert(save::encode(current)[4]==12&&m.mapCode==defaultMapCode);
+}
 int main(){
+    checkSkirmishCodes();saveSkirmish();
     for(unsigned index=0;index<missionCount;++index){
         auto mission=static_cast<Mission>(index);
         Match m;m.reset(mission);check(m);
@@ -87,5 +152,5 @@ int main(){
     auto bad=modern;bad[8]=99;const auto badHash=save::checksum(bad,bad.size()-4);
     for(unsigned i=0;i<4;++i)bad[bad.size()-4+i]=std::uint8_t(badHash>>(8*i));
     assert(!save::decode(bad,restored));
-    std::cout<<"Mission layout, connectivity, save migration, economic and timed objectives passed\n";
+    std::cout<<"1,000 skirmish layouts, mission connectivity, save migration, economic and timed objectives passed\n";
 }

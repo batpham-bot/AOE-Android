@@ -108,6 +108,7 @@ rts::Id producerJobId=0;
 std::string producerStatus;
 rts::Mission pendingMission=rts::Mission::Outpost;
 rts::Difficulty pendingDifficulty=rts::Difficulty::Standard;
+unsigned pendingMapCode=rts::defaultMapCode;
 bool fieldSounds=true,autoSaveEnabled=true;
 std::filesystem::path manualSlot,autoSlot,campaignSlot;
 rts::campaign::Progress campaignProgress;
@@ -121,7 +122,12 @@ void stopFieldAudio(){
 void openPlanner(planner::Tab tab){
     producerOpen=false;plannerOpen=true;plannerView={};plannerView.change(tab);plannerStatus.clear();stopFieldAudio();
 }
-void openMissionMenu(){missionMenu=true;pendingDifficulty=field.difficulty;stopFieldAudio();}
+void openMissionMenu(){
+    missionMenu=true;pendingDifficulty=field.difficulty;
+    if(field.mission==rts::Mission::Skirmish)pendingMapCode=field.mapCode;
+    stopFieldAudio();
+}
+std::string mapCodeLabel(unsigned code){return "Mã "+std::to_string(1000+code).substr(1);}
 void cue(rts::audio::Cue type){
     using namespace rts::audio;
     if(!fieldSounds)return;
@@ -316,7 +322,7 @@ void commandAction(ui::Action action){
     if(action==ui::Action::Guide){guideOpen=true;guidePage=0;stopFieldAudio();return;}
     if(action==ui::Action::Missions){openMissionMenu();return;}
     if(action==ui::Action::Restart||action==ui::Action::Load){
-        pendingMission=field.mission;pendingDifficulty=field.difficulty;confirmLoad=action==ui::Action::Load;restartPrompt=true;return;
+        pendingMission=field.mission;pendingDifficulty=field.difficulty;pendingMapCode=field.mapCode;confirmLoad=action==ui::Action::Load;restartPrompt=true;return;
     }
     if(action==ui::Action::Save){
         const bool ok=saveField(false);
@@ -582,7 +588,7 @@ struct Color {
 };
 
 Color tileColor(int x,int y) {
-    const auto c=rts::visual::terrainColor(field.mission,x,y);return {c.r,c.g,c.b,c.a};
+    const auto c=rts::visual::terrainColor(field.mission,x,y,field.mapCode);return {c.r,c.g,c.b,c.a};
 }
 SDL_Color sdlColor(Color c){return {c.r,c.g,c.b,c.a};}
 SDL_Point fieldScreen(float x,float y){
@@ -1664,8 +1670,9 @@ void centerField(){
     cameraY=ui::viewport.y+ui::viewport.h/2-85-(base.x+base.y)*10;
     zoom=1.4f;clampCamera();
 }
-void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard){
-    field.reset(mission,difficulty);fieldSpeed=rts::Speed::Normal;missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=statsOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=waypointMode=false;
+void resetField(rts::Mission mission=rts::Mission::Outpost,rts::Difficulty difficulty=rts::Difficulty::Standard,
+                unsigned mapCode=rts::defaultMapCode){
+    field.reset(mission,difficulty,mapCode);fieldSpeed=rts::Speed::Normal;missionMenu=guideOpen=producerOpen=economyOpen=armyOpen=plannerOpen=statsOpen=false;pendingCancelSite=0;inspectedNode=-1;selection.clear();squads.clear();selectedBuilding=0;rallyMode=false;placing.reset();placementSite.reset();boxSelect=fieldPaused=restartPrompt=confirmLoad=attackMoveMode=patrolMode=waypointMode=false;
     fieldStatus=std::string(rts::missionGoal(mission))+" / "+rts::difficultyName(difficulty);commandPage=ui::Page::Economy;
     explored.assign(std::size_t(field.board().cells()),0);visible.assign(explored.size(),0);
     centerField();updateVision();
@@ -2101,6 +2108,8 @@ void drawPrototypeHud(SDL_Renderer* r){
         objective="Giữ "+std::to_string(std::min<std::uint64_t>(rts::relaySeconds,field.elapsed/rts::hz))+"/"+std::to_string(rts::relaySeconds)+" giây";
     else if(field.mission==rts::Mission::SignalNetwork)
         objective="Đài "+std::to_string(field.controlledSignals())+"/3  Giữ "+std::to_string(field.signalTicks/rts::hz)+"/30s";
+    else if(field.mission==rts::Mission::Skirmish)
+        objective="Phá căn cứ địch / "+mapCodeLabel(field.mapCode);
     hudText(r,620,43,objective,2,310);
     if(fieldPaused&&!field.result&&!restartPrompt&&!missionMenu&&!guideOpen&&!producerOpen&&!economyOpen&&!armyOpen&&!plannerOpen&&!statsOpen)
         drawUiButton(r,ui::resumeButton,"Tiếp tục trận",true);
@@ -2120,15 +2129,18 @@ void drawPrototypeHud(SDL_Renderer* r){
         fill(r,285,180,390,4,{91,181,164,255});
         if(restartPrompt){
             hudText(r,310,218,confirmLoad?"Tải trận đã lưu":rts::missionName(pendingMission),3);
-            hudText(r,310,249,confirmLoad?"Thay trận hiện tại?":std::string("Thay trận - ")+rts::difficultyName(pendingDifficulty),2);
+            auto subtitle=std::string("Thay trận - ")+rts::difficultyName(pendingDifficulty);
+            if(pendingMission==rts::Mission::Skirmish)subtitle+=" / "+mapCodeLabel(pendingMapCode);
+            hudText(r,310,249,confirmLoad?"Thay trận hiện tại?":subtitle,2,340);
             drawUiButton(r,ui::restartYes,"Xác nhận");
             drawUiButton(r,ui::restartNo,"Hủy");
         }else{
             hudText(r,310,194,field.result>0?"Chiến thắng":"Thất bại",3,340);
             hudText(r,310,226,std::string(rts::missionName(field.mission))+" / "+rts::campaign::timeLabel(field.elapsed),2,340);
-            hudText(r,310,250,rts::campaign::status(campaignProgress,field.mission,field.difficulty),2,340);
+            hudText(r,310,250,field.mission==rts::Mission::Skirmish?mapCodeLabel(field.mapCode):
+                rts::campaign::status(campaignProgress,field.mission,field.difficulty),2,340);
             drawUiButton(r,ui::restartOffer,"Chơi lại");
-            if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::missionCount)
+            if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::campaignMissionCount)
                 drawUiButton(r,ui::nextMission,"Nhiệm vụ sau");
             else drawUiButton(r,ui::nextMission,"Nhiệm vụ");
             drawUiButton(r,report::review,"Thống kê cuối trận");
@@ -2138,7 +2150,8 @@ void drawPrototypeHud(SDL_Renderer* r){
         const auto panel=ui::missionPanel;
         fill(r,panel.x,panel.y,panel.w,panel.h,{15,32,45,255});
         fill(r,panel.x,panel.y,panel.w,4,{83,213,202,255});
-        hudText(r,204,95,"Chiến dịch - "+std::to_string(campaignProgress.cleared(pendingDifficulty))+"/"+std::to_string(rts::missionCount)+" màn",3,552);
+        hudText(r,172,62,"Nhiệm vụ - "+std::to_string(campaignProgress.cleared(pendingDifficulty))+"/"+
+            std::to_string(rts::campaignMissionCount)+" màn chiến dịch",3,616);
         for(unsigned i=0;i<rts::difficultyCount;++i){
             auto level=static_cast<rts::Difficulty>(i);
             drawUiButton(r,ui::difficultyRect(i),rts::difficultyName(level),level==pendingDifficulty);
@@ -2147,12 +2160,18 @@ void drawPrototypeHud(SDL_Renderer* r){
             auto mission=static_cast<rts::Mission>(i);const auto row=ui::missionRow(i);
             fill(r,row.x,row.y,row.w,row.h,mission==field.mission?Color{39,91,88,255}:Color{32,51,64,255});
             const auto board=rts::boardSize(mission);
-            hudText(r,row.x+12,row.y+3,std::to_string(i+1)+"  "+rts::missionName(mission)+" / "+std::to_string(board.columns)+"×"+std::to_string(board.rows),2,365);
-            hudText(r,row.x+12,row.y+23,rts::missionGoal(mission),2,row.w-24);
-            hudText(r,row.x+388,row.y+3,rts::campaign::status(campaignProgress,mission,pendingDifficulty),2,152);
+            const bool skirmish=mission==rts::Mission::Skirmish;
+            const auto prefix=skirmish?std::string{}:std::to_string(i+1)+"  ";
+            hudText(r,row.x+12,row.y,prefix+rts::missionName(mission)+" / "+
+                std::to_string(board.columns)+"×"+std::to_string(board.rows),2,410);
+            hudText(r,row.x+12,row.y+16,rts::missionGoal(mission),2,row.w-24);
+            hudText(r,row.x+442,row.y,skirmish?mapCodeLabel(pendingMapCode):
+                rts::campaign::status(campaignProgress,mission,pendingDifficulty),2,164);
         }
-        hudText(r,204,386,!campaignStatus.empty()?campaignStatus:pendingDifficulty==rts::Difficulty::Relaxed?"Địch đến muộn / Tối đa 2 quân đột kích":
-            pendingDifficulty==rts::Difficulty::Veteran?"Địch đến sớm / AI nâng cao":"Khởi đầu và đột kích ở mức chuẩn",2,390);
+        hudText(r,172,384,"Mã bản đồ",2,176);
+        for(unsigned i=0;i<3;++i)
+            drawUiButton(r,ui::mapCodeDigit(i),std::to_string(pendingMapCode/ui::mapCodePlaces[i]%10));
+        if(!campaignStatus.empty())hudText(r,172,420,campaignStatus,2,616);
         drawUiButton(r,ui::missionCancel,"Hủy");
     }
     if(guideOpen){
@@ -2201,16 +2220,18 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
     static rts::visual::Mesh terrain,miniTerrain;
     static std::vector<std::uint8_t> cachedExplored,cachedVisible;
     static auto cachedMission=field.mission;
+    static auto cachedMapCode=field.mapCode;
     static int cachedX=0,cachedY=0;
-    const bool mapChanged=cachedMission!=field.mission||cachedExplored!=explored||cachedVisible!=visible;
+    const bool mapChanged=cachedMission!=field.mission||cachedMapCode!=field.mapCode||
+        cachedExplored!=explored||cachedVisible!=visible;
     if(terrain.vertices.empty()||mapChanged||cachedX!=cameraX||cachedY!=cameraY){
-        cachedMission=field.mission;cachedX=cameraX;cachedY=cameraY;
+        cachedMission=field.mission;cachedMapCode=field.mapCode;cachedX=cameraX;cachedY=cameraY;
         cachedExplored=explored;cachedVisible=visible;
         terrain.vertices.clear();terrain.vertices.reserve(std::min(field.board().cells(),1000)*72);
         for(int y=0;y<boardRows();++y)for(int x=0;x<boardColumns();++x){
             auto p=screen(float(x),float(y));
             if(p.x<-64||p.x>kWidth+64||p.y<-64||p.y>kHeight+64)continue;
-            rts::visual::tile(terrain,field.mission,x,y,p.x,p.y,seenAt(x,y,false),seenAt(x,y,true));
+            rts::visual::tile(terrain,field.mission,x,y,p.x,p.y,seenAt(x,y,false),seenAt(x,y,true),field.mapCode);
         }
     }
     if(!terrain.draw(renderer)){
@@ -2618,6 +2639,10 @@ extern "C" int SDL_main(int argc, char** argv) {
             return;
         }
         if(missionMenu){
+            for(unsigned i=0;i<3;++i)if(hit(ui::mapCodeDigit(i))){
+                pendingMapCode=ui::nextMapCodeDigit(pendingMapCode,i);
+                return;
+            }
             if(hit(ui::missionCancel))missionMenu=false;
             else if(const int level=ui::difficultyHit(x,y);level>=0&&hit(ui::difficultyRect(unsigned(level))))pendingDifficulty=static_cast<rts::Difficulty>(level);
             else if(const int chosen=ui::missionHit(x,y);chosen>=0&&hit(ui::missionRow(unsigned(chosen)))){
@@ -2632,7 +2657,9 @@ extern "C" int SDL_main(int argc, char** argv) {
                     if(loadField(false)){autoSaveEnabled=true;saveField(true);}
                     else{restartPrompt=confirmLoad=false;fieldStatus="Không có trận lưu hợp lệ";}
                 }else{
-                    const bool changed=field.mission!=pendingMission||field.difficulty!=pendingDifficulty;resetField(pendingMission,pendingDifficulty);
+                    const bool changed=field.mission!=pendingMission||field.difficulty!=pendingDifficulty||
+                        (pendingMission==rts::Mission::Skirmish&&field.mapCode!=pendingMapCode);
+                    resetField(pendingMission,pendingDifficulty,pendingMapCode);
                     if(changed){fieldPaused=true;commandPage=ui::Page::Match;}
                     autoSaveEnabled=true;saveField(true);
                 }
@@ -2650,10 +2677,10 @@ extern "C" int SDL_main(int argc, char** argv) {
             return;
         }
         if(field.result){
-            if(hit(ui::restartOffer)){pendingMission=field.mission;pendingDifficulty=field.difficulty;restartPrompt=true;confirmLoad=false;}
+            if(hit(ui::restartOffer)){pendingMission=field.mission;pendingDifficulty=field.difficulty;pendingMapCode=field.mapCode;restartPrompt=true;confirmLoad=false;}
             else if(hit(report::review)){commandAction(ui::Action::Statistics);clock.rebase(SDL_GetTicks());}
             else if(hit(ui::nextMission)){
-                if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::missionCount){
+                if(field.result>0&&static_cast<unsigned>(field.mission)+1<rts::campaignMissionCount){
                     pendingMission=static_cast<rts::Mission>(static_cast<unsigned>(field.mission)+1);
                     pendingDifficulty=field.difficulty;
                     restartPrompt=true;confirmLoad=false;

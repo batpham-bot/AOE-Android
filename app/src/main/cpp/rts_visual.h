@@ -57,9 +57,9 @@ inline float landscape(int x,int y){
     const float b=sample(ix,iy+1)*(1-fx)+sample(ix+1,iy+1)*fx;
     return a*(1-fy)+b*fy;
 }
-inline SDL_Color terrainColor(Mission mission,int x,int y){
+inline SDL_Color terrainColor(Mission mission,int x,int y,unsigned mapCode=defaultMapCode){
     const int small=int(hash(unsigned(x),unsigned(y),1)%9)-4;
-    if(water(mission,{x,y}))return shade({36,89,101,255},small);
+    if(water(mission,{x,y},mapCode))return shade({36,89,101,255},small);
     const SDL_Color grass=mission==Mission::SupplyCrossing?SDL_Color{139,139,91,255}:
         mission==Mission::HoldRelay?SDL_Color{94,128,105,255}:mission==Mission::TwinCrossings?SDL_Color{101,137,108,255}:SDL_Color{114,143,78,255};
     const SDL_Color earth=mission==Mission::SupplyCrossing?SDL_Color{177,144,99,255}:
@@ -103,10 +103,10 @@ inline void tuft(Mesh& m,float x,float y,float h,SDL_Color c){
     m.tri(p(x-1,y),p(x+1,y-h),p(x+2,y),c);
     m.tri(p(x+1,y),p(x+5,y-h*.45f),p(x+4,y),shade(c,12));
 }
-inline void tile(Mesh& m,Mission mission,int tx,int ty,float x,float y,bool explored,bool visible){
+inline void tile(Mesh& m,Mission mission,int tx,int ty,float x,float y,bool explored,bool visible,unsigned mapCode=defaultMapCode){
     if(!explored){m.diamond(x,y,20,10,{10,19,23,255});return;}
-    auto c=terrainColor(mission,tx,ty);if(!visible)c=dim(c);
-    const bool wet=water(mission,{tx,ty});
+    auto c=terrainColor(mission,tx,ty,mapCode);if(!visible)c=dim(c);
+    const bool wet=water(mission,{tx,ty},mapCode);
     m.diamond(x,y,20,10,c);
     if(!visible){
         m.tri(p(x-20,y),p(x,y-10),p(x+20,y),shade(c,2));
@@ -122,7 +122,7 @@ inline void tile(Mesh& m,Mission mission,int tx,int ty,float x,float y,bool expl
         }
         const std::array<Cell,4> neighbors{{{tx+1,ty},{tx,ty+1},{tx-1,ty},{tx,ty-1}}};
         const std::array<SDL_FPoint,4> corners{{p(x+20,y),p(x,y+10),p(x-20,y),p(x,y-10)}};
-        for(unsigned i=0;i<4;++i)if(inside(boardSize(mission),neighbors[i])&&!water(mission,neighbors[i])){
+        for(unsigned i=0;i<4;++i)if(inside(boardSize(mission),neighbors[i])&&!water(mission,neighbors[i],mapCode)){
             auto a=corners[i],b=corners[(i+1)%4];
             m.tri(a,b,p((a.x+b.x)*.43f+x*.14f,(a.y+b.y)*.43f+y*.14f),{122,145,120,255});
             m.line(a.x*.9f+x*.1f,a.y*.9f+y*.1f,b.x*.9f+x*.1f,b.y*.9f+y*.1f,1.1f,{173,195,167,255});

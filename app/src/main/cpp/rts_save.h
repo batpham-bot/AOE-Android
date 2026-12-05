@@ -11,7 +11,7 @@
 namespace aoe::rts::save {
 // Explicit versioned little-endian state, independent of struct layout and ABI.
 inline constexpr std::size_t maxBytes=1024*1024;
-inline constexpr std::uint32_t magic=0x5354524f,version=12;
+inline constexpr std::uint32_t magic=0x5354524f,version=13;
 using Bytes=std::vector<std::uint8_t>;
 // v7 tail: three waiting slots per team, padded with None. Fixed size
 // permits old layouts to be tested and migrated without offset guessing.
@@ -85,7 +85,9 @@ inline bool readOwnedIds(Reader& r,const Match& m,std::vector<Id>& ids){
 }
 inline Bytes encode(const Snapshot& s){
     Writer w;const auto& m=s.match;
-    w.number(magic);w.number(version);w.enumeration(m.mission);w.enumeration(m.difficulty);
+    const bool skirmish=m.mission==Mission::Skirmish;
+    w.number(magic);w.number(skirmish?version:12);w.enumeration(m.mission);w.enumeration(m.difficulty);
+    if(skirmish)w.number(m.mapCode);
     w.number(std::uint32_t(m.elapsed));w.number(std::uint32_t(m.elapsed>>32));
     w.integer(m.result);w.number(m.autoOpponent);w.number(m.nextId);
     for(auto& t:m.teams){
@@ -145,8 +147,10 @@ inline bool decode(const Bytes& bytes,Snapshot& out){
     const auto fileVersion=r.number();if(fileVersion<1||fileVersion>version)return false;
     Snapshot s;auto& m=s.match;
     // Build 230 saves had no mission field and always used Outpost.
-    if(fileVersion>=2)m.mission=r.enumeration<Mission>(fileVersion>=10?missionCount-1:fileVersion>=8?3:2);
+    if(fileVersion>=2)m.mission=r.enumeration<Mission>(fileVersion>=13?missionCount-1:
+        fileVersion>=10?campaignMissionCount-1:fileVersion>=8?3:2);
     if(fileVersion>=3)m.difficulty=r.enumeration<Difficulty>(difficultyCount-1);
+    if(m.mission==Mission::Skirmish)m.mapCode=r.count(maxMapCode);
     r.board=m.board();
     const int width=r.board.columns,height=r.board.rows;
     s.explored.assign(std::size_t(r.board.cells()),0);

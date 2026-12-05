@@ -1,5 +1,5 @@
 #pragma once
-#include "pathfinding.h"
+#include "rts_skirmish.h"
 #include "rts_stats.h"
 #include <array>
 #include <vector>
@@ -12,18 +12,24 @@
 #include <cstddef>
 
 namespace aoe::rts {
-// Original test rules and fixed board; no imported game definitions or levels.
+// Original RTS rules and maps.
 inline constexpr int width=30,height=18,hz=20,crewSight=5;
 inline constexpr float step=1.f/hz;
 using Id=std::uint32_t;
 using Stock=std::array<int,4>; // timber, metal, stone, provisions
 enum class UnitKind { Crew, Guard, Ranger, Rover, Ram };
 enum class BuildingKind { Core, Habitat, Depot, Garden, Yard, MachineShop, Tower, Barrier, Exchange, Clinic };
-enum class Mission { Outpost, SupplyCrossing, HoldRelay, TwinCrossings, SignalNetwork };
+enum class Mission { Outpost, SupplyCrossing, HoldRelay, TwinCrossings, SignalNetwork, Skirmish };
 struct BoardSize {int columns=width,rows=height;constexpr int cells()const{return columns*rows;}};
-inline constexpr BoardSize boardSize(Mission mission){return mission==Mission::TwinCrossings?BoardSize{52,34}:mission==Mission::SignalNetwork?BoardSize{42,28}:BoardSize{};}
+inline constexpr BoardSize boardSize(Mission mission){
+    if(mission==Mission::Skirmish)return {skirmishColumns,skirmishRows};
+    if(mission==Mission::TwinCrossings)return {52,34};
+    if(mission==Mission::SignalNetwork)return {42,28};
+    return {};
+}
 inline constexpr bool inside(BoardSize board,Cell p){return p.x>=0&&p.y>=0&&p.x<board.columns&&p.y<board.rows;}
 inline constexpr Cell homeCell(Mission mission,int owner){
+    if(mission==Mission::Skirmish)return owner?mirrorSkirmish({7,15}):Cell{7,15};
     return mission==Mission::SignalNetwork?(owner?Cell{36,13}:Cell{5,13}):mission==Mission::TwinCrossings?(owner?Cell{45,25}:Cell{6,8}):(owner?Cell{25,10}:Cell{4,7});
 }
 enum class Difficulty { Relaxed, Standard, Veteran };
@@ -32,20 +38,20 @@ inline constexpr const char* difficultyName(Difficulty d){
     return d==Difficulty::Relaxed?"Dễ":d==Difficulty::Veteran?"Khó":"Thường";
 }
 inline constexpr unsigned raidSeconds(Mission m,Difficulty d){
-    const unsigned normal=m==Mission::SupplyCrossing?75u:m==Mission::HoldRelay?35u:m==Mission::TwinCrossings?60u:45u;
+    const unsigned normal=m==Mission::SupplyCrossing?75u:m==Mission::HoldRelay?35u:(m==Mission::TwinCrossings||m==Mission::Skirmish)?60u:45u;
     return d==Difficulty::Relaxed?normal+70:d==Difficulty::Veteran?normal*2/3:normal;
 }
 inline constexpr unsigned crewLimit(Difficulty d){
     return d==Difficulty::Relaxed?4u:d==Difficulty::Veteran?8u:6u;
 }
-inline constexpr unsigned missionCount=5;
+inline constexpr unsigned campaignMissionCount=5,missionCount=campaignMissionCount+1;
 inline constexpr int supplyGoal=140,relaySeconds=150;
 inline constexpr std::array<Cell,3> signalCells{{{20,5},{20,13},{20,22}}};
 inline constexpr unsigned signalHoldTicks=30*hz;
 inline constexpr float signalRadius=2.5f;
 enum class SignalState { Neutral, Friendly, Hostile, Contested };
 inline constexpr const char* missionName(Mission m){
-    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";case Mission::TwinCrossings:return "Hai lối vượt";case Mission::SignalNetwork:return "Ba đài tín hiệu";default:return "Tiền đồn";}
+    switch(m){case Mission::SupplyCrossing:return "Đường tiếp tế";case Mission::HoldRelay:return "Giữ căn cứ";case Mission::TwinCrossings:return "Hai lối vượt";case Mission::SignalNetwork:return "Ba đài tín hiệu";case Mission::Skirmish:return "Đấu tùy chọn";default:return "Tiền đồn";}
 }
 inline constexpr const char* missionGoal(Mission m){
     switch(m){case Mission::SupplyCrossing:return "Xây 2 kho, tích 140 tiếp tế";case Mission::HoldRelay:return "Bảo vệ căn cứ trong 150 giây";case Mission::TwinCrossings:return "Vượt sông, phá căn cứ đối phương";case Mission::SignalNetwork:return "Giữ 2/3 đài trong 30 giây";default:return "Phá căn cứ đối phương";}
@@ -140,7 +146,8 @@ inline bool water(Cell p){
     return (p.x>=13&&p.x<=16&&((p.y>=1&&p.y<=5)||(p.y>=12&&p.y<=16)))||
            (p.x>=27&&p.y<=2)||(p.x<=2&&p.y>=15);
 }
-inline bool water(Mission mission,Cell p){
+inline bool water(Mission mission,Cell p,unsigned mapCode=defaultMapCode){
+    if(mission==Mission::Skirmish)return skirmishWater(mapCode,p);
     if(mission==Mission::SignalNetwork){
         return (p.x>=18&&p.x<=22&&((p.y>=8&&p.y<=10)||(p.y>=16&&p.y<=18)))||
             (p.x>=12&&p.x<=15&&p.y>=1&&p.y<=4)||(p.x>=28&&p.x<=31&&p.y>=23&&p.y<=26);
@@ -223,6 +230,7 @@ inline constexpr std::size_t strikeLimit=256;
 struct Match {
     Mission mission=Mission::Outpost;
     Difficulty difficulty=Difficulty::Standard;
+    unsigned mapCode=defaultMapCode;
     std::array<Team,2> teams{};
     std::vector<Unit> units;
     std::vector<Building> buildings;
@@ -238,8 +246,12 @@ struct Match {
     BoardSize board()const{return boardSize(mission);}
     bool inside(Cell p)const{return rts::inside(board(),p);}
     Match(){reset();}
-    void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard){
-        mission=selected;difficulty=level;teams={};units.clear();buildings.clear();nodes.clear();elapsed=statsSince=0;result=0;signalTicks=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
+    void reset(Mission selected=Mission::Outpost,Difficulty level=Difficulty::Standard,
+               unsigned code=defaultMapCode){
+        mission=selected;difficulty=level;
+        mapCode=mission==Mission::Skirmish&&code<=maxMapCode?code:defaultMapCode;
+        teams={};units.clear();buildings.clear();nodes.clear();elapsed=statsSince=0;result=0;signalTicks=0;nextId=1;autoOpponent=true;events=0;strikes.clear();
+        if(mission==Mission::Skirmish){resetSkirmish();return;}
         if(mission==Mission::SignalNetwork){
             for(int owner=0;owner<2;++owner){
                 const auto home=homeCell(mission,owner);
@@ -306,6 +318,26 @@ struct Match {
             teams[1].stock={100,40,28,95};
         }
     }
+    void resetSkirmish(){
+        for(int owner=0;owner<2;++owner){
+            const auto home=homeCell(mission,owner);
+            const int forward=owner?-1:1;
+            addBuilding(owner,BuildingKind::Core,home,true);
+            addUnit(owner,UnitKind::Crew,{home.x+forward,home.y});
+            addUnit(owner,UnitKind::Crew,{home.x,home.y-1});
+            addUnit(owner,UnitKind::Crew,{home.x,home.y+1});
+            addUnit(owner,UnitKind::Guard,{home.x+2*forward,home.y});
+        }
+        unsigned salt=3;
+        for(const auto& site:skirmishResources){
+            const auto choice=skirmishNoise(mapCode,salt++);
+            const Cell p{site.origin.x+int(choice%unsigned(site.extent.x)),
+                         site.origin.y+int((choice>>16)%unsigned(site.extent.y))};
+            nodes.push_back({p,site.kind,site.amount});
+            nodes.push_back({mirrorSkirmish(p),site.kind,site.amount});
+        }
+        teams[0].stock=teams[1].stock={92,24,28,82};
+    }
     Id addUnit(int owner,UnitKind kind,Cell p){
         Unit u;u.id=nextId++;u.owner=owner;u.kind=kind;u.hp=spec(kind).hp;u.x=float(p.x);u.y=float(p.y);units.push_back(u);return u.id;
     }
@@ -353,7 +385,7 @@ struct Match {
         teams[owner].stock[kind]+=amount;teams[owner].stats.add(reason,amount,kind);
     }
     void pay(int owner,const Stock& cost){for(unsigned i=0;i<4;++i)spend(owner,i,cost[i]);}
-    bool water(Cell p)const{return rts::water(mission,p);}
+    bool water(Cell p)const{return rts::water(mission,p,mapCode);}
     bool blocked(Cell p)const{return !inside(p)||water(p)||buildingAt(p)||nodeAt(p)>=0;}
     bool occupied(Cell p)const{
         return std::any_of(units.begin(),units.end(),[&](auto& u){return u.hp>0&&distance(u.x,u.y,float(p.x),float(p.y))<0.75f;});

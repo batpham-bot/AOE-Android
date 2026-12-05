@@ -20,9 +20,15 @@ inline constexpr Rect commandPanel{0,450,960,90};
 inline constexpr Rect placementPanel{28,105,408,72};
 inline constexpr Rect placementConfirm{36,139,190,30},placementCancel{236,139,192,30};
 inline constexpr Rect restartOffer{302,278,174,42},nextMission{486,278,174,42};
-inline constexpr Rect missionPanel{184,66,592,374},missionCancel{604,402,152,30};
-inline constexpr Rect missionRow(unsigned i){return {204,160+int(i)*45,552,42};}
-inline constexpr Rect difficultyRect(unsigned i){return {204+188*int(i),125,176,33};}
+inline constexpr Rect missionPanel{152,54,656,392},missionCancel{636,374,152,42};
+inline constexpr Rect missionRow(unsigned i){return {172,132+int(i)*39,616,36};}
+inline constexpr Rect difficultyRect(unsigned i){return {172+208*int(i),94,200,34};}
+inline constexpr unsigned mapCodePlaces[]{100,10,1};
+inline constexpr Rect mapCodeDigit(unsigned i){return {358+56*int(i),374,48,42};}
+constexpr unsigned nextMapCodeDigit(unsigned code,unsigned i){
+    const auto place=mapCodePlaces[i];
+    return code/place%10==9?code-9*place:code+place;
+}
 constexpr int difficultyHit(int x,int y){for(unsigned i=0;i<3;++i)if(difficultyRect(i).contains(x,y))return int(i);return -1;}
 constexpr int missionHit(int x,int y){for(unsigned i=0;i<rts::missionCount;++i)if(missionRow(i).contains(x,y))return int(i);return -1;}
 inline constexpr Rect restartYes{326,270,138,44},restartNo{496,270,138,44};
@@ -83,7 +89,7 @@ inline constexpr std::array<GuidePage,7> guidePages{{
         "Nghiên cứu > Kế hoạch: xếp nghiên cứu, huấn luyện và xem chi phí."}}},
     {"Nhiệm vụ và lưu trận",{{"Trận đấu > Nhiệm vụ: chọn nhiệm vụ và độ khó.",
         "Dễ: thêm thời gian chuẩn bị trước khi địch đột kích.",
-        "Thường: mức chuẩn; Khó: địch tấn công sớm.",
+        "Đấu tùy chọn: chạm ba chữ số để chọn mã bản đồ.",
         "Trận đấu > Lưu trận; Tải trận để mở lại.",
         "Mở lại ứng dụng sẽ tải bản tự lưu ở trạng thái tạm dừng.",
         "Dữ liệu mở thư viện kiểm tra chỉ đọc."}}},

@@ -40,7 +40,7 @@ int main(int argc,char** argv){
     assert(save::decode(mid,restored)&&restored.match.signalTicks==m.signalTicks);
     assert(save::encode(restored)==mid);
     auto bad=save::test::v10Fixture(s);word(bad,4,9);checksum(bad);assert(!save::decode(bad,restored));
-    for(unsigned i=0;i<missionCount-1;++i){
+    for(unsigned i=0;i<campaignMissionCount-1;++i){
         save::Snapshot old,decoded;old.match.reset(static_cast<Mission>(i));old.explored.assign(old.match.board().cells(),0);
         old.match.tick();const auto current=save::encode(save::test::migrated(old));
         auto v9=save::test::v10Fixture(old);word(v9,4,9);checksum(v9);
@@ -90,9 +90,12 @@ int main(int argc,char** argv){
     assert(campaign::timeLabel(0)=="0:00"&&campaign::timeLabel(1201)=="1:01");
     Match other;other.autoOpponent=false;other.hit(other.core(1),10000);other.tick();assert(history.record(other));
     assert(history.cleared(Difficulty::Standard)==2&&history.cleared(Difficulty::Veteran)==1);
+    Match skirmish;skirmish.reset(Mission::Skirmish);skirmish.autoOpponent=false;
+    skirmish.hit(skirmish.core(1),10000);skirmish.tick();
+    assert(skirmish.result==1&&!history.record(skirmish)&&history.best(Mission::Skirmish,Difficulty::Standard)==0);
     auto ledger=campaign::encode(history);
     assert(campaign::decode(ledger,loaded)&&loaded.records==history.records);
-    auto previous=ledger;previous.erase(previous.end()-4-4*difficultyCount,previous.end()-4);word(previous,8,missionCount-1);checksum(previous);
+    auto previous=ledger;previous.erase(previous.end()-4-4*difficultyCount,previous.end()-4);word(previous,8,campaignMissionCount-1);checksum(previous);
     assert(campaign::decode(previous,loaded)&&loaded.cleared(Difficulty::Standard)==1&&loaded.best(Mission::SignalNetwork,Difficulty::Standard)==0);
     assert(campaign::decode(ledger,loaded));
     auto corrupt=ledger;word(corrupt,16,campaign::maxTicks+1);checksum(corrupt);
@@ -104,7 +107,7 @@ int main(int argc,char** argv){
     const auto slot=std::filesystem::path(argv[1])/"match.sav";
     assert(save::write(slot,s)&&save::read(slot,restored));
     assert(campaign::read(path,loaded)&&loaded.records==history.records);
-    // Layout accommodates all five rows, status and a separate close action.
+    // Layout accommodates mission selection and skirmish, status and a separate close action.
     namespace ui=aoe::prototype_ui;
     for(unsigned i=0;i<missionCount;++i){
         const auto row=ui::missionRow(i);

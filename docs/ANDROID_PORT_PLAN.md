@@ -4,6 +4,7 @@
 
 - Bản APK ARM64 chạy engine C++17 gốc trên SDL2 và hỗ trợ điều khiển cảm ứng tiếng Việt có dấu.
 - Chế độ RTS độc lập có năm nhiệm vụ nguyên bản với kinh tế, xây dựng, huấn luyện, nghiên cứu, AI và lưu trận. Thư viện dữ liệu cổ điển hỗ trợ nhập và kiểm tra tệp tại chỗ từ bản game của người dùng.
+- Đấu tùy chọn tạo 1.000 bố cục 48×32 đối xứng từ mã 000–999. Tài nguyên khởi đầu cân bằng, hai lối vượt luôn thông và trận kết thúc khi một căn cứ bị phá. Mã được lưu trong bản lưu v13 của chế độ này. Năm màn chiến dịch dùng bản lưu v12 và hồ sơ thành tích riêng.
 - Đường đi giữ lưới bốn hướng để tương thích dữ liệu lưu trận. A* tìm ô đích gần nhất trong các vị trí hợp lệ, dùng thứ tự ứng viên khi hai đường dài bằng nhau. Đội hình gọn và tuần tra xét từng vòng quanh đích. Quân tầm xa có thể chọn lại vị trí bắn khi đường tiếp cận bị chặn.
 - Hàng đợi điểm đến dùng chung cho di chuyển và vừa đi vừa đánh. Chặng nối được kiểm tra từ đích dự kiến, rồi tìm đường lại từ vị trí thực khi bắt đầu. Bản lưu v12 giữ các điểm chờ và tải được các bản v1–v11.
 - Quân cận chiến chọn ô tiếp cận theo khoảng cách thực tới mục tiêu khi mục tiêu đứng giữa hai ô.

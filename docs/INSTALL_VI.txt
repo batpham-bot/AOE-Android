@@ -67,7 +67,12 @@ CÀI ĐẶT APK ARM64
    ít nhất 2/3 đài trong 30 giây liên tục, không có quân địch tranh
    chấp). Công nhân không chiếm đài. Đài hiện trên bản đồ nhỏ;
    chỉ thấy trạng thái đài khi có tầm nhìn. Thành tích tốt nhất
-   được lưu riêng theo từng nhiệm vụ và độ khó, không khóa nhiệm vụ.
+   được lưu riêng theo nhiệm vụ và độ khó. Mọi nhiệm vụ đều mở.
+   Đấu tùy chọn: mở Trận đấu > Nhiệm vụ, chạm từng chữ số để chọn
+   mã 000-999 rồi chọn Đấu tùy chọn. Hai phe có tài nguyên và địa hình
+   đối xứng trên bản đồ 48×32 với hai lối vượt sông. Phá căn cứ đối
+   phương để thắng. Chơi lại dùng cùng mã. Bản lưu v13 giữ mã bản đồ
+   và diễn biến trận; thành tích chiến dịch chỉ tính năm màn có sẵn.
    Bản đồ nhỏ giữ tỷ lệ theo kích thước; chạm để đưa camera
    tới vị trí. Sau khi đổi nhiệm vụ chọn Tiếp tục để bắt đầu. Nhiệm vụ sau
    xuất hiện khi thắng nhiệm vụ trước. Chọn mức độ khó trước khi chọn nhiệm vụ:
@@ -124,7 +129,7 @@ CÀI ĐẶT APK ARM64
    (làm tròn xuống). Công nhân được giải phóng vẫn giữ hàng đang mang.
    Chạm hoặc kéo bản đồ nhỏ để đổi
    vị trí camera; chụm hai ngón để thu phóng tại vị trí đang chạm.
-10. Trận đấu > Hướng dẫn mở 5 trang hướng dẫn. Trận tạm dừng trong lúc xem,
+10. Trận đấu > Hướng dẫn mở phần hướng dẫn. Trận tạm dừng trong lúc xem,
    Đóng đóng hướng dẫn và trở về trạng thái trận trước đó.
 
 XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)

@@ -16,8 +16,8 @@ separate **read-only** inspector for compatible local classic game data formats.
   with Pillow installed; normal Android builds use the checked-in atlas.
 
 - SDL2 Android app using native C++17; ARM64 APK build.
-- Independent RTS field match: five fixed boards (three 30 × 18, one 52 × 34, one 42 × 28), original isometric vector art
-  and original rules, with no external data requirement.
+- Independent RTS field match with five authored scenarios, a seeded 48 × 32
+  skirmish, original isometric vector art and no external data requirement.
 - Native DRS/JASC-PAL/SLP 2.0N resource decoder and private local data importer.
 - No startup import prompt or blocking data overlay. If the user supplies data,
   the map library opens after loading; **PLAY RTS** returns to the field.
@@ -54,8 +54,15 @@ threats, repairs damaged priority structures, builds depots and advanced
 structures, reserves resources for research, and trains higher-tier units.
 All difficulties use the same starting units, stocks, prices and rules.
 Difficulty carries over to the next mission and is stored in both save slots.
-The maps and objectives are hand-authored for this independent prototype, not
-random generators or copies of any historical campaign.
+The five campaign maps and objectives are hand-authored. Choose **Đấu tùy chọn**
+under **Trận đấu > Nhiệm vụ** to face the AI on a generated 48 × 32 map.
+Tap the three digits to choose a code from 000 to 999. Each code selects a
+reproducible layout with mirrored ponds, two river crossings, matched starting
+resources and supplies farther from each base. Difficulty changes the AI's
+behavior. Restart reuses the same map code. The win condition is destroying
+the opposing core. Campaign best times track the five authored missions.
+Skirmish saves use v13 and store the map code, units, buildings, fog and orders.
+Campaign matches continue to write v12 and load existing saves.
 
 
 Select a crew member and tap a resource to collect material. Workers deliver
@@ -179,7 +186,7 @@ No imported data
 changes the playable artwork. Tap visible sprite bodies/roofs
 as well as their ground footprint to select or interact. The MATCH tab contains
 PAUSE/RESUME, RESTART, SAVE, LOAD, SOUND, MISSIONS and GUIDE.
-The five-page GUIDE pauses time without changing the match's pause setting.
+The GUIDE pauses time without changing the match's pause setting.
 The context HUD shows selected-unit orders and health, building construction
 or active queue progress, and research progress. Research buttons show
 the projected next level and exact prepaid cost, accounting for pending

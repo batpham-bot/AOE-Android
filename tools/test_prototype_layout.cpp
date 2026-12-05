@@ -77,12 +77,20 @@ int main(){
         assert(difficultyHit(d.x+d.w/2,d.y+d.h/2)==int(i));
         assert(difficultyHit(d.x+d.w,d.y)==-1 && missionHit(d.x,d.y)==-1);
     }
-    for(unsigned i=0;i<5;++i){
+    for(unsigned i=0;i<rts::missionCount;++i){
         const auto row=missionRow(i);
         assert(missionPanel.contains(row.x,row.y)&&missionHit(row.x+5,row.y+5)==int(i));
         assert(missionHit(row.x,row.y+row.h)==-1);
     }
     assert(missionHit(missionCancel.x,missionCancel.y)==-1);
+    for(unsigned i=0;i<3;++i){
+        const auto digit=mapCodeDigit(i);
+        assert(digit.w>=44&&digit.h>=40);
+        assert(missionPanel.contains(digit.x,digit.y)&&missionPanel.contains(digit.x+digit.w-1,digit.y+digit.h-1));
+        assert(missionHit(digit.x,digit.y)==-1&&!missionCancel.contains(digit.x,digit.y));
+        assert(nextMapCodeDigit(999,i)==999-9*mapCodePlaces[i]);
+        assert(nextMapCodeDigit(0,i)==mapCodePlaces[i]);
+    }
 
     for(auto rect:{guidePrev,guideNext,guideClose}){
         assert(guidePanel.contains(rect.x,rect.y)&&guidePanel.contains(rect.x+rect.w-1,rect.y+rect.h-1));

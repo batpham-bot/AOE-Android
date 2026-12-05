@@ -37,6 +37,22 @@ void checkTerrain(){
         }
     }
 }
+void skirmishTerrain(){
+    Match a,b;a.reset(Mission::Skirmish,Difficulty::Standard,1);
+    b.reset(Mission::Skirmish,Difficulty::Standard,731);
+    for(int y=0;y<a.board().rows;++y)for(int x=0;x<a.board().columns;++x){
+        if(a.water({x,y})==b.water({x,y}))continue;
+        Mesh first,second,hiddenFirst,hiddenSecond;
+        tile(first,a.mission,x,y,0,0,true,true,a.mapCode);
+        tile(second,b.mission,x,y,0,0,true,true,b.mapCode);
+        assert(!identical(first,second));
+        tile(hiddenFirst,a.mission,x,y,0,0,false,false,a.mapCode);
+        tile(hiddenSecond,b.mission,x,y,0,0,false,false,b.mapCode);
+        assert(identical(hiddenFirst,hiddenSecond));
+        return;
+    }
+    assert(false&&"Expected different terrain for these map codes");
+}
 void checkMotion(SDL_Color team){
     for(unsigned i=0;i<5;++i){
         Unit u;u.kind=static_cast<UnitKind>(i);u.id=i+1;
@@ -75,7 +91,7 @@ int main(int argc,char** argv){
     constexpr SDL_Color team{83,213,202,255};
     constexpr SDL_Color resource[]{SDL_Color{107,188,132,255},SDL_Color{230,183,81,255},
                                    SDL_Color{155,183,204,255},SDL_Color{225,125,111,255}};
-    checkTerrain();checkMotion(team);
+    checkTerrain();skirmishTerrain();checkMotion(team);
     Mesh neutral,own,enemy,contested,fogOwn,fogEnemy;
     signal(neutral,0,0,SignalState::Neutral,true,0);
     signal(own,0,0,SignalState::Friendly,true,0);
