@@ -29,6 +29,18 @@ android {
         }
     }
 
+    signingConfigs {
+        debug {
+            if (System.getenv('AOE_KEYSTORE_PATH')) {
+                storeFile file(System.getenv('AOE_KEYSTORE_PATH'))
+                storePassword System.getenv('AOE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('AOE_KEY_ALIAS')
+                keyPassword System.getenv('AOE_KEYSTORE_PASSWORD')
+                storeType 'PKCS12'
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix '.debug'

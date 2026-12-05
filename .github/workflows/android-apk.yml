@@ -105,8 +105,30 @@ jobs:
           validate-wrappers: false
           cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/android-bootstrap') }}
 
+      - name: Prepare persistent signing key
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AOE_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aoe-release.p12"
+          test -s "$RUNNER_TEMP/aoe-release.p12"
+          echo "AOE_KEYSTORE_PATH=$RUNNER_TEMP/aoe-release.p12" >> "$GITHUB_ENV"
+
       - name: Build ARM64 debug APK
+        env:
+          AOE_KEYSTORE_PASSWORD: ${{ secrets.AOE_KEYSTORE_PASSWORD }}
+          AOE_KEY_ALIAS: ${{ secrets.AOE_KEY_ALIAS }}
         run: bash tools/build_arm64_apk.sh
+
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aoe-release.p12"
 
       - name: Prepare installation ZIP contents
         run: |
