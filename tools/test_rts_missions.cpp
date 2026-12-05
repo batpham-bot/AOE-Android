@@ -66,10 +66,10 @@ void saveSkirmish(){
     const auto encoded=save::encode(current);
     assert(encoded[4]==13&&save::decode(encoded,copy)&&copy.match.mapCode==731);
     auto bad=encoded;
-    bad[16]=255;bad[17]=255;save::test::repairChecksum(bad);
+    bad.at(16)=255;bad.at(17)=255;save::test::repairChecksum(bad);
     assert(!save::decode(bad,copy)&&save::encode(copy)==encoded);
     bad=encoded;
-    bad[4]=12;save::test::repairChecksum(bad);
+    bad.at(4)=12;save::test::repairChecksum(bad);
     assert(!save::decode(bad,copy)&&save::encode(copy)==encoded);
     for(int i=0;i<300;++i){m.tick();copy.match.tick();}
     assert(save::encode(current)==save::encode(copy)&&same(m.cell(*m.unit(id)),{32,17}));
