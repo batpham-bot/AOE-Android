@@ -1,0 +1,150 @@
+name: Android ARM64 APK Build
+
+on:
+  push:
+    branches: [ main, android-bootstrap ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64-apk:
+    name: Build ARM64 debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source and pinned submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Check bounded Gradle retry behavior
+        run: bash tools/test_build_arm64_retry.sh
+
+      - name: Run synthetic native resource, layout and RTS regression checks
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_resource_inventory.cpp app/src/main/cpp/resource_inventory.cpp -lz -o "$RUNNER_TEMP/test-resource-inventory"
+          "$RUNNER_TEMP/test-resource-inventory" "$(mktemp -d)"
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_classic_database.cpp -o "$RUNNER_TEMP/test-classic-database"
+          "$RUNNER_TEMP/test-classic-database"
+          c++ -std=c++17 -I app/src/main/cpp tools/test_prototype_layout.cpp -o "$RUNNER_TEMP/test-prototype-layout"
+          "$RUNNER_TEMP/test-prototype-layout"
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_vietnamese_text.cpp -lz -o "$RUNNER_TEMP/test-vietnamese-text"
+          "$RUNNER_TEMP/test-vietnamese-text"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_field_interaction.cpp -o "$RUNNER_TEMP/test-field-interaction"
+          "$RUNNER_TEMP/test-field-interaction"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_large_battlefield.cpp -o "$RUNNER_TEMP/test-large-battlefield"
+          "$RUNNER_TEMP/test-large-battlefield"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_session.cpp -o "$RUNNER_TEMP/test-rts-session"
+          "$RUNNER_TEMP/test-rts-session"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_command_ui.cpp -o "$RUNNER_TEMP/test-rts-command-ui"
+          "$RUNNER_TEMP/test-rts-command-ui"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_planner.cpp -o "$RUNNER_TEMP/test-rts-planner"
+          "$RUNNER_TEMP/test-rts-planner"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_support.cpp -o "$RUNNER_TEMP/test-rts-support"
+          "$RUNNER_TEMP/test-rts-support"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_production.cpp -o "$RUNNER_TEMP/test-rts-production"
+          "$RUNNER_TEMP/test-rts-production"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_economy_ui.cpp -o "$RUNNER_TEMP/test-rts-economy-ui"
+          "$RUNNER_TEMP/test-rts-economy-ui"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_logistics.cpp -o "$RUNNER_TEMP/test-rts-logistics"
+          "$RUNNER_TEMP/test-rts-logistics"
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_library_ui.cpp -o "$RUNNER_TEMP/test-library-ui"
+          "$RUNNER_TEMP/test-library-ui"
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_audit_ui.cpp -o "$RUNNER_TEMP/test-audit-ui"
+          "$RUNNER_TEMP/test-audit-ui"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_match.cpp -o "$RUNNER_TEMP/test-rts-match"
+          "$RUNNER_TEMP/test-rts-match"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_save.cpp -o "$RUNNER_TEMP/test-rts-save"
+          "$RUNNER_TEMP/test-rts-save" "$(mktemp -d)"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_control_save.cpp -o "$RUNNER_TEMP/test-rts-control-save"
+          "$RUNNER_TEMP/test-rts-control-save" "$(mktemp -d)"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_missions.cpp -o "$RUNNER_TEMP/test-rts-missions"
+          "$RUNNER_TEMP/test-rts-missions"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_campaign.cpp -o "$RUNNER_TEMP/test-rts-campaign"
+          "$RUNNER_TEMP/test-rts-campaign" "$(mktemp -d)"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_report.cpp -o "$RUNNER_TEMP/test-rts-report"
+          "$RUNNER_TEMP/test-rts-report"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_ai.cpp -o "$RUNNER_TEMP/test-rts-ai"
+          "$RUNNER_TEMP/test-rts-ai"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_crowd.cpp -o "$RUNNER_TEMP/test-rts-crowd"
+          "$RUNNER_TEMP/test-rts-crowd"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_patrol.cpp -o "$RUNNER_TEMP/test-rts-patrol"
+          "$RUNNER_TEMP/test-rts-patrol"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_formation.cpp -o "$RUNNER_TEMP/test-rts-formation"
+          "$RUNNER_TEMP/test-rts-formation"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_tactics.cpp -o "$RUNNER_TEMP/test-rts-tactics"
+          "$RUNNER_TEMP/test-rts-tactics"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_construction.cpp -o "$RUNNER_TEMP/test-rts-construction"
+          "$RUNNER_TEMP/test-rts-construction"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_visual.cpp -o "$RUNNER_TEMP/test-rts-visual"
+          "$RUNNER_TEMP/test-rts-visual"
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_effects.cpp -o "$RUNNER_TEMP/test-rts-effects"
+          "$RUNNER_TEMP/test-rts-effects"
+
+      - name: Check isolated device gameplay diagnostic
+        run: |
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_device.cpp -o "$RUNNER_TEMP/test-rts-device"
+          "$RUNNER_TEMP/test-rts-device"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK platform, build tools, NDK and CMake
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          validate-wrappers: false
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/android-bootstrap') }}
+
+      - name: Prepare persistent signing key
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AOE_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aoe-release.p12"
+          test -s "$RUNNER_TEMP/aoe-release.p12"
+          echo "AOE_KEYSTORE_PATH=$RUNNER_TEMP/aoe-release.p12" >> "$GITHUB_ENV"
+
+      - name: Build ARM64 debug APK
+        env:
+          AOE_KEYSTORE_PASSWORD: ${{ secrets.AOE_KEYSTORE_PASSWORD }}
+          AOE_KEY_ALIAS: ${{ secrets.AOE_KEY_ALIAS }}
+        run: bash tools/build_arm64_apk.sh
+
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aoe-release.p12"
+
+      - name: Prepare installation ZIP contents
+        run: |
+          mkdir -p build/install-zip
+          cp app/build/outputs/apk/debug/app-debug.apk build/install-zip/
+          cp docs/INSTALL_VI.txt build/install-zip/
+
+      - name: Upload ARM64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoe-android-arm64-debug-apk
+          path: build/install-zip/
+          if-no-files-found: error
+          retention-days: 14

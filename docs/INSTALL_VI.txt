@@ -1,0 +1,185 @@
+CÀI ĐẶT APK ARM64
+
+1. Giải nén ZIP tải từ GitHub Actions và cài app-debug.apk.
+2. Mở ứng dụng để chơi trận RTS độc lập, không cần nhập dữ liệu.
+   Giao diện mặc định dùng tiếng Việt có dấu. G = gỗ, KL = kim loại,
+   Đ = đá, TT = tiếp tế trong bảng chi phí.
+   Đồ họa riêng có địa hình cỏ/đất/bờ nước, nhà gỗ/đá, cây, quặng,
+   nhân vật và hoạt ảnh di chuyển, làm việc, giao chiến. Nhập dữ liệu
+   chỉ dành cho thư viện kiểm tra; không thay đổi hình ảnh trong trận.
+3. Mở Thư viện dữ liệu để xem dữ liệu đã lưu. Về trận đấu trở lại trận.
+4. Trận đấu > Lưu trận lưu trận thủ công; Tải trận tải lại trận đã lưu.
+   App tự lưu định kỳ và khi chuyển nền. Khi quay lại ứng dụng, trận
+   đang chạy tự tiếp tục; không tính thời gian ở nền. Nếu bạn đã chủ
+   động Tạm dừng, hoặc mở lại từ bản lưu sau khi ứng dụng bị đóng, bấm
+   Tiếp tục trận ngay trên bản đồ (hoặc Trận đấu > Tiếp tục).
+5. Chọn công trình huấn luyện, Huấn luyện > Tập kết rồi chạm đất.
+   Với căn cứ, có thể chạm nguồn tài nguyên đang thấy để công nhân mới
+   tự thu thập. Nếu nguồn cạn hoặc đường bị chặn, công nhân tìm nguồn
+   cùng loại trong tầm nhìn của mình. Bỏ tập kết chỉ bỏ cờ cho quân
+   xuất hiện sau đó. Bản lưu v14 giữ cờ tập kết vào tài nguyên.
+   Huấn luyện > Sản xuất xem công trình sản xuất và đủ 3 ô hàng đợi;
+   chạm tên công trình để chọn và đưa camera tới đó. Trận dừng trong lúc xem.
+   Chạm ô lệnh để Hủy lệnh (hoàn tài nguyên và chỗ dân); hủy ô đầu
+   làm mất tiến độ đang huấn luyện. Lên kế tiếp đưa ô thứ ba lên ô thứ
+   hai, không ảnh hưởng lệnh đầu. Ô đầu báo Tắc lối ra hoặc Hết chỗ dân
+   khi đã huấn luyện xong nhưng chưa thể xuất quân. Hủy lệnh cuối vẫn
+   hủy và hoàn tài nguyên lệnh cuối. Khi chưa chọn nhà, hệ thống ưu tiên
+   công trình không tắc lối ra và ít thời gian huấn luyện còn lại. Công nhân có trong Huấn luyện
+   và Kinh tế. Nút lệnh hiển thị chi phí và lý do chưa thể thực hiện.
+   Nghiên cứu > Kế hoạch mở bảng Điều phối căn cứ, tạm dừng trận:
+   - Nghiên cứu: giữ 1 lệnh đang chạy và tối đa 3 lệnh chờ. Chi phí,
+     cấp đích và điều kiện của lệnh sau tính theo nâng cấp trước nó.
+     Mở khóa chỉ có hiệu lực khi hoàn thành. Chạm lệnh để xem hoàn
+     tiền, bấm Hủy từ lệnh đã chọn để hủy lệnh đó VÀ tất cả lệnh sau.
+     Hủy lệnh đang chạy mất tiến độ nhưng hoàn toàn bộ chi phí đã trả.
+   - Huấn luyện: xếp 1 hoặc tối đa 3 đơn vị. Số nhận được hiển thị
+     trước khi trả tiền, bị giới hạn bởi tài nguyên, cấp, chỗ dân và
+     ô hàng đợi. Đổi Tự chọn nhà / Nhà đã chọn để giới hạn nơi đào tạo.
+     Có thể mở từ Huấn luyện > Sản xuất > Lô huấn luyện.
+   - Ngân sách: xem kho thực tế và tiền đã trả cho nghiên cứu/huấn
+     luyện chưa xong; không phải tài nguyên có thể sử dụng thêm.
+   - Trao đổi: từ Kinh tế > Trao đổi, chọn loại tài nguyên trả và
+     nhận khác nhau. Xây Trạm đổi ở cấp 2 để đổi 10 lấy 6 hoặc
+     30 lấy 18. Mỗi trạm chờ 5 giây trong trận; đóng bảng để thời
+     gian chạy. Phí đổi 40%, không trừ tiền lúc lệnh bị từ chối.
+   - Trạm y tế (Xây dựng, cấp 2): tự hồi tối đa 6 máu cho một đơn
+     vị ta bị thương trong 3 ô mỗi giây, tốn 1 tiếp tế mỗi lần.
+     Đội quân > Quân đội > Đến trạm y tế đưa quân bị thương đã chọn
+     đến vị trí có thể đi tới; không dịch chuyển tức thời.
+   Bản lưu v9 giữ cả hai công trình và thời gian hồi; v1-v8 vẫn
+   tải được. Bản lưu v10 giữ thêm thời gian giữ đài tín hiệu;
+   v1-v9 vẫn tải được. APK cũ không đọc được bản lưu v10.
+   Trận đấu > Tốc độ đổi 1×, 2×, 0,5×; quy tắc và thời gian
+   nhiệm vụ vẫn tính theo giây game. Trận mới mặc định 1×.
+   Trận đấu > Thống kê (hoặc nút cuối trận) xem từng nhóm số liệu:
+   Thu nhập (giao hàng, nhận từ đổi), Chi tiêu (đã trả, hoàn phí),
+   Quân sự (huấn luyện, hoàn thành xây/nghiên cứu, tổn thất,
+   tiêu diệt và sát thương thực tế). Chỉ xem được đối phương
+   sau khi kết thúc. Mở bảng tạm dừng trận; không đổi tạm dừng tay.
+   Từ v11, bản lưu giữ tốc độ và thống kê; v1-v10 tải ở 1×,
+   số liệu chỉ tính từ lúc tải bản lưu cũ, không đoán lịch sử.
+   Trận đấu > Âm thanh bật/tắt các âm hiệu độc lập của trò chơi.
+   Có bốn hướng nhìn, bánh xe quay khi đi, gợn nước động và hiệu
+   ứng riêng cho cận chiến, cung, công thành, tháp. Vị trí hiệu ứng
+   là nơi trúng đòn thực sự; chỉ hiển thị trong vùng nhìn thấy.
+   Hiệu ứng không thay đổi luật chiến đấu và không lưu vào bản lưu.
+6. Trận đấu > Nhiệm vụ để chọn 5 nhiệm vụ độc lập: Tiền đồn (phá căn cứ),
+   Đường tiếp tế (2 kho + 140 tiếp tế), Giữ căn cứ (bảo vệ căn cứ
+   150 giây), Hai lối vượt (52 × 34 ô, hai lối qua sông, phá căn cứ
+   địch), Ba đài tín hiệu (42 × 28 ô, đưa quân chiến đấu tới gần
+   ít nhất 2/3 đài trong 30 giây liên tục, không có quân địch tranh
+   chấp). Công nhân không chiếm đài. Đài hiện trên bản đồ nhỏ;
+   chỉ thấy trạng thái đài khi có tầm nhìn. Thành tích tốt nhất
+   được lưu riêng theo nhiệm vụ và độ khó. Mọi nhiệm vụ đều mở.
+   Đấu tùy chọn: mở Trận đấu > Nhiệm vụ, chạm từng chữ số để chọn
+   mã 000-999 rồi chọn Đấu tùy chọn. Hai phe có tài nguyên và địa hình
+   đối xứng trên bản đồ 48×32 với hai lối vượt sông. Phá căn cứ đối
+   phương để thắng. Chơi lại dùng cùng mã. Bản lưu v13 giữ mã bản đồ
+   và diễn biến trận; thành tích chiến dịch chỉ tính năm màn có sẵn.
+   Bản đồ nhỏ giữ tỷ lệ theo kích thước; chạm để đưa camera
+   tới vị trí. Sau khi đổi nhiệm vụ chọn Tiếp tục để bắt đầu. Nhiệm vụ sau
+   xuất hiện khi thắng nhiệm vụ trước. Chọn mức độ khó trước khi chọn nhiệm vụ:
+   Dễ (đánh muộn, tối đa 2 đơn vị đột kích), Thường (như trước),
+   Khó (đánh sớm, AI sửa chữa, nghiên cứu và huấn luyện nâng cao).
+   Mọi mức dùng cùng chi phí; độ khó được lưu và giữ khi chuyển nhiệm vụ.
+   Bản lưu cũ v1/v2 vẫn đọc được ở mức Thường; v3 giữ mức độ khó.
+7. Kinh tế > Dân rảnh để tìm từng công nhân rảnh. Kinh tế > Quản lý
+   xem tồn kho, hàng đang mang, công nhân thu thập và nguồn tài nguyên
+   còn nhìn thấy. Chọn Dân rảnh hoặc Dân đã chọn, chọn Số lượng (1 hoặc Tất cả), rồi Phân công ở hàng
+   tài nguyên cần lấy. Trận tạm dừng khi xem bảng. Chọn dân rảnh chọn
+   toàn bộ công nhân rảnh và đưa camera tới nhóm. Mệnh lệnh > Bỏ chọn
+   không dừng công việc; chạm nguồn tài nguyên để xem lượng còn lại.
+   Khi nguồn cạn/bị chắn, công nhân tìm nguồn cùng loại trong tầm nhìn
+   của mình; không lấy vườn của địch. Chọn dân mang hàng và chạm căn cứ
+   hoặc kho hoàn chỉnh để chỉ định nơi giao hàng, rồi tiếp tục việc lấy
+   tài nguyên trước đó. Nếu kho bị phá/chặn, dân tìm nơi giao khác;
+   nếu không có đường đến kho nào, hàng vẫn được giữ.
+   Đội quân > Lập đội 1/2/3 lưu
+   nhóm đang chọn; Chọn đội 1/2/3 chọn lại và đưa camera tới nhóm.
+   Nút Chọn đội hiển thị số quân còn sống. Lưu trận v5 trở lên giữ các đội,
+   nhóm được chọn hoặc công trình được chọn; trận mới xóa các đội.
+   Đội quân > ĐH chọn Tập trung / Hàng ngang / Hàng dọc.
+   Chọn nhiều đơn vị rồi ra lệnh di chuyển, vừa đi vừa đánh hoặc tuần tra.
+   Đội hình bố trí các điểm đích theo hướng đi, tìm ô gần nếu bị chặn;
+   trạng thái báo số đơn vị đã nhận lệnh. Không di chuyển đồng tốc.
+   Lệnh, đường đi và kiểu đội hình được lưu cùng trận. Bản lưu v1-v4
+   vẫn đọc được; mặc định Tập trung và chưa chọn đơn vị, chưa lập đội.
+   Đội quân > Quân đội: xem số quân, máu, quân rảnh và bị thương
+   theo loại; chọn riêng từng loại, toàn quân chiến đấu hoặc quân còn
+   tối đa nửa máu. Về căn cứ ra lệnh tập trung gần căn cứ, không hồi máu.
+   Tự vệ tự đánh quân địch trong tầm; Công kích đánh cả công trình
+   khi không có quân địch trong tầm; Thụ động không tự đánh khi rảnh.
+   Lệnh đánh, vừa đi vừa đánh và tuần tra vẫn ưu tiên hơn chế độ này.
+   Xạ thủ và xe công thành có thể tìm ô bắn khác nếu lối áp sát bị chặn.
+   Lưu trận v6 giữ chế độ từng đơn vị. Bản lưu v1-v5 mặc định Tự vệ.
+   APK cũ không đọc được ô lưu đã cập nhật lên phiên bản mới hơn.
+8. Chọn quân chiến đấu, Mệnh lệnh > Tuần tra, chạm điểm đến để tuần tra
+   qua lại và tự chiến đấu trong tầm đánh. Dừng hủy tuần tra. Bản lưu
+   v4 trở lên giữ lệnh tuần tra. Thanh thông tin hiển thị lệnh, máu, tiến độ
+   xây dựng, đào tạo và nghiên cứu. Chi phí thiếu có nền đỏ.
+   Đội quân > Hộ tống: chọn quân chiến đấu rồi chạm một đơn vị đồng minh.
+   Quân theo sau, né bước kế tiếp của mục tiêu và đánh quân địch trong tầm
+   khi bám kịp. Dừng hoặc lệnh mới hủy hộ tống. Lệnh cũng kết thúc khi mục
+   tiêu bị tiêu diệt. Bản lưu v15 giữ lệnh hộ tống đang chạy.
+   Chạm địch đang thấy để tấn công trực tiếp. Khi mất dấu, quân tiến về
+   ô thấy lần cuối. Nếu đã quan sát được ô đó mà vẫn mất dấu, quân dừng
+   tìm. Thấy địch trở lại trước lúc đó thì tiếp tục đánh. Bản lưu v16 giữ
+   ô cuối đã thấy của mục tiêu.
+   Mệnh lệnh > Xếp điểm: chạm từng điểm đến, hoặc giữ Shift khi bấm
+   chuột trên bản đồ. Đơn vị rảnh đi ngay, đơn vị đang đi có thể chờ
+   thêm tám điểm. Bấm Vừa đi vừa đánh trước khi thêm chặng chiến đấu.
+   Dừng hoặc ra lệnh mới sẽ xóa điểm chờ. Điểm không còn đường tới
+   sẽ được bỏ qua. Bản lưu v12 giữ điểm chờ; v1-v11 tải với hàng đợi trống.
+9. Xây dựng: chọn Công nhân, chọn loại công trình, chạm ô đất. Ô xanh
+   đã qua kiểm tra ban đầu, ô đỏ bị chặn/thiếu tài nguyên hoặc chưa
+   khám phá. Xác nhận đất kiểm tra đường đi và mới trừ tài nguyên
+   nếu xây thành công. Hủy hủy. Chọn công trình đang xây hoặc cần sửa,
+   bấm Gọi dân rảnh để gọi công nhân có đường tới nơi, theo số ô tiếp cận
+   còn trống. Sửa chữa tiêu hao gỗ. Hủy xây chỉ áp dụng công trình chưa
+   hoàn thành; chạm lần nữa để xác nhận, nhận lại phần chi phí chưa xây
+   (làm tròn xuống). Công nhân được giải phóng vẫn giữ hàng đang mang.
+   Chạm hoặc kéo bản đồ nhỏ để đổi
+   vị trí camera; chụm hai ngón để thu phóng tại vị trí đang chạm.
+10. Trận đấu > Hướng dẫn mở phần hướng dẫn. Trận tạm dừng trong lúc xem,
+   Đóng đóng hướng dẫn và trở về trạng thái trận trước đó.
+
+XEM THƯ VIỆN DỮ LIỆU RIÊNG (TÙY CHỌN)
+
+- Nút Danh sách ở cuối thư viện: lọc SCN/SCX, CPN/CPX hoặc bản đồ
+  chưa đọc được vùng đối tượng. Chạm một dòng để mở xem trước;
+  hiện kích thước và mục thành viên chiến dịch, không chơi bản đồ đó.
+- Kiểm tra tệp > Chi tiết: xem tên đường dẫn tương đối, số byte và
+  kết quả kiểm tra từng tệp. Cần xem lọc tệp một phần, chưa hỗ trợ,
+  quá giới hạn hoặc lỗi đọc. DAT/DRS/Bản đồ/Âm thanh/AI-PER lọc theo loại.
+- Danh mục > Mã tham chiếu: lọc SLP/WAV, Chưa thấy, Trùng mã, Lỗi tiêu đề.
+  Số lần khớp chỉ dựa trên tiêu đề hợp lệ trong lớp dữ liệu được quét;
+  không xác định tệp nào được engine gốc ưu tiên. Chưa thấy không
+  chứng minh dữ liệu chắc chắn bị thiếu.
+- Danh mục > Chi tiết DAT: xem tổng quan, địa hình, nhóm dữ liệu,
+  đơn vị, công nghệ, hiệu ứng. Chọn nhóm trước/sau ở trang Đơn vị;
+  chạm dòng đơn vị, công nghệ hoặc hiệu ứng để xem giá trị thô.
+  Nếu DAT chưa đọc tới cuối tệp hoặc vượt giới hạn thì không mở
+  chi tiết; màn hình Danh mục báo khối và vị trí đã dừng.
+- Đối chiếu DAT ở cuối thư viện: so bản đồ đang xem với từng DAT;
+  hiện số ô địa hình, số đối tượng khớp ô đơn vị hoặc ID bản ghi.
+  Chọn DAT trước/sau để đổi cơ sở dữ liệu. Chỉ so với mọi nhóm
+  trong DAT, chưa xác định nhóm của người chơi hoặc luật trận đấu.
+- DRS còn kiểm tra kích thước khung SLP, bảng dòng, mép và vị trí
+  lệnh trong phạm vi giới hạn; kết quả không thay thế giải mã điểm ảnh.
+  Dữ liệu và tên tệp chỉ được đọc trên thiết bị, không tải lên GitHub.
+
+
+Từ game, bấm Nhập dữ liệu ở góc trên bên phải (Thư viện dữ liệu nếu
+đã có dữ liệu); chọn Nhập dữ liệu hoặc Nhập ZIP hoặc thư mục. Chọn ZIP
+hoặc thư mục dữ liệu bạn sở hữu. Màn hình báo dung lượng đã xử lý,
+số tệp đã sao chép, đang kiểm tra, thất bại hoặc đã lưu. Kiểm tra tệp
+xem kết quả kiểm tra các định dạng. Về trận đấu trở lại trận.
+Ứng dụng không tự mở thư viện khi khởi động bình thường. Hoặc từ trình quản lý tệp, chọn Mở bằng/Chia sẻ ZIP
+với ứng dụng. Chờ nhập hoàn tất; dữ liệu được lưu trong vùng riêng của
+ứng dụng và được sử dụng lại. Thao tác Mở bằng/Chia sẻ không thay thế
+dữ liệu đang sử dụng nếu dữ liệu hiện có hợp lệ.
+
+Thư viện chỉ kiểm tra và xem dữ liệu, không phải trận chơi gốc.
+ZIP phát hành chỉ chứa APK và hướng dẫn, không chứa tài nguyên game
+độc quyền. Android không tự cấp quyền đọc tệp nằm cạnh APK khi cài đặt.
