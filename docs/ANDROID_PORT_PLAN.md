@@ -1,33 +1,20 @@
-# Android port plan
+# Kế hoạch phát triển bản Android
 
-## Current implementation
+## Hiện trạng
 
-- Android application uses SDL2 and native C++17.
-- GitHub Actions builds an ARM64 APK only; no Android emulator is started.
-- DRS lookup, JASC-PAL parsing and SLP 2.0N decoding are compiled into the native library.
-- Android Storage Access Framework folder import copies supported game data into app-private storage.
-- After import, the native renderer attempts to decode and display sample SLP resource 177 from the base graphics archive.
+- Bản APK ARM64 chạy engine C++17 gốc trên SDL2 và hỗ trợ điều khiển cảm ứng tiếng Việt có dấu.
+- Chế độ RTS độc lập có năm nhiệm vụ nguyên bản với kinh tế, xây dựng, huấn luyện, nghiên cứu, AI và lưu trận. Thư viện dữ liệu cổ điển hỗ trợ nhập và kiểm tra tệp tại chỗ từ bản game của người dùng.
+- Đường đi giữ lưới bốn hướng để tương thích dữ liệu lưu trận. A* tìm ô đích gần nhất trong các vị trí hợp lệ, dùng thứ tự ứng viên khi hai đường dài bằng nhau. Đội hình gọn và tuần tra xét từng vòng quanh đích. Quân tầm xa có thể chọn lại vị trí bắn khi đường tiếp cận bị chặn.
+- Engine kiểm tra khoảng cách với quân khác trên toàn bộ đoạn di chuyển mỗi nhịp. Các đơn vị chồng nhau trong bản lưu cũ vẫn có thể tách ra.
 
-## Import flow
+## Nguồn mở và đóng gói
 
-1. On first launch, choose the folder containing the user's own Age of Empires installation (the folder containing data/data2, or its parent).
-2. The app copies .drs, .dat, .cpx, .scn, .ai and .per files into app-private storage.
-3. The app locates Interfac.drs and graphics.drs, reads palette 50500 and decodes sample sprite 177.
-4. Imported files remain private to the app; nothing is uploaded to GitHub.
+- Giữ SDL2 ở commit được ghim trong submodule và giữ thông báo giấy phép. Công cụ xuất DAT trên máy phát triển dùng GenieUtils ở commit được ghim trong workflow kiểm thử DAT.
+- Gói cài đặt chỉ chứa APK và hướng dẫn. Tệp nhập từ Age of Empires và Rise of Rome nằm trong vùng riêng của ứng dụng.
+- Workflow ARM64 dùng keystore cố định cho build push. Bản kiểm tra pull request có quy trình ký debug riêng.
 
-## Remaining work
+## Phạm vi còn lại
 
-1. Verify the sample sprite and palette mapping against the user's exact edition.
-2. Render terrain, units, buildings and animation frames from real SLP resources.
-3. Parse Empires.dat and scenario/campaign metadata.
-4. Integrate map generation, movement, pathfinding, combat, economy, AI and campaigns.
-5. Add audio, save/load and touch-friendly RTS controls.
-6. Validate on a physical ARM64 Android phone.
-
-## Limitations
-
-This is still a technical prototype, not a playable Age of Empires game. The sample sprite integration is only a first runtime resource proof. Shadow rendering, full animation timing, terrain composition and gameplay are not implemented.
-
-## Legal and packaging
-
-Do not commit Microsoft's proprietary executables, graphics, audio, campaigns or other game assets. Users must supply files from a lawful copy. Third-party licenses and notices must be retained.
+1. Kiểm tra từng định dạng dữ liệu cổ điển với bản hợp pháp của người dùng, nhất là khác biệt giữa Age of Empires và Rise of Rome.
+2. Mở rộng engine RTS nguyên bản với bản đồ, kinh tế, hành vi quân và AI gần với trải nghiệm RTS trên PC.
+3. Đo thời gian khung hình, kiểm tra cảm ứng và thử cập nhật APK trên điện thoại ARM64 thật sau khi build đã qua hồi quy.

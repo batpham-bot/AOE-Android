@@ -387,22 +387,19 @@ struct Match {
         }
         if(adjacent&&!same(start,to))mark(to);
         grid[start.y*width+start.x]=0;
-        std::vector<Cell> best,goals;
-        const bool multi=alternatives||board().cells()>rts::width*rts::height;
+        std::vector<Cell> goals;
         auto tryGoal=[&](Cell p){
             if(!inside(p)||grid[p.y*width+p.x])return;
             // Other units already travelling here have first claim to the
             // interaction slot. They do not block the entire approach route.
             if(crowd&&!same(p,start))for(const auto& e:units)
                 if(e.hp>0&&e.id!=u.id&&e.next<e.route.size()&&same(e.route.back(),p))return;
-            if(multi){goals.push_back(p);return;}
-            auto route=aoe::findPath(width,height,grid,start,p);
-            if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
+            goals.push_back(p);
         };
         if(alternatives){for(auto p:*alternatives)tryGoal(p);}
         else if(adjacent){for(auto p:neighbors(to))tryGoal(p);}
         else tryGoal(to);
-        return multi?aoe::findPathToAny(width,height,grid,start,goals):best;
+        return aoe::findPathToAny(width,height,grid,start,goals);
     }
     std::vector<Cell> routeFor(const Unit& u,Cell to,bool adjacent=false)const{
         auto route=path(u,to,adjacent,true);
@@ -459,15 +456,30 @@ struct Match {
         });
         for(auto id:sorted){
             auto* u=unit(id);if(!u||((engage||repeating)&&u->kind==UnitKind::Crew))continue;
-            bool assigned=false;
-            for(int radius=0;radius<=6&&!assigned;++radius)
-                for(int dy=-radius;dy<=radius&&!assigned;++dy)
-                    for(int dx=-radius;dx<=radius&&!assigned;++dx){
+            const auto start=cell(*u);
+            for(int radius=0;radius<=6;++radius){
+                std::vector<Cell> goals;
+                for(int dy=-radius;dy<=radius;++dy)
+                    for(int dx=-radius;dx<=radius;++dx){
                         if(std::max(std::abs(dx),std::abs(dy))!=radius)continue;
-                        Cell p{to.x+dx,to.y+dy};
-                        if(!goalFree(*u,p)||std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
-                        if((repeating?patrol(id,p):move(id,p,engage))==Result::Ok){used.push_back(p);assigned=true;}
+                        const Cell p{to.x+dx,to.y+dy};
+                        if((repeating&&same(p,start))||!goalFree(*u,p)||
+                           std::any_of(used.begin(),used.end(),[&](Cell q){return same(p,q);}))continue;
+                        goals.push_back(p);
                     }
+                if(goals.empty())continue;
+                auto route=path(*u,to,false,true,&goals);
+                if(route.empty())route=path(*u,to,false,false,&goals);
+                if(route.empty())continue;
+                const auto goal=route.back();
+                idle(*u);
+                u->order=repeating?Order::Patrol:engage?Order::AttackMove:Order::Move;
+                u->goal=goal;
+                if(repeating)u->patrolOther=start;
+                setPath(*u,std::move(route));
+                used.push_back(goal);
+                break;
+            }
         }
         return used.empty()?Result::Blocked:Result::Ok;
     }
@@ -858,11 +870,21 @@ struct Match {
     }
     static constexpr float separation=.58f;
     bool clearStep(const Unit& u,float x,float y)const{
+        const float dx=x-u.x,dy=y-u.y;
+        const float lengthSquared=dx*dx+dy*dy;
+        if(lengthSquared==0)return true;
         for(const auto& e:units)if(e.hp>0&&e.id!=u.id){
-            const float before=distance(u.x,u.y,e.x,e.y),after=distance(x,y,e.x,e.y);
-            // Old saves can have overlapping units. Permit them to separate
-            // without allowing any new overlap or making the overlap worse.
-            if(after<separation&&after<before+0.00001f)return false;
+            const float ex=e.x-u.x,ey=e.y-u.y;
+            const float projection=ex*dx+ey*dy;
+            const float before=ex*ex+ey*ey;
+            if(before<separation*separation){
+                // Units overlapping in an older save can move apart.
+                if(projection>0)return false;
+                continue;
+            }
+            const float t=std::clamp(projection/lengthSquared,0.f,1.f);
+            const float nearestX=ex-t*dx,nearestY=ey-t*dy;
+            if(nearestX*nearestX+nearestY*nearestY<separation*separation)return false;
         }
         return true;
     }
@@ -875,9 +897,10 @@ struct Match {
         }else if(u.order==Order::Attack||u.order==Order::Build||u.order==Order::Repair||u.order==Order::Deliver){
             float x=0,y=0;if(!targetPosition(u.target,x,y))return;
             goal={int(std::lround(x)),int(std::lround(y))};adjacent=true;
-            if(u.order==Order::Attack&&!u.route.empty()&&spec(u.kind).range>=1.5f){
-                const auto firing=u.route.back();
-                if(distance(x,y,float(firing.x),float(firing.y))<=spec(u.kind).range){goal=firing;adjacent=false;}
+            if(u.order==Order::Attack&&spec(u.kind).range>=1.5f){
+                auto route=attackRoute(u,x,y,false);
+                if(!route.empty())setPath(u,std::move(route));
+                return;
             }
         }
         auto route=path(u,goal,adjacent,true);
@@ -920,29 +943,22 @@ struct Match {
         if(!strike(u.id,u.owner,strikeKind(u.kind),u.x,u.y,target,info.damage+teams[u.owner].power*2))return;
         u.cooldown=info.interval;u.flash=6;u.visualTarget=target;
     }
-    // Ranged units need a reachable firing position, not necessarily an
-    // adjacent tile. First keep the ordinary approach, then try positions
-    // in weapon range when all immediate approaches are obstructed.
-    std::vector<Cell> attackRoute(const Unit& u,float x,float y)const{
+    // Choose the closest reachable firing cell, including when the target
+    // has a clear approach but the unit can already shoot from farther away.
+    std::vector<Cell> attackRoute(const Unit& u,float x,float y,bool fallback=true)const{
         const Cell target{int(std::lround(x)),int(std::lround(y))};
-        auto direct=routeFor(u,target,true);
-        if(!direct.empty()||spec(u.kind).range<1.5f)return direct;
         const float range=spec(u.kind).range;
-        const int width=board().columns,height=board().rows;
-        std::vector<Cell> best,goals;
-        for(int py=std::max(0,int(std::floor(y-range)));py<=std::min(height-1,int(std::ceil(y+range)));++py)
-            for(int px=std::max(0,int(std::floor(x-range)));px<=std::min(width-1,int(std::ceil(x+range)));++px){
-                Cell p{px,py};
-                if(same(p,target)||blocked(p)||distance(x,y,float(px),float(py))>range)continue;
-                if(board().cells()>rts::width*rts::height){goals.push_back(p);continue;}
-                auto route=routeFor(u,p);
-                if(!route.empty()&&(best.empty()||route.size()<best.size()))best=std::move(route);
+        if(range<1.5f)return routeFor(u,target,true);
+        const auto size=board();
+        std::vector<Cell> goals;
+        for(int py=std::max(0,int(std::ceil(y-range)));py<=std::min(size.rows-1,int(std::floor(y+range)));++py)
+            for(int px=std::max(0,int(std::ceil(x-range)));px<=std::min(size.columns-1,int(std::floor(x+range)));++px){
+                const Cell p{px,py};
+                if(!same(p,target)&&distance(x,y,float(px),float(py))<=range)goals.push_back(p);
             }
-        if(board().cells()>rts::width*rts::height&&!goals.empty()){
-            best=path(u,target,false,true,&goals);
-            if(best.empty())best=path(u,target,false,false,&goals);
-        }
-        return best;
+        auto route=path(u,target,false,true,&goals);
+        if(route.empty()&&fallback)route=path(u,target,false,false,&goals);
+        return route;
     }
     void attackTick(Unit& u,Id target){
         float x=0,y=0;if(!targetPosition(target,x,y)){idle(u);return;}

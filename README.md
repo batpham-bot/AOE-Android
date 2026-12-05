@@ -36,8 +36,9 @@ zone for 30 consecutive game seconds. Workers do not claim beacons and
 construction cannot occupy their centers. Standard and Veteran AI send a
 combat unit to contest occupied beacons; the minimap marks beacon locations
 but never reports enemy control outside current vision. The camera, minimap,
-fog and pathfinding support all board sizes. Multi-goal routing on larger
-boards uses one deterministic shortest-path search for alternative destinations;
+fog and pathfinding support all board sizes. Multi-goal routing uses a single
+deterministic A* search per set of alternatives, with stable ties for equally
+short destinations;
 the minimap terrain mesh is cached until visibility or mission changes. In every mission the loss condition is destruction of the player's
 core; destroying the opposing core also wins. Win and choose NEXT MISSION to
 advance to the following scenario. All scenarios are also freely selectable
@@ -126,8 +127,10 @@ The **Đội quân > ĐH** button cycles compact (previous behavior), line
 attack-move and patrol orient destination slots along the direction of
 travel. Blocked/out-of-bounds slots seek nearby reachable cells without
 taking an assigned ideal slot; the HUD reports the accepted/eligible count.
-Crew are excluded from combat orders. Actual movement remains independent
-and collision-aware, not a synchronized march. Active routes and patrol
+Compact movement and patrol prefer the shortest reachable slot in each
+successive ring around the destination. Crew are excluded from combat orders.
+Units move independently and check separation along the full movement segment.
+Active routes and patrol
 endpoints and the current formation preference are saved with the v5 and later formats.
 Earlier saves restore compact formation and no selection or groups.
 **Đội quân > Quân đội** pauses the match and lists the living units of
@@ -138,8 +141,8 @@ near their own core, without healing them. Some units may wait if blocked.
 Set idle behavior to Tự vệ (fire at enemy units in range), Công kích
 (also fire at buildings when no enemy unit is in range), or Thụ động
 (no automatic idle fire). Explicit attack, attack-move and patrol override
-the idle setting. Ranged attacks seek alternative reachable firing positions
-when all immediate approaches are blocked.
+the idle setting. Ranged units pick the nearest reachable cell within weapon
+range and can switch firing cells when another unit blocks their approach.
 Select an unfinished or damaged friendly building and choose
 **Xây dựng > Gọi dân rảnh** to assign nearby reachable idle crew, limited by
 the free approach slots and existing assigned crew. Repairs use normal wood

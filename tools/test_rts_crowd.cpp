@@ -22,6 +22,25 @@ Match emptyField(){
     Match m;m.autoOpponent=false;m.units.clear();m.nodes.clear();return m;
 }
 int main(){
+    // A grazing step can intersect another unit even with both endpoints clear.
+    auto sweep=emptyField();
+    const auto moving=sweep.addUnit(0,UnitKind::Guard,{2,2});
+    const auto obstacle=sweep.addUnit(0,UnitKind::Guard,{3,2});
+    sweep.unit(obstacle)->x=2.15f;
+    sweep.unit(obstacle)->y=2.57f;
+    assert(distance(2,2,2.15f,2.57f)>Match::separation);
+    assert(distance(2.3f,2,2.15f,2.57f)>Match::separation);
+    assert(!sweep.clearStep(*sweep.unit(moving),2.3f,2));
+    assert(sweep.clearStep(*sweep.unit(moving),1.7f,2));
+
+    // Equal-cost goals use input order, even when the earlier goal is visited later.
+    std::vector<std::uint8_t> grid(25);
+    auto route=findPathToAny(5,5,grid,{2,2},{{3,2},{1,2},{3,2},{-1,2}});
+    assert(route.size()==2&&same(route.back(),{3,2}));
+    grid[2*5+3]=1;
+    route=findPathToAny(5,5,grid,{2,2},{{3,2},{1,2}});
+    assert(route.size()==2&&same(route.back(),{1,2}));
+
     // Approach the far side of a stationary unit. Plan around its live cell.
     auto m=emptyField();
     auto a=m.addUnit(0,UnitKind::Guard,{2,2});

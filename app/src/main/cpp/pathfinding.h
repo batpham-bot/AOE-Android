@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <tuple>
 #include <functional>
+#include <limits>
 
 namespace aoe {
 struct Cell { int x, y; };
@@ -49,46 +50,75 @@ inline std::vector<Cell> findPath(int width, int height,
     std::reverse(route.begin(),route.end());
     return route;
 }
-// One bounded breadth-first search finds the closest of several valid goal
-// cells, preserving input goal order for equal path lengths. The neighbor
-// order is stable, so results are deterministic across runs/platforms.
-inline std::vector<Cell> findPathToAny(int width,int height,
-    const std::vector<std::uint8_t>& blocked,Cell start,const std::vector<Cell>& goals){
-    if(width<=0||height<=0||width>512||height>512||goals.empty())return {};
-    const int count=width*height;
-    if(blocked.size()!=std::size_t(count))return {};
-    if(goals.size()==1)return findPath(width,height,blocked,start,goals.front());
-    auto inside=[&](Cell c){return c.x>=0&&c.y>=0&&c.x<width&&c.y<height;};
-    if(!inside(start))return {};
-    const int from=start.y*width+start.x;if(blocked[from])return {};
-    std::vector<int> ranks(count,-1);int rank=0;
-    for(auto g:goals)if(inside(g)&&!blocked[g.y*width+g.x]){
-        const int idx=g.y*width+g.x;if(ranks[idx]<0)ranks[idx]=rank++;
+// A* to the closest reachable goal. Distance to the goal rectangle is a
+// lower bound, and the search keeps equal-cost candidates for stable goal ties.
+inline std::vector<Cell> findPathToAny(int width, int height,
+    const std::vector<std::uint8_t>& blocked, Cell start, const std::vector<Cell>& goals) {
+    if (width <= 0 || height <= 0 || width > 512 || height > 512 || goals.empty()) return {};
+    const int count = width * height;
+    const auto inside = [&](Cell c) {
+        return c.x >= 0 && c.y >= 0 && c.x < width && c.y < height;
+    };
+    if (blocked.size() != std::size_t(count) || !inside(start)) return {};
+    if (goals.size() == 1) return findPath(width, height, blocked, start, goals.front());
+    const int from = start.y * width + start.x;
+    if (blocked[from]) return {};
+
+    std::vector<int> ranks(count, -1);
+    Cell low{width, height}, high{-1, -1};
+    int rank = 0;
+    for (auto goal : goals) {
+        if (!inside(goal)) continue;
+        const int index = goal.y * width + goal.x;
+        if (blocked[index] || ranks[index] >= 0) continue;
+        ranks[index] = rank++;
+        low = {std::min(low.x, goal.x), std::min(low.y, goal.y)};
+        high = {std::max(high.x, goal.x), std::max(high.y, goal.y)};
     }
-    if(!rank)return {};
-    if(rank==1){
-        const auto g=std::find(ranks.begin(),ranks.end(),0)-ranks.begin();
-        return findPath(width,height,blocked,start,{int(g%width),int(g/width)});
-    }
-    std::vector<int> parent(count,-1),distance(count,-1),queue;
-    queue.reserve(count);queue.push_back(from);parent[from]=from;distance[from]=0;
-    int goal=-1;
-    constexpr int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
-    for(std::size_t head=0;head<queue.size();++head){
-        const int p=queue[head],d=distance[p];
-        if(goal>=0&&d>distance[goal])break;
-        if(ranks[p]>=0&&(goal<0||ranks[p]<ranks[goal]))goal=p;
-        if(goal>=0)continue;
-        for(int i=0;i<4;++i){
-            const Cell n{p%width+dx[i],p/width+dy[i]};if(!inside(n))continue;
-            const int q=n.y*width+n.x;if(blocked[q]||parent[q]>=0)continue;
-            parent[q]=p;distance[q]=d+1;queue.push_back(q);
+    if (!rank) return {};
+    if (rank == 1) return findPath(width, height, blocked, start, low);
+
+    const auto heuristic = [&](Cell c) {
+        return std::max({0, low.x - c.x, c.x - high.x}) +
+            std::max({0, low.y - c.y, c.y - high.y});
+    };
+    std::vector<int> parent(count, -1), distance(count, std::numeric_limits<int>::max());
+    using Entry = std::tuple<int, int, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> pending;
+    parent[from] = from;
+    distance[from] = 0;
+    pending.emplace(heuristic(start), 0, from);
+    int best = -1;
+    constexpr Cell directions[] = {{1,0}, {0,1}, {-1,0}, {0,-1}};
+    while (!pending.empty()) {
+        auto [estimate, cost, index] = pending.top();
+        pending.pop();
+        if (best >= 0 && estimate > distance[best]) break;
+        if (cost != distance[index]) continue;
+        if (ranks[index] >= 0) {
+            if (best < 0 || cost < distance[best] ||
+                (cost == distance[best] && ranks[index] < ranks[best])) best = index;
+            continue;
+        }
+        if (best >= 0 && cost >= distance[best]) continue;
+        for (auto direction : directions) {
+            const Cell next{index % width + direction.x, index / width + direction.y};
+            if (!inside(next)) continue;
+            const int neighbor = next.y * width + next.x;
+            if (blocked[neighbor] || cost + 1 >= distance[neighbor]) continue;
+            parent[neighbor] = index;
+            distance[neighbor] = cost + 1;
+            pending.emplace(cost + 1 + heuristic(next), cost + 1, neighbor);
         }
     }
-    if(goal<0)return {};
+    if (best < 0) return {};
     std::vector<Cell> route;
-    for(int p=goal;;p=parent[p]){route.push_back({p%width,p/width});if(p==from)break;}
-    std::reverse(route.begin(),route.end());return route;
+    for (int index = best;; index = parent[index]) {
+        route.push_back({index % width, index / width});
+        if (index == from) break;
+    }
+    std::reverse(route.begin(), route.end());
+    return route;
 }
 
 }

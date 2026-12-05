@@ -37,6 +37,14 @@ void stances(){
     assert(!m.building(site)||m.building(site)->hp<hpBefore);
 }
 void rangedApproach(){
+    auto open=fixture();
+    const auto archer=open.addUnit(0,UnitKind::Ranger,{4,8});
+    open.addBuilding(1,BuildingKind::Depot,{10,8},true);
+    const auto shot=open.attackRoute(*open.unit(archer),10,8);
+    const auto adjacent=open.routeFor(*open.unit(archer),{10,8},true);
+    assert(!shot.empty()&&shot.size()<adjacent.size());
+    assert(distance(float(shot.back().x),float(shot.back().y),10,8)<=spec(UnitKind::Ranger).range);
+
     auto m=fixture();
     const auto target=m.addBuilding(1,BuildingKind::Depot,{10,8},true);
     for(auto p:Match::neighbors({10,8}))m.addBuilding(1,BuildingKind::Barrier,p,true);
