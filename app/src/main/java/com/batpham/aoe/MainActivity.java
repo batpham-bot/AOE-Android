@@ -57,6 +57,15 @@ public final class MainActivity extends SDLActivity {
     }
 
     @Override
+    protected String[] getArguments() {
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && getIntent().getBooleanExtra("aoe_device_test", false)) {
+            return new String[]{"--aoe-device-test"};
+        }
+        return super.getArguments();
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         midiPreview=new LocalMidiPreview(this,MainActivity::nativeMidiPreviewState);

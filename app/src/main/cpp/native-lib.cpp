@@ -2,6 +2,7 @@
 #include <array>
 #include "genie_resources.h"
 #include "rts_match.h"
+#include "rts_device_test.h"
 #include "rts_groups.h"
 #include "rts_army_ui.h"
 #include "rts_construction_ui.h"
@@ -2403,7 +2404,7 @@ void drawScene(SDL_Renderer* renderer, SDL_Texture* world, int selectedX, int se
 
 } // namespace
 
-extern "C" int SDL_main(int, char**) {
+extern "C" int SDL_main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
@@ -2441,6 +2442,11 @@ extern "C" int SDL_main(int, char**) {
     SDL_Log("AOE Android SDL2 prototype started. Renderer: %s",
             rendererInfo.name ? rendererInfo.name : "unknown");
 
+    for(int i=1;i<argc;++i)if(std::strcmp(argv[i],"--aoe-device-test")==0){
+        const bool passed=rts::deviceTest([](const char* name,bool ok){SDL_Log("AOE_DEVICE_TEST %s %s",name,ok?"PASS":"FAIL");});
+        SDL_Log("AOE_DEVICE_TEST FINAL %s",passed?"PASS":"FAIL");
+        break;
+    }
     bool running = true;
     int selectedX = -1;
     int selectedY = -1;

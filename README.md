@@ -418,3 +418,6 @@ GitHub Actions builds an ARM64 debug APK artifact named aoe-android-arm64-debug-
 ## Legal notice
 
 The repository does not contain Microsoft's proprietary game files. The optional read-only inspector accepts only data supplied locally by users from their own lawful copies. Do not commit copyrighted assets to this repository.
+
+### Android device diagnostic
+Debug builds accept `adb shell am start -n com.batpham.aoe.debug/com.batpham.aoe.MainActivity --ez aoe_device_test true` after force-stopping the app. Read `AOE_DEVICE_TEST` in logcat. Six isolated deterministic engine scenarios run without touching saved matches; this is not a touch-input or GPU benchmark. Normal startup follows the diagnostic.

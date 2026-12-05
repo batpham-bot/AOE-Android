@@ -84,6 +84,11 @@ jobs:
           c++ -O2 -std=c++17 -Wall -Wextra -Werror -I third_party/SDL/include -I app/src/main/cpp tools/test_rts_effects.cpp -o "$RUNNER_TEMP/test-rts-effects"
           "$RUNNER_TEMP/test-rts-effects"
 
+      - name: Check isolated device gameplay diagnostic
+        run: |
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp tools/test_rts_device.cpp -o "$RUNNER_TEMP/test-rts-device"
+          "$RUNNER_TEMP/test-rts-device"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
